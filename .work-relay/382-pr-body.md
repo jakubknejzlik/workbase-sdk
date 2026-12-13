@@ -8,7 +8,7 @@ Per-row file lists come from `git diff --stat main...<head>` (the sources are fe
 
 | Source (head) | Files in the final tree |
 |---|---|
-| `integration/preview` (fe58760b) | `git diff --stat main...fe58760b`: 141 files, +8728/-500. They cover `docs/sdk/*`, `packages/console-generated/src/*`, `packages/core/src/{console-*,query/*,kernel/*}`, `packages/frontend-console/{src,test,e2e,e2e/runtime}`, `packages/mcp/{src,src/feedback,test}`, `packages/plugins/console/*` and `packages/ui/src/{data-table,detail-page,layout,styles.css,vendor/tiketo}`. All are in the tree; the only dropped file is `packages/mcp/test/fixtures/disposable-state-root.mjs` (below). |
+| `integration/preview` (fe58760b) | `git diff --stat main...fe58760b`: 141 files, +8728/-500. They cover `docs/sdk/*`, `packages/console-generated/src/*`, `packages/core/src/{console-*,query/*,kernel/*}`, `packages/frontend-console/{src,test,e2e,e2e/runtime}`, `packages/mcp/{src,src/feedback,test}`, `packages/plugins/console/*` and `packages/ui/src/{data-table,detail-page,layout,styles.css,vendor/*}`. All are in the tree; the only dropped file is `packages/mcp/test/fixtures/disposable-state-root.mjs` (below). |
 | #380 (b8ec6835) | `e2e/detail-context-actions.spec.ts`, `e2e/detail-identity.spec.ts`, `test/audit-list-states.test.tsx`, `test/detail-identity.test.tsx`, `scripts/sdk-scan-policy.json`: all applied. |
 | #381 (a2fc5096) | `test/application-access.test.tsx`, `plugins/console/test/widgets.test.ts`: applied. |
 | #384 + #385 (1eef6bea; #385 c7f4894c) | `ci.yml` evidence step, `console-generated/src/screens.tsx`, `e2e/list-v2-acceptance.spec.ts`, `e2e/list-v2-evidence.ts`, `frontend-console/src/styles.css`, `ui/src/data-table/DataTable.tsx`, `scripts/check-list-v2-evidence.ts`, `scripts/test/list-v2-evidence.test.ts`, `scripts/sdk-bootstrap-workflows.test.ts`: applied. |
@@ -32,16 +32,21 @@ Receipts come from diff analysis (`git log` and `git diff main...fe58760b` on th
 | G2 x1 | SPEC-DRIFT | D s3 (#357) contextual empty copy replaces the old message. |
 | G6 skeletons x1 | SPEC-DRIFT | #357 copy and A3c (#350) filter. |
 | #259 long Columns x10 | SPEC-DRIFT | Role-based per-group counts replace the old selectors; N3 conditional overflow rule from #384. |
-| #259 filter geometry x4 | UNRESOLVED | Hosted artifact of the previous head records `labelBottom = null` for all 28 control rows, so no own-label proof exists yet. The intra-cell grouping (585919a) and the inventory type filter (spec:954) were assertion defects. The spec now resolves each control's own visible label (aria-labelledby, then control.labels, then the cell legend), asserts the real gap to the declared layout gap and left alignment, and records the label and gap values per control. The offset between the toggle cell and the Name cell (64/64/104/124 px) stays an open finding until the new hosted measurement proves the content explanation. |
+| #259 filter geometry x4 | SPEC-DRIFT (assertion); UI meets contract | Historical: the earlier hosted artifact recorded `labelBottom = null` for all 28 control rows. The intra-cell grouping (585919a) and the inventory type filter (spec:954) were assertion defects. The spec now resolves each control's own visible label (aria-labelledby, then control.labels, then the cell legend), asserts the real gap to the declared layout gap and left alignment, and records the label and gap values per control. The offset between the toggle cell and the Name cell (64/64/104/124 px) is explained layout, not a defect: caption-height delta + own Value label 20px + row gap 4px (Approved-Name 64 = 40 + 20 + 4 at 1440; 104 = 80 + 20 + 4 at 390 en; 124 = 100 + 20 + 4 at 390 cs). Hosted measurement: all 28 own labels non-null (12 legend / 12 wrapping / 4 aria), 7/7 per case, gap residual <= 0.5px, x-alignment residual 0. |
 | #291 typography x2 | SPEC-DRIFT (locator defect) | Introduced in c8fab440 (spec:656): `name: 'Status', exact: true` cannot match the contextual caption "Status of the worker across all current organizational assignments". Expected plain-header count 3 stays; the UI is correct. Receipt: hosted run 49070939055 attempt 2, job 150951665586, artifact 16660172098 (sha256 8be66360...eb140c). |
 
 Paging boundary at 200% text (`paging: 200% text boundary`): host measurement receipt (176 samples, en/cs x pages 900/1000, 32px root): last collapsed viewport 1279 (3 controls), first full viewport 1280 (9 for page 900, 7 for page 1000); list-footer content box 30rem (`ui/src/data-table/list-page.tsx:75`). Cases 1110/1231/1233 are kept; 1279 and 1280 are added and the boundary is 1280 (the earlier derived 1272 was wrong).
 
-#259 geometry assertion: expected label sources are legend x3, wrapping text x3, aria-labelledby x1; the gap under the own label must equal the declared layout gap within 1px; same-row alignment compares different cells only. Closure is recorded once the new hosted artifact exists; the frozen baseline 12/16/6 above is not edited.
+#259 geometry assertion: expected label sources are legend x3, wrapping text x3, aria-labelledby x1; the gap under the own label must equal the declared layout gap within 1px; same-row alignment compares different cells only. Closure is recorded below; the frozen baseline 12/16/6 above is not edited.
 
 ## Final closure per case
 
-Pending the hosted run on the new head: #259 x4 (UNRESOLVED), #291 x2 (SPEC-DRIFT, locator fixed).
+Current closure (hosted `check` run on the previous head, all 276 cases passed, previous titles preserved; locator and grouping fixes in 9339e13f, completed own-label/gap/Approved assertions in bb5ca668):
+
+- #291 comfortable and compact: RESOLVED, SPEC-DRIFT (locator defect from c8fab440). Groups 80/10/10/7/3, text 12px/17.76px.
+- #259 geometry 1440 en/cs and 390 en/cs: RESOLVED, SPEC-DRIFT (assertion defects from 585919a/c8fab440); UI meets contract.
+
+No UNRESOLVED case remains. The new-head public scan and remaining CI are still required.
 
 ## Verification
 
