@@ -96,7 +96,7 @@
   "query_query_too_expensive": "Dotaz překračuje limit čtení. Upřesněte hledání nebo zmenšete počet řádků na stránku.",
   "query_entity_not_found": "Tento zdroj není dostupný.",
   "query_policy_violation": "Tyto záznamy nemůžete číst.",
-  "record": "Záznam",
+  "recordTitle": "Záznam",
   "searchById": "Hledejte podle ID.",
   "identityNavigation": "Správa organizace",
   "members": "Členové",

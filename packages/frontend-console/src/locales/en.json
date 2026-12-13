@@ -94,7 +94,7 @@
   "query_query_too_expensive": "This query exceeds the read limit. Refine the search or reduce the page size.",
   "query_entity_not_found": "This resource is unavailable.",
   "query_policy_violation": "You cannot read these records.",
-  "record": "Record",
+  "recordTitle": "Record",
   "searchById": "Search by ID.",
   "identityNavigation": "Organization identity",
   "members": "Members",
