@@ -508,7 +508,7 @@ for (const width of [360, 390]) for (const language of ['en', 'cs'] as const) te
 
 // The review's app-boundary probe uses synthetic rows/total to exercise the
 // supported offset bound without changing the backend pagination fixtures.
-for (const width of [1110, 1231, 1233]) for (const language of ['en', 'cs'] as const) for (const number of [900, 1000]) test(`paging: 200% text boundary ${width} ${language} page ${number}`, async ({ page, context }, testInfo) => {
+for (const width of [1110, 1231, 1233, 1279, 1280]) for (const language of ['en', 'cs'] as const) for (const number of [900, 1000]) test(`paging: 200% text boundary ${width} ${language} page ${number}`, async ({ page, context }, testInfo) => {
   const copy = language === 'cs' ? cs : en
   await page.setViewportSize({ width, height: 1000 })
   await context.addInitScript(language => localStorage.setItem('console-language', language), language)
@@ -614,12 +614,12 @@ for (const width of [1110, 1231, 1233]) for (const language of ['en', 'cs'] as c
   // Exercise the visible buttons in DOM order, excluding collapsed numbers.
   const visible = paging.getByRole('button')
   // Parity A/D contract: the list footer is a `@min-[30rem]` container query
-  // (ui/src/data-table/list-page.tsx:75). At 32px root font that is 960px of
-  // footer content; shell overhead is 272px, plus the 2 x 20px footer padding
-  // of A2 (#342, frontend-console/src/styles.css:200). The old 1232px
-  // viewport breakpoint therefore moves to 1272px: 3 controls below it, and
-  // above it the single full composition (9 for page 900, 7 for page 1000).
-  await expect(visible).toHaveCount(width < 1272 ? 3 : number === 900 ? 9 : 7)
+  // (ui/src/data-table/list-page.tsx:75). Measured at 200% text (32px root,
+  // Chromium, en/cs x pages 900/1000): last collapsed viewport 1279, first full
+  // viewport 1280, where the list-footer content box goes 959 -> 960px (30rem)
+  // = 280px shell + 2 x 20px footer padding + 960px. Below 1280: 3 controls;
+  // from 1280: the full composition (9 for page 900, 7 for page 1000).
+  await expect(visible).toHaveCount(width < 1280 ? 3 : number === 900 ? 9 : 7)
   await previous.focus()
   await expect(previous).toBeFocused()
   for (let index = 1; index < await visible.count(); index++) {
@@ -651,8 +651,8 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
     { name: 'application access content', locator: accessCells },
     { name: 'application access buttons', locator: accessButtons },
     { name: 'sortable header buttons', locator: table.getByRole('columnheader').getByRole('button') },
-    // Status is an enum without a sort hint, so list-model.ts sortFields() (line 82) makes it a plain header.
-    { name: 'plain headers', locator: table.getByRole('columnheader', { name: en.rowAccess, exact: true }).or(table.getByRole('columnheader', { name: en.actions, exact: true })).or(table.getByRole('columnheader', { name: 'Status', exact: true })) },
+    // Status is an enum without a sort hint (its accessible name is the long caption, not 'Status'), so it has no sort button: plain headers are the headers without a button (Application access, Actions, Status).
+    { name: 'plain headers', locator: table.getByRole('columnheader').filter({ hasNot: page.getByRole('button') }) },
   ]
   // Exact inventory derived from the fixture (8 data columns + Access + Actions;
   // 10 fixture rows; Status plain) and the actor's capabilities, not a run.
@@ -916,10 +916,13 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
       geometry.push({ name, band, ...await locator.evaluate(control => {
         const field = control.closest('form')!.firstElementChild!
         const cell = [...field.children].find(child => child.contains(control))!
+        const cellIndex = [...field.children].indexOf(cell)
+        const ownLabel = [...((control as HTMLInputElement).labels ?? [])].map(label => ({ label, box: label.getBoundingClientRect() }))
+          .find(({ label, box }) => !label.contains(control) && box.width > 1 && box.height > 1)
         const rect = control.getBoundingClientRect(), caption = cell.querySelector('legend')
         const captionBox = caption?.getBoundingClientRect()
         const style = getComputedStyle(control)
-        return { tag: control.tagName, top: rect.top, height: rect.height, width: rect.width, row: cell.getBoundingClientRect().top,
+        return { tag: control.tagName, top: rect.top, height: rect.height, width: rect.width, row: cell.getBoundingClientRect().top, cellIndex, labelBottom: ownLabel?.box.bottom ?? null, bottom: rect.bottom,
           captionHeight: captionBox?.height ?? parseFloat(getComputedStyle(cell).lineHeight), captionBottom: captionBox?.bottom ?? cell.getBoundingClientRect().top,
           ariaHidden: control.getAttribute('aria-hidden'), clip: style.clip, clipPath: style.clipPath }
       }) })
@@ -937,11 +940,13 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
       expect(control.ariaHidden, control.name).not.toBe('true')
       expect(control.clip, control.name).toBe('auto'); expect(control.clipPath, control.name).toBe('none')
       expect.soft(Math.abs(control.height - standardHeight), JSON.stringify(control)).toBeLessThanOrEqual(1)
+      if (control.labelBottom !== null) expect.soft(control.top, `directly under own label: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(control.labelBottom)
       expect.soft(control.top, `below caption: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(control.captionBottom)
     }
     // No accepted A3c rule (#350 ffe4fbe is the implementation, not a band exemption)
     // exempts controls from cross-control alignment: every pair in the same row aligns.
-    for (const control of geometry) for (const neighbour of geometry.filter(item => Math.abs(item.row - control.row) <= 1)) {
+    // Controls stacked inside one cell (RangeFilter operator + bound) are not a row; compare across different cells in the same visual row and band.
+    for (const control of geometry) for (const neighbour of geometry.filter(item => item.cellIndex !== control.cellIndex && item.band === control.band && Math.abs(item.row - control.row) <= 1)) {
       expect.soft(Math.abs(control.top - neighbour.top), `same row: ${JSON.stringify({ control, neighbour })}`).toBeLessThanOrEqual(1)
     }
     // The visible Access select is exactly 36px (hosted A3c measurement; the old 39px was the preview baseline).
@@ -951,7 +956,7 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
     const visibleControls = await filters.locator('input, select, textarea, [role="combobox"]').evaluateAll(controls => controls.filter(control => {
       const rect = control.getBoundingClientRect(), style = getComputedStyle(control)
       const type = control.getAttribute('type')
-      return !(control.getAttribute('aria-hidden') === 'true' || rect.width <= 1 || rect.height <= 1 || style.clip !== 'auto' || style.clipPath !== 'none' || style.visibility === 'hidden' || style.display === 'none' || ['hidden', 'checkbox', 'radio', 'button', 'submit'].includes(type ?? ''))
+      return !(control.getAttribute('aria-hidden') === 'true' || rect.width <= 1 || rect.height <= 1 || style.clip !== 'auto' || style.clipPath !== 'none' || style.visibility === 'hidden' || style.display === 'none' || (control.tagName === 'INPUT' && ['hidden', 'checkbox', 'radio', 'button', 'submit'].includes(type ?? '')))
     }).length)
     expect(visibleControls, 'visible filter controls are all named').toBe(geometry.length)
   })
