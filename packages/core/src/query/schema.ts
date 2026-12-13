@@ -1,3 +1,4 @@
+import { listTotalReferenceCost } from './compiler'
 import { readableListViews, listPredicate } from './list-views'
 import { organizationPermission } from '../organization-permissions'
 import { userLinks } from '../user-link-fields'
@@ -12,7 +13,7 @@ import { expressionInfo, fieldExpression, readableComputed } from './expressions
 
 export { fieldsFor, fieldType, operatorsFor, filterSchema, querySchema } from './input-schema'
 export type { Scalar, Filter, Order, Selection, RowAccessState, QueryInput } from './input-schema'
-import { fieldsFor, operatorsFor, querySchema, type Filter, type Selection, type QueryInput } from './input-schema'
+import { fieldsFor, operandKind, operatorsFor, querySchema, type Filter, type Selection, type QueryInput } from './input-schema'
 /** Bound recursion before Zod, including malformed/unrecognized inputs. */
 function preflight(input: unknown) {
   let nodes = 0
@@ -29,22 +30,25 @@ function preflight(input: unknown) {
   visit(input, 0)
 }
 export function validateQuery(kernel: KernelRegistry, scope: Scope, input: unknown, legacyErrors = false): { query: QueryInput; cost: QueryCost; viewQueries: { id: string; query: QueryInput }[] } {
+  return validateListQuery(kernel, scope, input, legacyErrors)
+}
+function validateListQuery(kernel: KernelRegistry, scope: Scope, input: unknown, legacyErrors = false, total = false): ReturnType<typeof validateQuery> {
   preflight(input)
   if (!input || typeof input !== 'object' || Array.isArray(input)) invalid()
   const entity = (input as QueryInput).entity
   if (typeof entity !== 'string' || !Object.hasOwn(kernel.config.entities, entity)) throw new QueryError('entity_not_found', ['entity'])
   const depthCost: QueryCost = { statements: 0, depth: 0, relations: 0, fieldRows: 0, exists: 0, nodes: 0 }
-  function relationDepth(name: string, node: unknown, depth: number, path: QueryPath) {
+  function relationDepth(name: string, node: unknown, depth: number, path: QueryPath, include = false) {
     depthCost.nodes++; depthCost.depth = Math.max(depthCost.depth, depth)
     if (depth > L.relationDepth) throw new QueryError('query_too_expensive', path, depthCost)
     if (!node || typeof node !== 'object') return
     for (const [key, child] of Object.entries(node)) {
-      if (Object.hasOwn(kernel.config.entities[name].relations, key)) {
+      if (Object.hasOwn(kernel.config.entities[name].relations, key) && (include || operandKind(kernel.config, name, key, child) === 'relation')) {
         const r = kernel.config.entities[name].relations[key]; depthCost.relations++
         relationDepth(r.entity, child, depth + 1, [...path, key])
       } else if (['where', 'include', 'and', 'or', 'not', 'some', 'none'].includes(key)) {
         if (Array.isArray(child)) child.forEach((item, i) => relationDepth(name, item, depth, [...path, key, i]))
-        else relationDepth(name, child, depth, [...path, key])
+        else relationDepth(name, child, depth, [...path, key], key === 'include')
       }
     }
   }
@@ -89,6 +93,7 @@ export function validateQuery(kernel: KernelRegistry, scope: Scope, input: unkno
   // Every compiled client table source masks each readable FK once. Visibility
   // probes only test the target's scoped predicate, so do not recursively mask it.
   function foreignKeyCost(name: string) {
+    if (total) return // Count probes are measured from the demanded statement below.
     cost.exists += kernel.fieldMask(name, scope).filter(field => kernel.config.entities[name].fields[field]?.type === 'ref').length
   }
   // Charge expanded sources per evaluation context, including transitive computed fields.
@@ -138,7 +143,7 @@ export function validateQuery(kernel: KernelRegistry, scope: Scope, input: unkno
     for (const [key, value] of Object.entries(node)) {
       if (key === 'and' || key === 'or') (value as Filter[]).forEach((v, i) => where(name, v, depth, [...path, key, i], nesting + 1, expressionContext, rows))
       else if (key === 'not') where(name, value as Filter, depth, [...path, key], nesting + 1, expressionContext, rows)
-      else if (Object.hasOwn(kernel.config.entities[name].relations, key)) {
+      else if (operandKind(kernel.config, name, key, value) === 'relation') {
         const r = relation(name, key, [...path, key]); cost.exists++
         foreignKeyCost(r.entity)
         const quantifier = r.many ? Object.keys(value as object)[0] : undefined
@@ -185,20 +190,27 @@ export function validateQuery(kernel: KernelRegistry, scope: Scope, input: unkno
     }
   }
   selection(entity, listPredicate(kernel, query), 0, 1, [])
-  if (query.includeTotal) cost.statements++
+  function charge(count: QueryCost) {
+    for (const key of ['statements', 'relations', 'exists', 'fieldRows', 'nodes', 'expressionSources'] as const) {
+      if (count[key] !== undefined) cost[key] = (cost[key] ?? 0) + count[key]!
+    }
+    cost.depth = Math.max(cost.depth, count.depth)
+  }
+  if (total) cost.exists += listTotalReferenceCost(kernel, scope, query, cost)
+  if (query.includeTotal) {
+    cost.statements++
+    cost.exists += listTotalReferenceCost(kernel, scope, query, cost)
+  }
   const viewQueries: { id: string; query: QueryInput }[] = []
   if (query.includeViewTotals) for (const view of views) {
     // Count sources need conditions, not includes, labels or ordering. Validate
     // each variant independently, then charge the complete request before SQL.
-    const validated = validateQuery(kernel, scope, { entity, limit: 1, select: ['id'], view: view.id,
+    const validated = validateListQuery(kernel, scope, { entity, limit: 1, select: ['id'], view: view.id,
       ...(query.where ? { where: query.where } : {}), ...(query.rowAccess ? { rowAccess: query.rowAccess } : {}),
       ...(query.search ? { search: query.search } : {}), ...(query.labelWhere ? { labelWhere: query.labelWhere } : {}),
-    })
+    }, legacyErrors, true)
     viewQueries.push({ id: view.id, query: validated.query })
-    for (const key of ['statements', 'relations', 'exists', 'fieldRows', 'nodes', 'expressionSources'] as const) {
-      if (validated.cost[key] !== undefined) cost[key] = (cost[key] ?? 0) + validated.cost[key]!
-    }
-    cost.depth = Math.max(cost.depth, validated.cost.depth)
+    charge(validated.cost)
   }
   if (cost.statements > L.statements || cost.depth > L.relationDepth || cost.relations > L.relations || cost.exists > L.exists || cost.fieldRows > L.fieldRows || cost.nodes > L.nodes)
     throw new QueryError('query_too_expensive', [], cost)

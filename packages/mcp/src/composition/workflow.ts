@@ -1,3 +1,4 @@
+import { assertEligible, compositionEligibility } from '../change-routing.ts'
 import { catalogPlan, labelCatalog, validatePresentation } from './presentation.ts'
 import { join } from 'node:path'
 import { durableAtomic, json, type Bundle, type Store } from '../storage.ts'
@@ -10,7 +11,7 @@ import { byteHash } from '../byte-digest.ts'
 import { instanceMeta, replayEngine } from '../offline.ts'
 import { applyDisposable } from '../disposable.ts'
 import type { CompositionProposal } from '../proposals.ts'
-import { applyRuntimeChanges, parseRuntimeSource, rewritePermissionsSource, rewriteRuntimeSource } from './runtime-source.ts'
+import { applyRuntimeChanges, deriveInteractiveSource, parseRuntimeSource, rewritePermissionsSource, rewriteRuntimeSource } from './runtime-source.ts'
 import { hydrateRuntimePlugins } from './registry.ts'
 import { accessPlan, compositionPlan, presentationPlan } from './plan.ts'
 import { compositionRequirements, assertCompositionRequirements } from './requirements.ts'
@@ -37,18 +38,17 @@ async function load(store: Store, instance: string, changes: CompositionChange[]
   return store.load(instance, { canonicalRuntime: true })
 }
 async function prepare(bundle: Bundle, changes: CompositionChange[], root: string) {
-  if (changes.some(isPresentationChange) && !changes.every(isPresentationChange)) {
-    fail('mixed_change_kinds', 'Propose V3 presentation changes separately from runtime and access changes')
-  }
-  if (bundle.config.baseline !== 'workbase-sdk') fail('composition_requires_v3', 'Composition authoring requires a V3 instance', 409)
+  assertEligible(compositionEligibility(bundle.config.baseline, changes))
   const runtimeChanges = changes.filter((change): change is RuntimeChange => change.kind === 'set_plugin' || change.kind === 'set_interactive')
   const accessChanges = changes.filter(isAccess)
   const access = accessChanges.length ? await accessPlan(root, accessChanges) : { config: bundle.config, files: [] }
   const presentation = await presentationPlan(root, changes.filter(change => change.kind === 'set_locale' || change.kind === 'set_instance_display_name'))
   const catalogs = await catalogPlan(root, changes.flatMap(change => change.kind === 'set_label' ? [labelCatalog(bundle.config, change)] : change.kind === 'set_catalog_entries' ? [change] : []))
   const config = presentation?.config ?? access.config
-  const model = applyRuntimeChanges(parseRuntimeSource(bundle.runtimeSource!), runtimeChanges, config)
-  const source = runtimeChanges.length ? rewriteRuntimeSource(bundle.runtimeSource!, model, config)
+  const derived = runtimeChanges.length === 1 && runtimeChanges[0].kind === 'set_interactive'
+    ? deriveInteractiveSource(bundle.runtimeSource!, runtimeChanges[0], config) : undefined
+  const model = derived?.model ?? applyRuntimeChanges(parseRuntimeSource(bundle.runtimeSource!), runtimeChanges, config)
+  const source = derived ? derived.files[0].data : runtimeChanges.length ? rewriteRuntimeSource(bundle.runtimeSource!, model, config)
     : changes.some(change => change.kind === 'set_roles') ? rewritePermissionsSource(bundle.runtimeSource!, config) : bundle.runtimeSource!
   const runtime = { ...config, ...(model.interactive === undefined ? {} : { interactive: model.interactive }), plugins: hydrateRuntimePlugins(model, config) }
   const target = { ...bundle, config, runtime }
