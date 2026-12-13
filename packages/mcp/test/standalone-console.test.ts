@@ -40,7 +40,9 @@ it('builds the generated Instance host and serves its metadata, CSS and deep lin
     expect(code).toContain('New worker')
     for (const retired of ['/console-info', '/console-model', '/bootstrap', '"/schema"']) expect(code).not.toContain(retired)
     const css = assets.filter(name => name.endsWith('.css')).map(name => readFileSync(join(output, 'assets', name), 'utf8')).join('\n')
-    expect(css).toContain('.wb-shell'); expect(css).toContain('500px')
+    expect(css).toContain('.wb-shell')
+    const mobile = css.match(/@media\s*\(max-width:\s*849px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/)
+    expect(mobile?.[1]).toMatch(/:where\(\.wb-menu\)\s*\{[^{}]*\bdisplay:\s*block\s*(?:;|\})/)
     const env = { SCHEMA_EXPECTED: JSON.stringify({ revision: 1 }), ASSETS: { fetch: async (request: Request) => {
       const path = new URL(request.url).pathname
       try { return new Response(readFileSync(join(output, path)), { headers: { 'Content-Type': path.endsWith('.html') ? 'text/html' : 'application/json' } }) }
