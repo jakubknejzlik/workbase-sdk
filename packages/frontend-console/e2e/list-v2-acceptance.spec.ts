@@ -917,13 +917,50 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
         const field = control.closest('form')!.firstElementChild!
         const cell = [...field.children].find(child => child.contains(control))!
         const cellIndex = [...field.children].indexOf(cell)
-        const ownLabel = [...((control as HTMLInputElement).labels ?? [])].map(label => ({ label, box: label.getBoundingClientRect() }))
-          .find(({ label, box }) => !label.contains(control) && box.width > 1 && box.height > 1)
+        const visibleBox = (element: Element) => {
+          const rect = element.getBoundingClientRect(), style = getComputedStyle(element)
+          return rect.width > 1 && rect.height > 1 && style.visibility !== 'hidden' && style.display !== 'none' && style.clip === 'auto' && style.clipPath === 'none' ? rect : null
+        }
         const rect = control.getBoundingClientRect(), caption = cell.querySelector('legend')
         const captionBox = caption?.getBoundingClientRect()
+        // Visible label resolution: aria-labelledby, then control.labels (separate box or wrapping-label text), then the cell legend.
+        let label: { source: string; top: number; bottom: number; left: number; rowGap: number | null; halfLeading: number } | null = null
+        for (const id of (control.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)) {
+          const target = document.getElementById(id), box = target && visibleBox(target)
+          if (target && box) { label = { source: 'aria-labelledby', top: box.top, bottom: box.bottom, left: box.left, rowGap: parseFloat(getComputedStyle(target.parentElement!).rowGap) || 0, halfLeading: 0 }; break }
+        }
+        for (const owner of label ? [] : [...((control as HTMLInputElement).labels ?? [])]) {
+          if (!owner.contains(control)) {
+            const box = visibleBox(owner)
+            if (box) { label = { source: 'for', top: box.top, bottom: box.bottom, left: box.left, rowGap: parseFloat(getComputedStyle(owner.parentElement!).rowGap) || 0, halfLeading: 0 }; break }
+            continue
+          }
+          const boxes: DOMRect[] = [], walker = document.createTreeWalker(owner, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim() || control.contains(node)) continue
+            let element = node.parentElement, visible = true
+            for (; element && element !== owner.parentElement; element = element.parentElement) if (!visibleBox(element)) { visible = false; break }
+            if (!visible) continue
+            const range = document.createRange(); range.selectNodeContents(node)
+            const box = range.getBoundingClientRect()
+            if (box.width > 1 && box.height > 1) boxes.push(box)
+          }
+          if (boxes.length) {
+            const top = Math.min(...boxes.map(box => box.top)), bottom = Math.max(...boxes.map(box => box.bottom)), style = getComputedStyle(owner)
+            label = { source: 'wrapping-text', top, bottom, left: Math.min(...boxes.map(box => box.left)), rowGap: parseFloat(style.rowGap) || 0, halfLeading: ((parseFloat(style.lineHeight) || bottom - top) - (bottom - top)) / 2 }
+            break
+          }
+        }
+        const legendBox = caption && visibleBox(caption), legendNext = caption?.nextElementSibling ?? null
+        const fieldsetGap = caption && legendNext ? parseFloat(getComputedStyle(caption).marginBlockEnd) + parseFloat(getComputedStyle(legendNext).marginBlockStart) : null
+        const legendGap = legendBox && legendNext ? legendNext.getBoundingClientRect().top - legendBox.bottom : null
+        if (!label && legendBox) label = { source: 'legend', top: legendBox.top, bottom: legendBox.bottom, left: legendBox.left, rowGap: null, halfLeading: 0 }
+        if (!label) throw new Error('no visible label resolves for this control')
         const style = getComputedStyle(control)
-        return { tag: control.tagName, top: rect.top, height: rect.height, width: rect.width, row: cell.getBoundingClientRect().top, cellIndex, labelBottom: ownLabel?.box.bottom ?? null, bottom: rect.bottom,
-          captionHeight: captionBox?.height ?? parseFloat(getComputedStyle(cell).lineHeight), captionBottom: captionBox?.bottom ?? cell.getBoundingClientRect().top,
+        return { tag: control.tagName, top: rect.top, left: rect.left, height: rect.height, width: rect.width, row: cell.getBoundingClientRect().top, cellIndex,
+          labelSource: label.source, labelTop: label.top, labelBottom: label.bottom, labelLeft: label.left, rowGap: label.rowGap, halfLeading: label.halfLeading, fieldsetGap, legendGap,
+          actualGap: rect.top - label.bottom, bottom: rect.bottom,
+          captionTop: captionBox?.top ?? null, captionHeight: captionBox?.height ?? parseFloat(getComputedStyle(cell).lineHeight), captionBottom: captionBox?.bottom ?? cell.getBoundingClientRect().top,
           ariaHidden: control.getAttribute('aria-hidden'), clip: style.clip, clipPath: style.clipPath }
       }) })
     }
@@ -935,12 +972,23 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
     }))
     observations.push({ kind: 'filter-control-geometry', width, language, geometry, excludedMirrors })
     const standardHeight = (await filters.getByRole('group', { name: 'Name', exact: true }).getByRole('textbox', { name: copy.filterContains, exact: true }).boundingBox())!.height
+    const expectedLabelSource = new Map([
+      [`Amount: ${copy.filterOperator}`, 'legend'], [`Amount: ${copy.filterFrom}`, 'wrapping-text'], [`Due date: ${copy.filterOperator}`, 'legend'], [`Due date: ${copy.filterSingle}`, 'wrapping-text'],
+      [`Approved: ${copy.filterValue}`, 'aria-labelledby'], [`Name: ${copy.filterContains}`, 'legend'], [copy.rowAccessFilter, 'wrapping-text'],
+    ])
     for (const control of geometry) {
       expect(control.width, control.name).toBeGreaterThan(1)
       expect(control.ariaHidden, control.name).not.toBe('true')
       expect(control.clip, control.name).toBe('auto'); expect(control.clipPath, control.name).toBe('none')
       expect.soft(Math.abs(control.height - standardHeight), JSON.stringify(control)).toBeLessThanOrEqual(1)
-      if (control.labelBottom !== null) expect.soft(control.top, `directly under own label: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(control.labelBottom)
+      const source = expectedLabelSource.get(control.name)
+      expect.soft(control.labelSource, `label source: ${JSON.stringify(control)}`).toBe(source)
+      // The gap below the own visible label is the declared layout gap: fieldset space-y for a legend, the label/control grid row gap (plus half-leading of wrapping text) otherwise.
+      const declaredGap = control.labelSource === 'legend' ? (control.fieldsetGap ?? NaN) : (control.rowGap ?? NaN) + control.halfLeading
+      expect.soft(control.actualGap, `gap under own label equals declared gap ${declaredGap}: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(declaredGap - 1)
+      expect.soft(control.actualGap, `gap under own label equals declared gap ${declaredGap}: ${JSON.stringify(control)}`).toBeLessThanOrEqual(declaredGap + 1)
+      expect.soft(Math.abs(control.left - control.labelLeft), `left aligned with own label: ${JSON.stringify(control)}`).toBeLessThanOrEqual(1)
+      if (control.legendGap !== null) expect.soft(Math.abs(control.legendGap - control.fieldsetGap!), `legend to first child equals fieldset gap: ${JSON.stringify(control)}`).toBeLessThanOrEqual(1)
       expect.soft(control.top, `below caption: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(control.captionBottom)
     }
     // No accepted A3c rule (#350 ffe4fbe is the implementation, not a band exemption)
@@ -949,6 +997,9 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
     for (const control of geometry) for (const neighbour of geometry.filter(item => item.cellIndex !== control.cellIndex && item.band === control.band && Math.abs(item.row - control.row) <= 1)) {
       expect.soft(Math.abs(control.top - neighbour.top), `same row: ${JSON.stringify({ control, neighbour })}`).toBeLessThanOrEqual(1)
     }
+    // Approved vs Name offset (content: wrapped legend plus the toggle's own Value row) is classified only when it is fully explained by the measured layout.
+    const approved = geometry.find(control => control.name === `Approved: ${copy.filterValue}`)!, nameControl = geometry.find(control => control.name === `Name: ${copy.filterContains}`)!
+    expect.soft(Math.abs(approved.top - nameControl.top - ((approved.captionHeight - nameControl.captionHeight) + (approved.labelBottom - approved.labelTop) + approved.rowGap!)), `Approved offset vs Name is content: ${JSON.stringify({ approved, nameControl })}`).toBeLessThanOrEqual(1)
     // The visible Access select is exactly 36px (hosted A3c measurement; the old 39px was the preview baseline).
     const accessGeometry = geometry.find(control => control.name === copy.rowAccessFilter)!
     expect(accessGeometry.height, 'Access select height').toBe(36)
