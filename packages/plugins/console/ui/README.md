@@ -376,8 +376,11 @@ NOTICE for provenance. Optional host overrides can set inherited `--wb-*`
 properties; the SDK uses low-specificity owned hooks and does not reset host or
 slot elements. Use the host's existing dark class to select dark roles.
 
-`AuthShell` owns the standalone document margin while mounted and restores the
-previous margin on unmount. Embedded components do not activate this lifecycle.
+`AuthShell` sets a document marker while mounted, activating a zero-specificity
+CSS default of `margin: 0` on the body. The last shell to unmount removes the
+marker and deactivates that default. Host CSS and inline margins take precedence;
+`AuthShell` never saves or writes inline margins. Embedded components do not
+activate this lifecycle.
 `AuthShell` synchronizes the document `lang` with the active SDK language,
 including persisted preferences and language changes. The template HTML's
 initial language is only a fallback before the runtime mounts.
