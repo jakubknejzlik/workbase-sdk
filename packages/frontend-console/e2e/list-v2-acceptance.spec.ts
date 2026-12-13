@@ -613,9 +613,13 @@ for (const width of [1110, 1231, 1233]) for (const language of ['en', 'cs'] as c
   }
   // Exercise the visible buttons in DOM order, excluding collapsed numbers.
   const visible = paging.getByRole('button')
-  // Reference footer padding changes the former viewport breakpoint. Both
-  // compact and full compositions must keep every shown control reachable.
-  expect([3, number === 900 ? 9 : 7]).toContain(await visible.count())
+  // Parity A/D contract: the list footer is a `@min-[30rem]` container query
+  // (ui/src/data-table/list-page.tsx:75). At 32px root font that is 960px of
+  // footer content; shell overhead is 272px, plus the 2 x 20px footer padding
+  // of A2 (#342, frontend-console/src/styles.css:200). The old 1232px
+  // viewport breakpoint therefore moves to 1272px: 3 controls below it, and
+  // above it the single full composition (9 for page 900, 7 for page 1000).
+  await expect(visible).toHaveCount(width < 1272 ? 3 : number === 900 ? 9 : 7)
   await previous.focus()
   await expect(previous).toBeFocused()
   for (let index = 1; index < await visible.count(); index++) {
@@ -647,14 +651,26 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
     { name: 'application access content', locator: accessCells },
     { name: 'application access buttons', locator: accessButtons },
     { name: 'sortable header buttons', locator: table.getByRole('columnheader').getByRole('button') },
-    { name: 'plain headers', locator: table.getByRole('columnheader', { name: en.rowAccess, exact: true }).or(table.getByRole('columnheader', { name: en.actions, exact: true })) },
+    // Status is an enum without a sort hint, so list-model.ts sortFields() (line 82) makes it a plain header.
+    { name: 'plain headers', locator: table.getByRole('columnheader', { name: en.rowAccess, exact: true }).or(table.getByRole('columnheader', { name: en.actions, exact: true })).or(table.getByRole('columnheader', { name: 'Status', exact: true })) },
   ]
+  // Exact inventory derived from the fixture (8 data columns + Access + Actions;
+  // 10 fixture rows; Status plain) and the actor's capabilities, not a run.
+  const headerCount = await table.getByRole('columnheader').count()
+  expect(headerCount).toBe(10)
+  const expectedCounts: Record<string, number> = {
+    'ordinary cells': (headerCount - 2) * 10,
+    'application access content': 10,
+    'application access buttons': 10,
+    'sortable header buttons': headerCount - 3,
+    'plain headers': 3,
+  }
   await expect(accessCells).toHaveCount(10)
   await expect(ordinaryCells).toHaveCount((await table.getByRole('columnheader').count() - 2) * 10)
   // Measure both the cell/control and the actual text parents: nested spans or
   // links can override inheritance even when the shared token selector matches.
   for (const group of groups) {
-    expect(await group.locator.count(), `${density}: ${group.name}`).toBeGreaterThan(0)
+    expect(await group.locator.count(), `${density}: ${group.name}`).toBe(expectedCounts[group.name])
     const measurements = await group.locator.evaluateAll(elements => elements.map(element => {
       const measure = (node: Element) => {
         const style = getComputedStyle(node)
@@ -882,8 +898,6 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
     await page.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
     const filters = page.getByRole('group', { name: copy.sortAndFilter, exact: true })
     await page.evaluate(async () => { await document.fonts.ready })
-    // A3c ffe4fbe (#350): wrapped legends and secondary range/value captions
-    // intentionally form different input rows. Compare peers in the same caption band.
     const amount = filters.getByRole('group', { name: 'Amount', exact: true })
     const date = filters.getByRole('group', { name: 'Due date', exact: true })
     const namedControls = [
@@ -925,9 +939,21 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
       expect.soft(Math.abs(control.height - standardHeight), JSON.stringify(control)).toBeLessThanOrEqual(1)
       expect.soft(control.top, `below caption: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(control.captionBottom)
     }
-    for (const control of geometry) for (const neighbour of geometry.filter(item => Math.abs(item.row - control.row) <= 1 && item.band === control.band && Math.abs(item.captionHeight - control.captionHeight) <= 1)) {
-      expect.soft(Math.abs(control.top - neighbour.top), `same caption row: ${JSON.stringify({ control, neighbour })}`).toBeLessThanOrEqual(1)
+    // No accepted A3c rule (#350 ffe4fbe is the implementation, not a band exemption)
+    // exempts controls from cross-control alignment: every pair in the same row aligns.
+    for (const control of geometry) for (const neighbour of geometry.filter(item => Math.abs(item.row - control.row) <= 1)) {
+      expect.soft(Math.abs(control.top - neighbour.top), `same row: ${JSON.stringify({ control, neighbour })}`).toBeLessThanOrEqual(1)
     }
+    // The visible Access select is exactly 36px (hosted A3c measurement; the old 39px was the preview baseline).
+    const accessGeometry = geometry.find(control => control.name === copy.rowAccessFilter)!
+    expect(accessGeometry.height, 'Access select height').toBe(36)
+    // Inventory derived from the DOM: the named controls are every user-visible text/select control in the filter area.
+    const visibleControls = await filters.locator('input, select, textarea, [role="combobox"]').evaluateAll(controls => controls.filter(control => {
+      const rect = control.getBoundingClientRect(), style = getComputedStyle(control)
+      const type = control.getAttribute('type')
+      return !(control.getAttribute('aria-hidden') === 'true' || rect.width <= 1 || rect.height <= 1 || style.clip !== 'auto' || style.clipPath !== 'none' || style.visibility === 'hidden' || style.display === 'none' || ['hidden', 'checkbox', 'radio', 'button', 'submit'].includes(type ?? ''))
+    }).length)
+    expect(visibleControls, 'visible filter controls are all named').toBe(geometry.length)
   })
 
   test(`#259 trigger and panel labels ${width} ${language}`, async ({ page, context }) => {

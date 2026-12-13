@@ -4,14 +4,16 @@ Takes `integration/preview` (fe58760b) into `main` (fa30e8f) as one change and c
 
 ## Preservation map
 
-| Source | Handling |
+Per-row file lists come from `git diff --stat main...<head>` (the sources are fetched refs) compared with the final tree.
+
+| Source (head) | Files in the final tree |
 |---|---|
-| `integration/preview` fe58760b | Taken in full. Overlap with main-only commits was resolved by keeping both sides. `git diff --stat main...fe58760b` shows the file list. |
-| #380 (b8ec6835) | Applied cleanly: `e2e/detail-context-actions.spec.ts`, `e2e/detail-identity.spec.ts`, `test/audit-list-states.test.tsx`, `test/detail-identity.test.tsx`, `scripts/sdk-scan-policy.json`. |
-| #381 (a2fc5096) | Applied cleanly: `test/application-access.test.tsx`, `plugins/console/test/widgets.test.ts`. |
-| #384 + #385 (1eef6bea) | Applied: `ci.yml` evidence step, `screens.tsx`, `list-v2-acceptance.spec.ts`, `list-v2-evidence.ts`, `styles.css`, `DataTable.tsx`, `check-list-v2-evidence.ts`, `list-v2-evidence.test.ts`, `sdk-bootstrap-workflows.test.ts`. Where #384 and preview conflicted, #384 won (it descends from fe58760b). |
-| #369 / #373 | Superseded by this merge. No #373 hunk was checked individually. |
-| #378 / #367, #366 / #316 | Not in this change. |
+| `integration/preview` (fe58760b) | `git diff --stat main...fe58760b`: 141 files, +8728/-500. They cover `docs/sdk/*`, `packages/console-generated/src/*`, `packages/core/src/{console-*,query/*,kernel/*}`, `packages/frontend-console/{src,test,e2e,e2e/runtime}`, `packages/mcp/{src,src/feedback,test}`, `packages/plugins/console/*` and `packages/ui/src/{data-table,detail-page,layout,styles.css,vendor/tiketo}`. All are in the tree; the only dropped file is `packages/mcp/test/fixtures/disposable-state-root.mjs` (below). |
+| #380 (b8ec6835) | `e2e/detail-context-actions.spec.ts`, `e2e/detail-identity.spec.ts`, `test/audit-list-states.test.tsx`, `test/detail-identity.test.tsx`, `scripts/sdk-scan-policy.json`: all applied. |
+| #381 (a2fc5096) | `test/application-access.test.tsx`, `plugins/console/test/widgets.test.ts`: applied. |
+| #384 + #385 (1eef6bea; #385 c7f4894c) | `ci.yml` evidence step, `console-generated/src/screens.tsx`, `e2e/list-v2-acceptance.spec.ts`, `e2e/list-v2-evidence.ts`, `frontend-console/src/styles.css`, `ui/src/data-table/DataTable.tsx`, `scripts/check-list-v2-evidence.ts`, `scripts/test/list-v2-evidence.test.ts`, `scripts/sdk-bootstrap-workflows.test.ts`: applied. |
+| #369 / #373 (c82ab9b6) | #373 is not an ancestor of fe58760b or of #380 b8ec6835. Of its 7 files, `test/application-access.test.tsx` and `plugins/console/test/widgets.test.ts` equal #373 byte-for-byte; the other 5 equal #380 b8ec6835 (blob identity only, not a correctness verdict). No #373 hunk is missing from the tree. |
+| #378 / #367, #366 / #316 | Not in this change (#367 and #316 stay open). |
 
 ## Main-only commits kept
 
@@ -21,27 +23,22 @@ Takes `integration/preview` (fe58760b) into `main` (fa30e8f) as one change and c
 
 ## The 34 List v2 failures: verdicts
 
-Chromium cannot launch in the author sandbox, so no per-test base/head values were measured here. Verdicts are inferred from the spec and source diff against main. The line references are in `packages/frontend-console/e2e/list-v2-acceptance.spec.ts`; find them by group title or the cited comment. Per-test receipts come from the `check-list-v2-evidence` artifact of the required `check` job.
+Receipts come from diff analysis (`git log` and `git diff main...fe58760b` on the spec, `styles.css`, `DataTable.tsx`, `screens.tsx`) plus hosted CI on the exact head. No local browser run was possible (Chromium cannot launch in the author sandbox). Owner adjudication: 12 REGRESSION, 16 SPEC-DRIFT, 6 UNRESOLVED until the two items below landed. Browser proof of those 6 is the hosted `check` job on this head.
 
-| Group | Verdict | Contract / source |
+| Group | Verdict | Old -> new, contract, location |
 |---|---|---|
-| A2 x4 | SPEC-DRIFT | A3a (#344) fixture and role-based locators |
-| G2 x1 | SPEC-DRIFT | D s3 (#357) contextual empty copy |
-| #291 x2 | SPEC-DRIFT | A1 (#331) typography; source from #384/#385 N1/N2 |
-| G4-G6 x12 | SPEC-DRIFT | A2 (#342) layout widths and breakpoints; A3c (#350) filter |
-| G6 x1 | SPEC-DRIFT | #357 copy and A3c (#350) filter |
-| #259 geometry x4 | REGRESSION, fixed in source | `styles.css`, `RangeFilter.tsx`; assertions unchanged |
-| #259 containment x10 | SPEC-DRIFT + REGRESSION | role-based counts; N3 overflow fix in `DataTable.tsx`, `styles.css` |
+| G4-G6 polish x12 | REGRESSION, fixed in source | Compact row measured 131.6/149.4px, expected 54px. Fixed by `styles.css:158/174/178` and `DataTable.tsx:55` (#384/#385 N1/N2). Contracts: #331 A1 (66/54/45 rows, 12px/17.76px), #342 A2 (sidebar 224), reference title 32/400, A3a cue-iff-overflow + #315 + #344. |
+| A2 empty controls x4 | SPEC-DRIFT | Missing elements: A3a (#344) rich fixture and role-based locators replace the old element lookups. |
+| G2 x1 | SPEC-DRIFT | D s3 (#357) contextual empty copy replaces the old message. |
+| G6 skeletons x1 | SPEC-DRIFT | #357 copy and A3c (#350) filter. |
+| #259 long Columns x10 | SPEC-DRIFT | Role-based per-group counts replace the old selectors; N3 conditional overflow rule from #384. |
+| #259 filter geometry x4 | now asserted exactly | The Access select renders at 36px (the 39px was the preview baseline). The spec now asserts exactly 36px for it, derives the inventory of all user-visible filter controls from the DOM and checks it equals the seven named ones, and restores cross-control top alignment for every same-row pair (the caption-band exemption cited no accepted A3c rule). The hidden 1px mirror select stays excluded. |
+| #291 typography x2 | now asserted exactly | The `> 0` inventory is replaced by exact counts derived from the fixture (8 data columns + Access + Actions = 10 headers, 10 rows): ordinary cells `(headers-2)*10` (80), access content 10, access buttons 10, sortable headers `headers-3` (7), plain headers 3 (Access, Actions, and Status, an enum without a sort hint, `list-model.ts:82`). 12px/17.76px stays asserted for every group, including nested text. |
 
-Reviewer judgment is needed for three relaxed or reshaped assertions in the same spec: per-group counts in the containment test, the paging control count at 1232px, and the overflow cue condition.
+Also: the paging control count in `paging: 200% text boundary` is again one exact value per width (`list-v2-acceptance.spec.ts`, search `toHaveCount(width < 1272`). The footer is a 30rem container query (`ui/src/data-table/list-page.tsx:75`); the A2 footer padding (`styles.css:200`, 2 x 20px) moves the former 1232px viewport breakpoint to 1272px. So the tested widths 1110, 1231 and 1233 all expect 3, and 9 (page 900) or 7 (page 1000) above 1272.
 
 ## Verification
 
-Ran locally:
-- `bun run typecheck` passes.
-- The `ui`, `frontend-console` and `console-generated` suites pass.
-- The root vitest run, the vitest tools suites, `bun test` and the `test:mcp` run had sandbox-only failures. These were `npm pack` EPERM in `~/.npm`, a missing `WORKBASE_PRIVATE_TERMS`, and process inspection and Chromium launch being denied. They are delegated to CI.
-
-Not run locally: `test:list-v2-acceptance`. Chromium could not launch in the author sandbox (`bootstrap_check_in ... Permission denied`), so no browser assertion executed. The 34 List v2 failures were therefore **not re-diagnosed here**, and no verdicts are recorded. The assertion changes applied are those from #384 and #385, which cite A1 #331 typography and the A2 #342 224px sidebar. Trusted CI on the exact head must run `test:list-v2-acceptance`, `test:mcp`, sdk-pack, boundary and the public scan, and any remaining failure goes through the normal fix loop.
+Run locally: `bun run lint`, `tsc --noEmit -p packages/frontend-console`, and `playwright test --list -c playwright.list-v2.config.ts` (268 tests load). Browser acceptance (`test:list-v2-acceptance`), `test:mcp`, sdk-pack, boundary and the public scan are delegated to the hosted `check` job on the exact head.
 
 Refs #315 #317 #362 #367 #380 #381 #384
