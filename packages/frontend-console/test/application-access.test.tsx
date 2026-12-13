@@ -313,10 +313,24 @@ it.each(['comfortable', 'compact'])('315 A1 %s list cells, access control and al
   document.head.append(style)
   try {
     // A1 keeps the measured 12px / 17.76px typography in both densities.
+    const typography = Array.from(style.sheet!.cssRules).find(rule => 'style' in rule && (rule as CSSStyleRule).style.getPropertyValue('font-size') === 'var(--wb-text-list)') as CSSStyleRule
+    expect(typography).toBeTruthy()
+    expect(typography.style.getPropertyValue('line-height')).toBe('var(--wb-line-list)')
+    // jsdom does not resolve CSS custom properties. Materialize the typography
+    // from the shipped tokens while retaining the exact measured-style assertions.
+    const tokens = readFileSync(`${import.meta.dirname}/../../plugins/console/ui/src/tokens.css`, 'utf8')
+    const tokenValues = new Map(Array.from(tokens.matchAll(/(--wb-[\w-]+):\s*([^;]+);/g), match => [match[1], match[2].trim()]))
+    for (const property of ['font-size', 'line-height']) {
+      const token = /^var\((--wb-[\w-]+)\)$/.exec(typography.style.getPropertyValue(property))![1]
+      expect(tokenValues.has(token)).toBe(true)
+      typography.style.setProperty(property, tokenValues.get(token)!)
+    }
+    // Exercise the rendered shared rule for cells, access and both header paths.
     const headers = screen.getAllByRole('columnheader')
     expect(headers.some(header => header.querySelector('button'))).toBe(true)
     expect(headers.some(header => !header.querySelector('button'))).toBe(true)
     for (const element of [table, ...screen.getAllByRole('cell'), access, ...headers, ...headers.flatMap(header => Array.from(header.querySelectorAll('button')))]) {
+      expect(element.matches(typography.selectorText)).toBe(true)
       expect(getComputedStyle(element)).toMatchObject({ fontSize: '12px', lineHeight: '17.76px' })
     }
   } finally { style.remove() }
