@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, fireEvent } from '@testing-library/react'
+import { act, render, renderHook, screen, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { DataTable, DataTableSearch, useResourceSearch, createDataTableQueryKey } from '../src'
@@ -251,4 +251,114 @@ it('178 narrow tables retain opted-in state and identity alongside row actions',
     expect(screen.getByRole('button', { name: 'Access actions' })).toBeTruthy()
     expect(screen.queryByText('2026-11-17')).toBeNull()
   } finally { vi.restoreAllMocks() }
+})
+
+it('A3 overflow hint precedes the table, describes its region and disappears when columns fit', () => {
+  let resize = () => {}
+  vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resize = callback } observe() {} disconnect() {} })
+  try {
+    render(<DataTable listV2 hideFooter onRowClick={vi.fn()} rows={[{ id: 'one' }]} columns={[{ id: 'id', label: 'ID', cell: row => row.id }]} state={{ search: '', sort: null, limit: 10 }} onStateChange={vi.fn()} page={0} onPage={vi.fn()} isFetching={false} label="Records" labels={{ ...labels, scrollRegion: 'Scrollable records', scrollHint: 'Scroll for more columns' }} />)
+    const region = screen.getByRole('region', { name: 'Scrollable records' })
+    Object.defineProperties(region, { clientWidth: { configurable: true, value: 300 }, scrollWidth: { configurable: true, value: 900 } })
+    act(resize)
+    const hint = screen.getByText('Scroll for more columns', { exact: false })
+    expect(hint.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(region.getAttribute('aria-describedby')).toBe(hint.id)
+    expect(document.querySelectorAll('[data-list-overflow]')).toHaveLength(1)
+    fireEvent.keyDown(region, { key: 'End' })
+    expect(region.scrollLeft).toBe(900)
+    expect(hint.getAttribute('data-list-overflow')).toBe('start')
+    Object.defineProperty(region, 'scrollWidth', { configurable: true, value: 300 })
+    act(resize)
+    expect(document.querySelector('[data-list-overflow]')).toBeNull()
+    expect(region.hasAttribute('aria-describedby')).toBe(false)
+  } finally { vi.unstubAllGlobals() }
+})
+it('A3 footer preserves direct page jumps, exact totals, maxOffset and busy/unknown guards', async () => {
+  const { ListPageFooter } = await import('../src')
+  const onPage = vi.fn(), onPageSize = vi.fn(), user = userEvent.setup()
+  const props = { total: 47, page: 0, limit: 10, pageSize: 10, maxOffset: 20, busy: false, labels: { ...labels, range: (start: number, end: number, total: number) => `${start}–${end} of ${total}` }, onPage, onPageSize }
+  const view = render(<ListPageFooter {...props} />)
+  expect(screen.getByRole('status').textContent).toBe('1–10 of 47')
+  expect(document.querySelector('[data-list-page-counter]')?.textContent).toBe('1 / 3')
+  expect(screen.getByRole('button', { name: labels.previous }).hasAttribute('disabled')).toBe(true)
+  screen.getByRole('button', { name: '3' }).focus(); await user.keyboard('{Enter}')
+  expect(onPage).toHaveBeenLastCalledWith(2)
+  view.rerender(<ListPageFooter {...props} page={2} />)
+  expect(screen.getByRole('button', { name: labels.next }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('status').textContent).toBe('21–30 of 47')
+  await user.selectOptions(screen.getByRole('combobox'), '20'); expect(onPageSize).toHaveBeenCalledWith(20)
+  view.rerender(<ListPageFooter {...props} busy />)
+  expect([...document.querySelectorAll('button,select')].every(node => (node as HTMLButtonElement).disabled)).toBe(true)
+  view.rerender(<ListPageFooter {...props} total={undefined} />)
+  expect(screen.queryByRole('status')).toBeNull(); expect(document.querySelector('[data-list-page-counter]')).toBeNull()
+})
+
+
+const feedbackProps = {
+  rows: [] as { id: string }[], columns: [{ id: 'id', label: 'ID', cell: (row: { id: string }) => row.id }],
+  state: { search: '', sort: null, limit: 10 }, onStateChange: vi.fn(), page: 0, onPage: vi.fn(),
+  isFetching: false, label: 'Records', labels, onRowClick: vi.fn(),
+}
+it('s1 omitted empty composition preserves defaults and explicit null suppresses them', () => {
+  const clear = vi.fn()
+  const view = render(<DataTable {...feedbackProps} listV2 labels={{ ...labels, emptyDescription: 'No records in this view.' }} onClearFilters={clear} clearFilters="Clear filters" />)
+  expect(screen.getByRole('heading', { name: labels.noResults }).tagName).toBe('H2')
+  expect(screen.getByText('No records in this view.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' })); expect(clear).toHaveBeenCalledOnce()
+  view.rerender(<DataTable {...feedbackProps} emptyContent={null} onClearFilters={clear} clearFilters="Clear filters" />)
+  expect(screen.queryByText(labels.noResults)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+})
+it('s1 custom feedback replaces defaults outside the scroller and the host removes its action', () => {
+  const create = vi.fn()
+  const view = render(<DataTable {...feedbackProps} listV2 emptyContent={<><h2>No records in this view</h2><button onClick={create}>Create record</button></>} />)
+  const action = screen.getByRole('button', { name: 'Create record' })
+  expect(action.closest('[data-slot="table-container"]')).toBeNull()
+  expect(screen.queryByText(labels.noResults)).toBeNull()
+  fireEvent.click(action); expect(create).toHaveBeenCalledOnce()
+  view.rerender(<DataTable {...feedbackProps} listV2 emptyContent={<h2>No records in this view</h2>} />)
+  expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+  expect(screen.getAllByText('No records in this view')).toHaveLength(1)
+})
+it('s1 pending, failure and populated states suppress the custom empty action', () => {
+  const emptyContent = <button>Create record</button>
+  const view = render(<DataTable {...feedbackProps} emptyContent={emptyContent} isFetching />)
+  expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+  view.rerender(<DataTable {...feedbackProps} emptyContent={emptyContent} error={new Error('Safe translated failure')} />)
+  expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  view.rerender(<DataTable {...feedbackProps} emptyContent={emptyContent} rows={[{ id: 'returned' }]} />)
+  expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+  expect(screen.getByRole('cell').textContent).toBe('returned')
+})
+it('s1 mobile cards share exclusive feedback, retry and host action suppression', () => {
+  const retry = vi.fn(), change = vi.fn(), page = vi.fn()
+  const props = { ...feedbackProps, mobileCards: true, onStateChange: change, onPage: page, onRetry: retry,
+    labels: { ...labels, error: 'Cannot load records', errorDescription: 'Your settings are preserved.', retry: 'Try again' },
+    emptyContent: <><h2>No records in this view</h2><button>Create record</button></>,
+  }
+  const view = render(<DataTable {...props} />)
+  const cards = () => within(view.container.querySelector('.md\\:hidden[aria-busy]') as HTMLElement)
+  expect(cards().getAllByRole('button', { name: 'Create record' })).toHaveLength(1)
+  // The shared renderer adds no extra live region around caller feedback.
+  expect(cards().queryAllByRole('status')).toHaveLength(0)
+  view.rerender(<DataTable {...props} isFetching error={new Error('Cannot load records')} />)
+  expect(cards().queryByText('No records in this view')).toBeNull()
+  expect(cards().queryByRole('alert')).toBeNull()
+  expect(cards().queryByRole('button', { name: 'Try again' })).toBeNull()
+  view.rerender(<DataTable {...props} error={new Error('Cannot load records')} />)
+  expect(cards().queryByText('No records in this view')).toBeNull()
+  const alert = cards().getByRole('alert')
+  expect(cards().getAllByText('Cannot load records')).toHaveLength(1)
+  expect(alert.textContent).toContain('Your settings are preserved.')
+  fireEvent.click(cards().getByRole('button', { name: 'Try again' }))
+  expect(retry).toHaveBeenCalledOnce(); expect(change).not.toHaveBeenCalled(); expect(page).not.toHaveBeenCalled()
+  view.rerender(<DataTable {...props} emptyContent={<h2>No records in this view</h2>} />)
+  expect(cards().queryByRole('alert')).toBeNull()
+  expect(cards().queryByRole('button', { name: 'Create record' })).toBeNull()
+  expect(cards().getAllByText('No records in this view')).toHaveLength(1)
+  view.rerender(<DataTable {...props} rows={[{ id: 'returned' }]} />)
+  expect(cards().queryByText('No records in this view')).toBeNull()
+  expect(cards().getByText('returned')).toBeTruthy()
 })

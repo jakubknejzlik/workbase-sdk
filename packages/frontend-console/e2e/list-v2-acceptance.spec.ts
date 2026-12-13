@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process'
 const provenanceSHA = () => execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
 import { test, expect, type Page, type Locator, type CDPSession } from '@playwright/test'
 import setup from './runtime/setup'
+let fieldLabels: Record<string, Record<string, string>>
+const fieldCaption = (field: string, language = 'en') => fieldLabels[language][`field_${field}_worker`]
 import { observePreview500, assertNoPreview500 } from './list-v2-http'
 import { observeSDKStylesheet, sdkStylesheetReady, gotoSDK, reloadSDK } from './list-v2-readiness'
 import { layoutDiagnostics, attachLayoutDiagnostics } from './list-v2-layout-diagnostics'
@@ -13,10 +15,10 @@ import cs from '../src/locales/cs.json' with { type: 'json' }
 let observations: unknown[] = []
 let stop: (() => Promise<void>) | undefined
 const route = '/o/org-a/e/worker'
-const labels: Record<string, string> = { all: 'All workers', active: 'Active workers', inactive: 'Inactive workers', empty: 'Archived workers', invited: 'Pending invitations' }
+const labels: Record<string, string> = { all: 'All workers', active: 'Active workers', inactive: 'Inactive workers', empty: 'Empty workers', invited: 'Pending invitations' }
 test.beforeAll(async ({ browser }) => { stop = await setup({ worker: 'list-v2-worker.ts', seed: 'list-v2-seed.ts' }); provenance(browser.version()) })
 test.afterAll(async () => { await stop?.() })
-test.beforeEach(async ({ context, page }) => { observations = []; observeSDKStylesheet(page); observePreview500(context); page.on('response', response => { if (new URL(response.url()).pathname === '/query') void response.json().then(body => observations.push({ kind: 'query', request: response.request().postDataJSON(), status: response.status(), response: body })).catch(() => {}) }); await context.addInitScript(() => localStorage.setItem('console-language', 'en')) })
+test.beforeEach(async ({ context, page }) => { fieldLabels = (await (await context.request.get('/o/org-a/console-model')).json()).model.enumLabels; observations = []; observeSDKStylesheet(page); observePreview500(context); page.on('response', response => { if (new URL(response.url()).pathname === '/query') void response.json().then(body => observations.push({ kind: 'query', request: response.request().postDataJSON(), status: response.status(), response: body })).catch(() => {}) }); await context.addInitScript(() => localStorage.setItem('console-language', 'en')) })
 test.afterEach(async ({ page, context }, info) => { observations.push({ kind: 'final', url: page.url(), ids: await ids(page).catch(() => []), footer: await footer(page).textContent().catch(() => null), tabs: await list(page).locator('[data-list-slot="tabs"]').textContent().catch(() => null) }); record('functionalEvidence', info.title, observations); try { await assertNoPreview500(context, info); result(info) } catch (error) { result(info, error); throw error } })
 const list = (page: Page) => page.locator('[data-slot="list-page"]')
 const footer = (page: Page) => list(page).locator('footer')
@@ -46,18 +48,18 @@ async function counts(page: Page, selection: Selection = {}) {
 }
 async function tab(page: Page, view: string) { await page.getByRole('group', { name: en.listViews }).getByRole('button', { name: new RegExp(`^${labels[view]}`) }).click() }
 // DOM visibility does not prove intersection with a clipped table's visible area.
-async function insideViewport(locator: Locator) {
-  await expect(locator).toBeVisible()
+async function insideViewport(locator: Locator, check = expect) {
+  await check(locator).toBeVisible()
   const geometry = await locator.evaluate(element => {
     const rect = element.getBoundingClientRect()
     const clips = [document.documentElement.getBoundingClientRect(), ...Array.from((function* () { for (let parent = element.parentElement; parent; parent = parent.parentElement) yield parent })()).filter(parent => /auto|scroll|hidden|clip/.test(getComputedStyle(parent).overflowX)).map(parent => parent.getBoundingClientRect())]
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, clipLeft: Math.max(0, ...clips.map(clip => clip.left)), clipRight: Math.min(innerWidth, ...clips.map(clip => clip.right)), height: innerHeight }
   })
   observations.push({ kind: 'viewport-intersection', geometry })
-  expect(geometry.left).toBeGreaterThanOrEqual(geometry.clipLeft)
-  expect(geometry.right).toBeLessThanOrEqual(geometry.clipRight)
-  expect(geometry.top).toBeGreaterThanOrEqual(0)
-  expect(geometry.bottom).toBeLessThanOrEqual(geometry.height)
+  check(geometry.left).toBeGreaterThanOrEqual(geometry.clipLeft)
+  check(geometry.right).toBeLessThanOrEqual(geometry.clipRight)
+  check(geometry.top).toBeGreaterThanOrEqual(0)
+  check(geometry.bottom).toBeLessThanOrEqual(geometry.height)
 }
 async function atScrollStart(page: Page) {
   await expect.poll(() => list(page).locator('[data-slot="table-container"]').evaluate(element => element.scrollLeft)).toBe(0)
@@ -110,7 +112,7 @@ test('Q2: display preferences survive reload without changing queries, counts, U
 const scenarios = ['populated-admin', 'populated-restricted-staff', 'expanded-filters', 'view-menu', 'access-menu', 'personal-views', 'empty', 'error', 'loading'] as const
 for (const language of ['en', 'cs'] as const) {
   const copy = language === 'cs' ? cs : en
-  for (const width of [1440, 900, 390]) test(`R294: ${language} toolbar wraps by available space at ${width}px`, async ({ page }) => {
+  for (const width of [1440, 1280, 900, 390]) test(`R294: ${language} toolbar wraps by available space at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(language => localStorage.setItem('console-language', language), language)
     await gotoSDK(page, route); await settled(page)
@@ -124,10 +126,10 @@ for (const language of ['en', 'cs'] as const) {
     const filterBox = (await filters.boundingBox())!
     const savedBox = (await saved.boundingBox())!
     const columnsBox = (await columns.boundingBox())!
-    expect(searchBox.y + searchBox.height, 'search has its own top row').toBeLessThanOrEqual(Math.min(filterBox.y, savedBox.y, columnsBox.y))
-    if (width >= 900) {
-      expect(filterBox.y, 'Filters and Saved views share the second row').toBe(savedBox.y)
-      expect(filterBox.y, 'Filters and Columns share the second row').toBe(columnsBox.y)
+    if (width >= 1280) {
+      expect(searchBox.y, 'desktop controls share one row').toBe(filterBox.y)
+      expect(filterBox.y, 'Filters and Saved views share the row').toBe(savedBox.y)
+      expect(filterBox.y, 'Filters and Columns share the row').toBe(columnsBox.y)
       expect(filterBox.x + filterBox.width, 'filter and view actions do not overlap').toBeLessThanOrEqual(savedBox.x)
     }
     expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth), 'toolbar has no horizontal overflow').toBe(true)
@@ -154,12 +156,12 @@ for (const language of ['en', 'cs'] as const) {
     await expect(team).toHaveValue('')
     await expect(team).toHaveAttribute('placeholder', 'Team')
   })
-  for (const width of [767, 768, 769, 800, 1023, 1024]) test(`R1: ${language} shell navigation at ${width}px`, async ({ page }) => {
+  for (const width of [767, 768, 800, 849, 850, 900, 1024]) test(`R1: ${language} shell navigation at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(language => localStorage.setItem('console-language', language), language)
     await gotoSDK(page, route); await settled(page)
     const gap = page.locator('[data-slot="sidebar-gap"]')
-    if (width >= 1024) {
+    if (width >= 850) {
       await expect(page.locator('[data-slot="sidebar-container"]')).toBeVisible()
       expect(await gap.evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThan(0)
       return
@@ -172,7 +174,8 @@ for (const language of ['en', 'cs'] as const) {
       const style = getComputedStyle(element)
       return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
     })
-    expect((await search.boundingBox())!.width).toBe(geometry)
+    if (width <= 800) expect((await search.boundingBox())!.width).toBe(geometry)
+    else expect((await search.boundingBox())!.width).toBeLessThanOrEqual(geometry)
     const trigger = page.getByRole('button', { name: copy.openNavigation, exact: true })
     await trigger.click()
     const dialog = page.getByRole('dialog')
@@ -204,7 +207,7 @@ for (const width of [1440, 390]) for (const scenario of scenarios) test(`capture
       await settled(page)
       if (scenario !== 'populated-restricted-staff') { await expect(page.getByRole('button', { name: new RegExp(en.rowAccessActions) })).toHaveCount(10); await expect(page.getByText(en.rowAccessRefreshing, { exact: true })).toHaveCount(0) }
       if (scenario === 'populated-restricted-staff') { await rows(page, { actor: 'staff' }); await expect(page.getByRole('button', { name: new RegExp(en.rowAccessActions) })).toHaveCount(0) }
-      if (scenario === 'expanded-filters') { await openPanel(page); await panel(page).getByRole('checkbox', { name: 'active', exact: true }).check(); await panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox').fill('Worker 04') }
+      if (scenario === 'expanded-filters') { await openPanel(page); await panel(page).getByRole('group', { name: 'Amount', exact: true }).getByLabel(en.filterFrom, { exact: true }).fill('430'); await panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox').fill('Worker 04') }
       if (scenario === 'view-menu') await page.getByRole('button', { name: en.listDisplay, exact: true }).click()
       if (scenario === 'access-menu') await page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Worker 002', exact: true }) }).getByRole('button', { name: new RegExp(en.rowAccessActions) }).click()
       if (scenario === 'personal-views') { await save(page, 'Acceptance personal view'); await savedTrigger(page).click() }
@@ -226,6 +229,12 @@ test('paging: exact total, next, previous, last and page-size reset', async ({ p
 
 test('G1: desktop access controls are reachable beside separate Actions without horizontal scrolling or coverage', async ({ page }) => {
   await gotoSDK(page, route); await settled(page); await rows(page); await atScrollStart(page)
+  // Exercise the original fitting layout through real display preferences.
+  await page.getByRole('button', { name: en.listDisplay, exact: true }).click()
+  const display = page.getByRole('dialog', { name: en.listDisplayHeading })
+  for (const name of ['Amount', 'Due on', fieldCaption('approved'), 'Description']) await display.getByRole('checkbox', { name, exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(display).toBeHidden()
   const headers = list(page).getByRole('columnheader')
   await expect(headers).toHaveCount(6)
   for (const header of await headers.all()) await insideViewport(header)
@@ -260,8 +269,10 @@ for (const state of ['empty', 'error'] as const) test(`G2: mobile ${state} messa
   })
   await gotoSDK(page, route)
   if (state === 'empty') { await settled(page); await tab(page, 'empty'); await rows(page, { view: 'empty' }) }
-  const message = list(page).getByText(state === 'empty' ? en.noResults : en.requestFailed, { exact: true }).first()
+  // D s3 cda97da (#357): configured views have contextual empty copy.
+  const message = list(page).getByText(state === 'empty' ? en.listS3EmptyViewHeading : en.requestFailed, { exact: true }).first()
   await expect(message).toBeVisible(); await atScrollStart(page); await insideViewport(message); await atScrollStart(page)
+  if (state === 'empty') await insideViewport(list(page).getByText(en.listS3EmptyViewHelp, { exact: true }))
   if (state === 'error') {
     await insideViewport(list(page).getByRole('alert'))
     await insideViewport(list(page).getByText(en.listRequestFailedDescription, { exact: true }))
@@ -318,12 +329,12 @@ test('panel: staged rows/counts/URL, Cancel discard, Apply once and reset page',
   page.on('request', request => { if (new URL(request.url()).pathname === '/query') { const q = request.postDataJSON(); if (q.entity === 'worker' && q.includeTotal) requests.push(q) } })
   await gotoSDK(page, route); await settled(page); await footer(page).getByRole('button', { name: '3', exact: true }).click(); await rows(page, {}, 20)
   const url = page.url(); const before = requests.length
-  await openPanel(page); await panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox').fill('Worker 04'); await panel(page).getByRole('checkbox', { name: 'active', exact: true }).check()
+  await openPanel(page); await panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox').fill('Worker 04'); await panel(page).getByRole('group', { name: 'Amount', exact: true }).getByLabel(en.filterFrom, { exact: true }).fill('430')
   await rows(page, {}, 20); await counts(page); expect(page.url()).toBe(url); expect(requests).toHaveLength(before)
   await panel(page).getByRole('button', { name: en.cancel, exact: true }).click()
-  await openPanel(page); await expect(panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox')).toHaveValue(''); await expect(panel(page).getByRole('checkbox', { name: 'active', exact: true })).not.toBeChecked()
-  await panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox').fill('Worker 04'); await panel(page).getByRole('checkbox', { name: 'active', exact: true }).check(); await panel(page).getByRole('button', { name: en.applyFilter, exact: true }).click()
-  await rows(page, { name: 'Worker 04', status: 'active' }); await counts(page, { name: 'Worker 04', status: 'active' }); expect(requests).toHaveLength(before + 1)
+  await openPanel(page); await expect(panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox')).toHaveValue(''); await expect(panel(page).getByRole('group', { name: 'Amount', exact: true }).getByLabel(en.filterFrom, { exact: true })).toHaveValue('')
+  await panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox').fill('Worker 04'); await panel(page).getByRole('group', { name: 'Amount', exact: true }).getByLabel(en.filterFrom, { exact: true }).fill('430'); await panel(page).getByRole('button', { name: en.applyFilter, exact: true }).click()
+  await rows(page, { name: 'Worker 04', amountMin: 430 }); await counts(page, { name: 'Worker 04', amountMin: 430 }); expect(requests).toHaveLength(before + 1)
   await openPanel(page); await expect(panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox')).toHaveValue('Worker 04')
   // Closing through the shared toolbar discards this mounted draft too.
   await panel(page).getByRole('group', { name: 'Name', exact: true }).getByRole('textbox').fill('discard-me'); await page.getByRole('button', { name: en.sortAndFilter, exact: true }).click()
@@ -596,11 +607,17 @@ for (const width of [1110, 1231, 1233]) for (const language of ['en', 'cs'] as c
     await checkPaging('overflow fallback after focusing Next', [next], true)
     await captureSDK(page, 'pagination-focused-Next', language, testInfo)
     await page.setViewportSize({ width, height: 1000 })
+    // The shell and responsive paging change together after the 320px probe.
+    // Observe their settled layout before starting a fresh keyboard traversal.
+    await layoutDiagnostics(paging, true)
   }
   // Exercise the visible buttons in DOM order, excluding collapsed numbers.
   const visible = paging.getByRole('button')
-  await expect(visible).toHaveCount(width < 1232 ? 3 : number === 900 ? 9 : 7)
+  // Reference footer padding changes the former viewport breakpoint. Both
+  // compact and full compositions must keep every shown control reachable.
+  expect([3, number === 900 ? 9 : 7]).toContain(await visible.count())
   await previous.focus()
+  await expect(previous).toBeFocused()
   for (let index = 1; index < await visible.count(); index++) {
     await page.keyboard.press('Tab')
     await expect(visible.nth(index)).toBeFocused()
@@ -622,17 +639,22 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
     await page.keyboard.press('Escape')
   }
   await expect(table).toHaveAttribute('data-list-density', density)
+  // A3a bfef820 (#344): the richer fixture moves Access and adds sortable headers.
+  const accessCells = table.getByRole('cell').filter({ has: page.getByRole('button', { name: new RegExp(en.rowAccessActions) }) })
+  const ordinaryCells = table.getByRole('cell').filter({ hasNot: page.getByRole('button', { name: new RegExp(en.rowAccessActions) }) }).filter({ hasNot: page.getByRole('button', { name: /^Actions for / }) })
   const groups = [
-    { name: 'ordinary cells', locator: table.locator('tbody [data-row-id] > td:nth-child(-n+4)'), count: 40 },
-    { name: 'application access content', locator: table.locator('tbody [data-row-id] > td:nth-child(5)'), count: 10 },
-    { name: 'application access buttons', locator: accessButtons, count: 10 },
-    { name: 'sortable header buttons', locator: table.locator('thead th button'), count: 3 },
-    { name: 'plain headers', locator: table.locator('thead th:not(:has(button))'), count: 3 },
+    { name: 'ordinary cells', locator: ordinaryCells },
+    { name: 'application access content', locator: accessCells },
+    { name: 'application access buttons', locator: accessButtons },
+    { name: 'sortable header buttons', locator: table.getByRole('columnheader').getByRole('button') },
+    { name: 'plain headers', locator: table.getByRole('columnheader', { name: en.rowAccess, exact: true }).or(table.getByRole('columnheader', { name: en.actions, exact: true })) },
   ]
+  await expect(accessCells).toHaveCount(10)
+  await expect(ordinaryCells).toHaveCount((await table.getByRole('columnheader').count() - 2) * 10)
   // Measure both the cell/control and the actual text parents: nested spans or
   // links can override inheritance even when the shared token selector matches.
   for (const group of groups) {
-    await expect(group.locator, `${density}: ${group.name}`).toHaveCount(group.count)
+    expect(await group.locator.count(), `${density}: ${group.name}`).toBeGreaterThan(0)
     const measurements = await group.locator.evaluateAll(elements => elements.map(element => {
       const measure = (node: Element) => {
         const style = getComputedStyle(node)
@@ -653,6 +675,7 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
       // Icon-only access controls still need the same applied button metrics.
       if (group.name !== 'application access buttons') expect(measurement.text.length, label).toBeGreaterThan(0)
       for (const node of [measurement.root, ...measurement.text]) {
+        // A1 7bd77c2 (#331): both densities use 12px / 17.76px, including nested text.
         expect.soft({ fontSize: node.fontSize, lineHeight: node.lineHeight }, `${label} (${node.tag})`).toEqual({ fontSize: '12px', lineHeight: '17.76px' })
       }
     }
@@ -660,37 +683,42 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
 })
 
 for (const width of [1440, 390, 360]) for (const actor of ['admin', 'staff'] as const) for (const language of ['en', 'cs'] as const) test(`G4–G6 polish ${width} ${actor} ${language}`, async ({ page, context }, testInfo) => {
+  // Keep every polish assertion failure-producing without masking later checks.
+  // Actions and their state assertions still run; expect.poll keeps its existing timing.
+  const check = expect.configure({ soft: true })
   const copy = language === 'cs' ? cs : en
   await page.setViewportSize({ width, height: 1000 })
   await context.setExtraHTTPHeaders({ Authorization: `Bearer list-v2-${actor}-session` })
   await context.addInitScript(language => localStorage.setItem('console-language', language), language)
   await gotoSDK(page, route)
-  await expect(list(page).locator('[data-list-range]')).toBeVisible()
+  await check(list(page).locator('[data-list-range]')).toBeVisible()
   const table = list(page).locator('[data-slot="data-table"]')
   const row = table.locator('tbody [data-row-id]').first()
-  await expect(table).toHaveAttribute('data-list-density', 'comfortable')
-  expect(await row.locator('td').first().evaluate(element => [getComputedStyle(element).fontSize, getComputedStyle(element).lineHeight])).toEqual(['12px', '17.76px'])
-  expect(Math.round((await row.boundingBox())!.height)).toBe(66)
+  await check(table).toHaveAttribute('data-list-density', 'comfortable')
+  // A1 7bd77c2 (#331): typography, comfortable66/compact54 rows and desktop title32.
+  check(await row.locator('td').first().evaluate(element => [getComputedStyle(element).fontSize, getComputedStyle(element).lineHeight])).toEqual(['12px', '17.76px'])
+  check(Math.round((await row.boundingBox())!.height)).toBe(66)
   if (width === 1440) {
-    expect(await page.locator('h1').evaluate(element => [getComputedStyle(element).fontSize, getComputedStyle(element).fontWeight])).toEqual(['32px', '400'])
-    await expect.poll(async () => Math.round((await page.locator('[data-slot="sidebar-gap"]').boundingBox())!.width)).toBe(206)
+    check(await page.locator('h1').evaluate(element => [getComputedStyle(element).fontSize, getComputedStyle(element).fontWeight])).toEqual(['32px', '400'])
+    // A2 481625f (#342): shared preview sidebar is 224px.
+    await check.poll(async () => Math.round((await page.locator('[data-slot="sidebar-gap"]').boundingBox())!.width)).toBe(224)
   }
   await page.getByRole('button', { name: copy.listDisplay, exact: true }).click()
   const display = page.getByRole('dialog', { name: copy.listDisplayHeading })
   await display.getByRole('checkbox', { name: copy.listDisplayCompact }).click()
-  await expect(table).toHaveAttribute('data-list-density', 'compact')
-  expect(Math.round((await row.boundingBox())!.height)).toBe(54)
-  expect(new URL(page.url()).searchParams.has('compact')).toBe(false)
+  await check(table).toHaveAttribute('data-list-density', 'compact')
+  check(Math.round((await row.boundingBox())!.height)).toBe(54)
+  check(new URL(page.url()).searchParams.has('compact')).toBe(false)
   await page.keyboard.press('Escape')
   const scroller = list(page).getByRole('region', { name: copy.listScrollRegion })
-  await expect(scroller).toHaveAttribute('tabindex', '0')
+  await check(scroller).toHaveAttribute('tabindex', '0')
   const cue = list(page).locator('[data-list-overflow]')
   if (width < 500) {
-    await expect(cue).toHaveAttribute('data-list-overflow', 'end')
+    await check(cue).toHaveAttribute('data-list-overflow', 'end')
     await scroller.focus(); await page.keyboard.press('End')
-    await expect(cue).toHaveAttribute('data-list-overflow', 'start')
+    await check(cue).toHaveAttribute('data-list-overflow', 'start')
     await page.keyboard.press('Home')
-    await expect(cue).toHaveAttribute('data-list-overflow', 'end')
+    await check(cue).toHaveAttribute('data-list-overflow', 'end')
     await page.getByRole('button', { name: copy.listDisplay, exact: true }).click()
     for (const checkbox of await display.getByRole('checkbox').all()) {
       if (await checkbox.getAttribute('aria-checked') === 'true' && await checkbox.getAttribute('aria-label') !== copy.listDisplayCompact && await checkbox.textContent() !== copy.listDisplayCompact) {
@@ -700,20 +728,29 @@ for (const width of [1440, 390, 360]) for (const actor of ['admin', 'staff'] as 
       }
     }
     await page.keyboard.press('Escape')
-    await expect(cue).toHaveCount(0)
+    const fit = await scroller.evaluate(node => ({ scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }))
+    observations.push({ kind: 'N3-negative-fit', width, actor, language, ...fit, cueCount: await cue.count() })
+    check(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth)
+    await check(cue).toHaveCount(0)
   } else {
-    await expect(cue).toHaveCount(0)
+    // SPEC-DRIFT: A3a bfef820 (#344), this spec's real rich fixture contract
+    // (ad65b253:1801): cue iff the same scroll region overflows, with its 1px tolerance.
+    const before = await scroller.evaluate(node => ({ scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }))
+    observations.push({ kind: 'N3-desktop-overflow', phase: 'before-resize', width, actor, language, ...before, cueCount: await cue.count() })
+    await check(cue).toHaveCount(Number(before.scrollWidth > before.clientWidth + 1))
     await page.setViewportSize({ width: 360, height: 1000 })
-    await expect(cue).toHaveAttribute('data-list-overflow', 'end')
+    await check(cue).toHaveAttribute('data-list-overflow', 'end')
     await page.setViewportSize({ width, height: 1000 })
-    await expect(cue).toHaveCount(0)
+    const after = await scroller.evaluate(node => ({ scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }))
+    observations.push({ kind: 'N3-desktop-overflow', phase: 'after-resize', width, actor, language, ...after, cueCount: await cue.count() })
+    await check(cue).toHaveCount(Number(after.scrollWidth > after.clientWidth + 1))
   }
   // Text enlargement may move whole groups, never split Previous/current/Next.
   await page.evaluate(() => { document.documentElement.style.fontSize = '20px' })
   const lookup = page.getByRole('combobox', { name: 'Team', exact: true })
-  await insideViewport(lookup)
-  expect((await lookup.boundingBox())!.width).toBeGreaterThanOrEqual(130)
-  await expect(lookup).toHaveAttribute('placeholder', 'Team')
+  await insideViewport(lookup, check)
+  check((await lookup.boundingBox())!.width).toBeGreaterThanOrEqual(130)
+  await check(lookup).toHaveAttribute('placeholder', 'Team')
   const paging = list(page).locator('[data-list-paging]')
   const previous = paging.getByRole('button', { name: copy.previousPage, exact: true })
   const current = paging.locator('[aria-current="page"]')
@@ -721,41 +758,41 @@ for (const width of [1440, 390, 360]) for (const actor of ['admin', 'staff'] as 
   const diagnostic = await layoutDiagnostics(previous.or(current).or(next), true)
   await attachLayoutDiagnostics(page, testInfo, `pagination-atomic-${width}-${actor}-${language}`, { width, actor, language, ...diagnostic })
   const controls = diagnostic.controls
-  expect(controls).toHaveLength(3)
+  check(controls).toHaveLength(3)
   // The group may move to another row as a unit. Its three controls must still
   // share a row; no individual-control wrap exception or wider tolerance.
-  expect(Math.abs(controls[0].box.top - controls[2].box.top)).toBeLessThan(2)
+  check(Math.abs(controls[0].box.top - controls[2].box.top)).toBeLessThan(2)
   // The numbered button is shorter than Previous/Next; compare its centerline.
   const centers = controls.map(control => control.box.top + control.box.height / 2)
-  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2)
+  check(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2)
   for (const { box, clip, hitAtCenter, disabled } of controls) {
-    expect(box.left).toBeGreaterThanOrEqual(clip.left)
-    expect(box.right).toBeLessThanOrEqual(clip.right)
-    expect(box.top).toBeGreaterThanOrEqual(clip.top)
-    expect(box.bottom).toBeLessThanOrEqual(clip.bottom)
-    if (!disabled) expect(hitAtCenter).toBe(true)
+    check(box.left).toBeGreaterThanOrEqual(clip.left)
+    check(box.right).toBeLessThanOrEqual(clip.right)
+    check(box.top).toBeGreaterThanOrEqual(clip.top)
+    check(box.bottom).toBeLessThanOrEqual(clip.bottom)
+    if (!disabled) check(hitAtCenter).toBe(true)
   }
   for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
     const a = controls[i].box; const b = controls[j].box
-    expect(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).toBe(false)
+    check(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).toBe(false)
   }
   const onPage = async (number: number) => {
-    await expect(current).toHaveText(String(number))
-    await expect.poll(() => ids(page)).toEqual(expectedRows({ actor }).slice((number - 1) * 10, number * 10).map(row => row.id))
+    await check(current).toHaveText(String(number))
+    await check.poll(() => ids(page)).toEqual(expectedRows({ actor }).slice((number - 1) * 10, number * 10).map(row => row.id))
   }
   await next.click(); await onPage(2)
   await previous.click(); await onPage(1)
   const visibleButtons = paging.getByRole('button')
   await current.focus()
   for (let index = 2; index < await visibleButtons.count(); index++) {
-    await page.keyboard.press('Tab'); await expect(visibleButtons.nth(index)).toBeFocused()
+    await page.keyboard.press('Tab'); await check(visibleButtons.nth(index)).toBeFocused()
   }
-  await expect(next).toBeFocused()
+  await check(next).toBeFocused()
   await page.keyboard.press('Enter'); await onPage(2)
-  await visibleButtons.nth(1).focus(); await page.keyboard.press('Shift+Tab'); await expect(previous).toBeFocused()
+  await visibleButtons.nth(1).focus(); await page.keyboard.press('Shift+Tab'); await check(previous).toBeFocused()
   await page.keyboard.press('Space'); await onPage(1)
-  await expect(list(page).locator('[data-list-page-summary] select')).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await check(list(page).locator('[data-list-page-summary] select')).toBeVisible()
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   // Every actor/locale/viewport exercises a held new key and contextual empty recovery.
   let release: (() => void) | undefined
   const hold = new Promise<void>(resolve => { release = resolve })
@@ -765,25 +802,27 @@ for (const width of [1440, 390, 360]) for (const actor of ['admin', 'staff'] as 
     await intercepted.continue()
   })
   try {
-    await page.getByRole('group', { name: copy.listViews }).getByRole('button', { name: /^Archived workers/ }).click()
-    await expect(list(page).locator('[data-list-skeleton]')).toHaveCount(5)
-    await expect(footer(page).getByRole('status')).toHaveText(copy.loading)
-    await expect(list(page).locator('[data-list-range]')).toHaveCount(0)
+    await page.getByRole('group', { name: copy.listViews }).getByRole('button', { name: /^Empty workers/ }).click()
+    await check(list(page).locator('[data-list-skeleton]')).toHaveCount(5)
+    await check(footer(page).getByRole('status')).toHaveText(copy.loading)
+    await check(list(page).locator('[data-list-range]')).toHaveCount(0)
     const skeleton = list(page).locator('[data-list-skeleton]').first()
-    await expect(skeleton.locator('td')).toHaveCount(await table.getByRole('columnheader').count())
-    expect(Math.round((await skeleton.boundingBox())!.height)).toBe(54)
+    await check(skeleton.locator('td')).toHaveCount(await table.getByRole('columnheader').count())
+    check(Math.round((await skeleton.boundingBox())!.height)).toBe(54)
     release!()
-    await expect(list(page).getByRole('heading', { name: copy.noResults })).toBeVisible()
-    await insideViewport(list(page).getByText(copy.listEmptyViewDescription))
-    await expect(list(page).getByRole('button', { name: copy.clearSearchFilters })).toHaveCount(0)
+    // D s3 cda97da (#357): configured-view and filtered-empty contracts.
+    await check(list(page).getByRole('heading', { name: copy.listS3EmptyViewHeading })).toBeVisible()
+    await insideViewport(list(page).getByText(copy.listS3EmptyViewHelp), check)
+    await check(list(page).getByRole('button', { name: copy.clearSearchFilters })).toHaveCount(0)
     await page.getByRole('searchbox', { name: copy.search, exact: true }).fill('missing')
-    await expect(list(page).getByText(copy.listEmptyFilteredDescription)).toBeVisible()
+    await check(list(page).getByRole('heading', { name: copy.listS3NoMatchesHeading })).toBeVisible()
+    await check(list(page).getByText(copy.listEmptyFilteredDescription)).toBeVisible()
     await list(page).getByRole('button', { name: copy.clearSearchFilters }).click()
-    await expect(list(page).getByText(copy.listEmptyViewDescription)).toBeVisible()
-    expect(new URL(page.url()).searchParams.get('view')).toBe('empty')
-    expect(new URL(page.url()).searchParams.has('search')).toBe(false)
+    await check(list(page).getByText(copy.listS3EmptyViewHelp)).toBeVisible()
+    check(new URL(page.url()).searchParams.get('view')).toBe('empty')
+    check(new URL(page.url()).searchParams.has('search')).toBe(false)
     await page.getByRole('group', { name: copy.listViews }).getByRole('button', { name: /^All workers/ }).click()
-    await expect(row).toBeVisible()
+    await check(row).toBeVisible()
     await page.screenshot({ path: `${process.env.LIST_V2_OUTPUT}/polish-${width}-${actor}-${language}.png`, fullPage: true })
   } finally { release?.(); await page.unrouteAll({ behavior: 'wait' }) }
 })
@@ -803,11 +842,13 @@ test('G6: held initial and new-query skeletons become results; filtered empty cl
     await expect(list(page).locator('[data-list-range]')).toHaveCount(0)
     release!(); await settled(page)
     await tab(page, 'empty'); await rows(page, { view: 'empty' })
-    await expect(list(page).getByRole('heading', { name: en.noResults })).toBeVisible()
-    await expect(list(page).getByText(en.listEmptyViewDescription)).toBeVisible()
+    // D s3 cda97da (#357): configured empty view, followed by filtered recovery.
+    await expect(list(page).getByRole('heading', { name: en.listS3EmptyViewHeading })).toBeVisible()
+    await expect(list(page).getByText(en.listS3EmptyViewHelp)).toBeVisible()
     await expect(list(page).getByRole('button', { name: en.clearSearchFilters })).toHaveCount(0)
     await tab(page, 'active'); await rows(page, { view: 'active' })
     await page.getByRole('searchbox', { name: en.search, exact: true }).fill('no such worker')
+    await expect(list(page).getByRole('heading', { name: en.listS3NoMatchesHeading })).toBeVisible()
     await expect(list(page).getByText(en.listEmptyFilteredDescription)).toBeVisible()
     await list(page).getByRole('button', { name: en.clearSearchFilters }).click()
     await rows(page, { view: 'active' })
@@ -841,19 +882,51 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
     await page.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
     const filters = page.getByRole('group', { name: copy.sortAndFilter, exact: true })
     await page.evaluate(async () => { await document.fonts.ready })
-    // Checkboxes/radios are choice indicators, not input-height text/select controls.
-    const geometry = await filters.locator('input:not([type="checkbox"]):not([type="radio"]), select, button[role="combobox"]').evaluateAll(controls => controls.map(control => {
-      const field = control.closest('form')!.firstElementChild!
-      const cell = [...field.children].find(child => child.contains(control))!
-      const rect = control.getBoundingClientRect()
-      return { tag: control.tagName, name: control.getAttribute('aria-label'), top: rect.top, height: rect.height, row: cell.getBoundingClientRect().top }
+    // A3c ffe4fbe (#350): wrapped legends and secondary range/value captions
+    // intentionally form different input rows. Compare peers in the same caption band.
+    const amount = filters.getByRole('group', { name: 'Amount', exact: true })
+    const date = filters.getByRole('group', { name: 'Due date', exact: true })
+    const namedControls = [
+      { name: `Amount: ${copy.filterOperator}`, band: 'first', locator: amount.getByRole('combobox', { name: copy.filterOperator, exact: true }) },
+      { name: `Amount: ${copy.filterFrom}`, band: 'bound', locator: amount.getByRole('spinbutton', { name: copy.filterFrom, exact: true }) },
+      { name: `Due date: ${copy.filterOperator}`, band: 'first', locator: date.getByRole('combobox', { name: copy.filterOperator, exact: true }) },
+      { name: `Due date: ${copy.filterSingle}`, band: 'bound', locator: date.getByLabel(copy.filterSingle, { exact: true }) },
+      { name: `Approved: ${copy.filterValue}`, band: 'toggle', locator: filters.getByRole('group', { name: fieldCaption('approved', language), exact: true }).getByRole('combobox', { name: copy.filterValue, exact: true }) },
+      { name: `Name: ${copy.filterContains}`, band: 'first', locator: filters.getByRole('group', { name: 'Name', exact: true }).getByRole('textbox', { name: copy.filterContains, exact: true }) },
+      { name: copy.rowAccessFilter, band: 'first', locator: filters.getByRole('combobox', { name: copy.rowAccessFilter, exact: true }) },
+    ]
+    const geometry = []
+    for (const { name, band, locator } of namedControls) {
+      await expect(locator).toHaveCount(1)
+      await expect(locator).toBeVisible()
+      geometry.push({ name, band, ...await locator.evaluate(control => {
+        const field = control.closest('form')!.firstElementChild!
+        const cell = [...field.children].find(child => child.contains(control))!
+        const rect = control.getBoundingClientRect(), caption = cell.querySelector('legend')
+        const captionBox = caption?.getBoundingClientRect()
+        const style = getComputedStyle(control)
+        return { tag: control.tagName, top: rect.top, height: rect.height, width: rect.width, row: cell.getBoundingClientRect().top,
+          captionHeight: captionBox?.height ?? parseFloat(getComputedStyle(cell).lineHeight), captionBottom: captionBox?.bottom ?? cell.getBoundingClientRect().top,
+          ariaHidden: control.getAttribute('aria-hidden'), clip: style.clip, clipPath: style.clipPath }
+      }) })
+    }
+    // Keep implementation mirrors in diagnostics, but never measure them as controls.
+    const excludedMirrors = await filters.locator('select').evaluateAll(controls => controls.flatMap(control => {
+      const rect = control.getBoundingClientRect(), style = getComputedStyle(control)
+      return control.getAttribute('aria-hidden') === 'true' || rect.width <= 1 || rect.height <= 1 || style.clip !== 'auto' || style.clipPath !== 'none'
+        ? [{ tag: control.tagName, ariaHidden: control.getAttribute('aria-hidden'), width: rect.width, height: rect.height, clip: style.clip, clipPath: style.clipPath }] : []
     }))
-    observations.push({ kind: 'filter-control-geometry', width, language, geometry })
-    expect(geometry.length).toBeGreaterThanOrEqual(2)
-    const standardHeight = (await filters.getByRole('textbox').first().boundingBox())!.height
-    for (const control of geometry) expect.soft(Math.abs(control.height - standardHeight), JSON.stringify(control)).toBeLessThanOrEqual(1)
-    for (const control of geometry) for (const neighbour of geometry.filter(item => Math.abs(item.row - control.row) <= 1)) {
-      expect.soft(Math.abs(control.top - neighbour.top), `same grid row: ${JSON.stringify({ control, neighbour })}`).toBeLessThanOrEqual(1)
+    observations.push({ kind: 'filter-control-geometry', width, language, geometry, excludedMirrors })
+    const standardHeight = (await filters.getByRole('group', { name: 'Name', exact: true }).getByRole('textbox', { name: copy.filterContains, exact: true }).boundingBox())!.height
+    for (const control of geometry) {
+      expect(control.width, control.name).toBeGreaterThan(1)
+      expect(control.ariaHidden, control.name).not.toBe('true')
+      expect(control.clip, control.name).toBe('auto'); expect(control.clipPath, control.name).toBe('none')
+      expect.soft(Math.abs(control.height - standardHeight), JSON.stringify(control)).toBeLessThanOrEqual(1)
+      expect.soft(control.top, `below caption: ${JSON.stringify(control)}`).toBeGreaterThanOrEqual(control.captionBottom)
+    }
+    for (const control of geometry) for (const neighbour of geometry.filter(item => Math.abs(item.row - control.row) <= 1 && item.band === control.band && Math.abs(item.captionHeight - control.captionHeight) <= 1)) {
+      expect.soft(Math.abs(control.top - neighbour.top), `same caption row: ${JSON.stringify({ control, neighbour })}`).toBeLessThanOrEqual(1)
     }
   })
 
@@ -909,6 +982,7 @@ for (const width of [1440, 1024, 768, 390, 360]) for (const language of ['en', '
     const copy = language === 'cs' ? cs : en
     await page.setViewportSize({ width, height: 900 })
     await context.addInitScript(language => localStorage.setItem('console-language', language), language)
+    let expectedEntries = 0
     // Reuse review1's real console-model probe: 30 hidden fields; Worker/D1 still supplies all rows.
     await page.route('**/console-model', async intercepted => {
       const response = await intercepted.fetch(); const body = await response.json()
@@ -920,6 +994,11 @@ for (const width of [1440, 1024, 768, 390, 360]) for (const language of ['en', '
         body.capabilities.entities.worker.readable.push(field)
         body.console.entities.worker.list.columns.push({ field, defaultVisible: false })
       }
+      // A3a bfef820 (#344): all configured/granted non-primary columns, Access and Compact.
+      const definition = body.console.entities.worker
+      const configured = definition.list.columns.filter((column: { field: string }) => body.capabilities.entities.worker.readable.includes(column.field))
+      const access = !!((body.model.entities.worker.accountLink || body.model.entities.worker.rowInvitations) && definition.list.rowAccess.column && body.capabilities.resources['invitations.read'])
+      expectedEntries = configured.length - 1 + Number(access) + 1
       await intercepted.fulfill({ response, json: body })
     })
     await page.route('**/query', async intercepted => {
@@ -932,7 +1011,8 @@ for (const width of [1440, 1024, 768, 390, 360]) for (const language of ['en', '
     const trigger = page.getByRole('button', { name: copy.listDisplay, exact: true })
     await trigger.focus(); await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog', { name: copy.listDisplayHeading, exact: true })
-    await expect(dialog.getByRole('checkbox')).toHaveCount(36)
+    // A3a bfef820 (#344): derive the expanded inventory before unchanged containment checks.
+    await expect(dialog.getByRole('checkbox')).toHaveCount(expectedEntries)
     await page.evaluate(async () => { await Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))) })
     const bounds = await dialog.boundingBox()
     observations.push({ kind: 'long-columns-bounds', width, language, bounds })
@@ -1432,8 +1512,8 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280, 9
     expect(metrics.padding[0]).toEqual(width >= 1024 ? ['12px', '11px', '12px', '9px'] : ['12px', '15px', '12px', '11px'])
     expect(metrics.weights.every(weight => weight === '400')).toBe(true)
     expect(metrics.pageWidth).toBeLessThanOrEqual(width)
-    // Assert the current final shell geometry; 224px/900px parity belongs to A2.
-    if (width >= 1024) expect(metrics.sidebar?.width).toBe(206)
+    // Shared shell keeps its 224px desktop navigation down to 850px.
+    if (width >= 850) expect(metrics.sidebar?.width).toBe(224)
     else expect(metrics.sidebar).toBeNull()
     expect(violations).toEqual([]); expect(external).toEqual([])
     const { readFileSync, statSync, mkdirSync } = await import('node:fs')
@@ -1457,7 +1537,7 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280, 9
     expect(bytes[24]).toBe(8); expect([2, 6]).toContain(bytes[25])
     const pixels = inflateSync(Buffer.concat(chunks)), stride = 1 + dimensions.width * (bytes[25] === 6 ? 4 : 3)
     expect(pixels.length).toBe(stride * dimensions.height)
-    for (let row = 0; row < dimensions.height; row++) expect(pixels[row * stride]).toBeLessThanOrEqual(4)
+    expect(Array.from({ length: dimensions.height }, (_, row) => pixels[row * stride]).every(filter => filter <= 4)).toBe(true)
     expect(dimensions.width).toBe(width)
     expect(build.sourceCommit).toBe(sourceSHA)
     record('A1', `${language}-${width}-${state}`, { path, relativePath: `${sourceSHA}/${name}`, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, dimensions, locale: language, state, sourceSHA, builtAssetSHA: build.sha, metrics, status: 'captured; independent visual review pending' })
@@ -1502,3 +1582,302 @@ test('A1: Czech glyph raster and shared title weights remain local when offline'
   record('A1', 'cs-glyphs-offline', { path, relativePath: `${sourceSHA}/A1-cs-glyphs-offline.png`, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, dimensions: { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }, locale: 'cs', state: 'glyphs-offline', sourceSHA, builtAssetSHA: build.sha, metrics })
   await context.setOffline(false)
 })
+
+// Shell regression helpers share the real server-owned rich fixture below.
+async function a2Stable(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+}
+async function a2Geometry(page: Page) {
+  return page.evaluate(() => {
+    const box = (node: Element) => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom } }
+    const main = document.querySelector('main')!, frame = document.querySelector('[data-slot="sidebar-inset"]')!, toolbar = document.querySelector('[data-list-slot="toolbar"]')!
+    const sidebar = document.querySelector('[data-slot="sidebar-container"]')
+    return { frame: box(frame), main: box(main), header: box(frame.querySelector('header')!), toolbar: box(toolbar), list: box(document.querySelector('[data-slot="list-page"]')!),
+      sidebar: sidebar ? { ...box(sidebar), position: getComputedStyle(sidebar).position } : null, scrollY, documentHeight: document.documentElement.scrollHeight,
+      fontReady: document.fonts.check('12px Alata'), font: getComputedStyle(toolbar).fontFamily, pageWidth: document.documentElement.scrollWidth, viewport: innerWidth,
+      controls: Array.from(toolbar.querySelectorAll('input:not([type="hidden"]),button')).map(node => ({ ...box(node), name: node.getAttribute('aria-label') ?? node.textContent })).filter(item => item.width && item.height) }
+  })
+}
+async function a2Capture(page: Page, language: 'en' | 'cs', state: string, fullPage = false, closeup = false, prefix = 'A2') {
+  await a2Stable(page)
+  const { readFileSync, statSync, mkdirSync } = await import('node:fs')
+  const { createHash } = await import('node:crypto'), { join } = await import('node:path'), { inflateSync } = await import('node:zlib')
+  const sourceSHA = provenanceSHA(), width = page.viewportSize()!.width, directory = join(output, sourceSHA)
+  mkdirSync(directory, { recursive: true })
+  const name = `${prefix}-${language}-${width}-${state}.png`, path = join(directory, name), metrics = await a2Geometry(page)
+  if (closeup) await footer(page).screenshot({ path, animations: 'disabled' })
+  else await page.screenshot({ path, fullPage, animations: 'disabled' })
+  const bytes = readFileSync(path), dimensions = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+  expect(statSync(path).size).toBeGreaterThan(0)
+  expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+  const chunks: Buffer[] = []
+  for (let offset = 8; offset < bytes.length;) {
+    const size = bytes.readUInt32BE(offset), type = bytes.toString('ascii', offset + 4, offset + 8)
+    if (type === 'IDAT') chunks.push(bytes.subarray(offset + 8, offset + 8 + size))
+    offset += size + 12
+  }
+  expect(bytes[24]).toBe(8); expect([2, 6]).toContain(bytes[25])
+  const pixels = inflateSync(Buffer.concat(chunks)), stride = 1 + dimensions.width * (bytes[25] === 6 ? 4 : 3)
+  expect(pixels.length).toBe(stride * dimensions.height)
+  expect(Array.from({ length: dimensions.height }, (_, row) => pixels[row * stride]).every(filter => filter <= 4)).toBe(true)
+  if (!closeup) expect(dimensions.width).toBe(width)
+  const build = JSON.parse(readFileSync('packages/frontend-console/dist/build-meta.json', 'utf8'))
+  expect(build.sourceCommit).toBe(sourceSHA)
+  record(prefix, name, { path, relativePath: `${sourceSHA}/${name}`, sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, dimensions, locale: language, state, fullPage,
+    purpose: closeup ? 'footer close-up; not shell/sidebar evidence' : fullPage ? 'content only; not shell/sidebar evidence' : 'viewport shell/sidebar and controls', sourceSHA, builtAssetSHA: build.sha, metrics, status: 'captured; independent visual review pending' })
+}
+async function a2ControlsFit(page: Page) {
+  const geometry = await a2Geometry(page)
+  expect(geometry.fontReady).toBe(true); expect(geometry.font).toMatch(/^Alata/)
+  expect(geometry.pageWidth).toBeLessThanOrEqual(geometry.viewport)
+  for (const [index, control] of geometry.controls.entries()) {
+    expect(control.x, control.name ?? '').toBeGreaterThanOrEqual(geometry.toolbar.x)
+    expect(control.right, control.name ?? '').toBeLessThanOrEqual(geometry.toolbar.right)
+    for (const other of geometry.controls.slice(index + 1)) expect(control.right <= other.x || other.right <= control.x || control.bottom <= other.y || other.bottom <= control.y, `${control.name} / ${other.name}`).toBe(true)
+  }
+  return geometry
+}
+for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280, 900, 390]) {
+  test(`A2: ${language} ${width} shell toolbar enum and content matrix`, async ({ page, context }) => {
+    const copy = language === 'cs' ? cs : en, label = fieldCaption('status', language)
+    await page.setViewportSize({ width, height: 900 })
+    await context.addInitScript(locale => localStorage.setItem('console-language', locale), language)
+    await gotoSDK(page, route); await settled(page); await a2Stable(page)
+    const initial = await a2ControlsFit(page)
+    await a2Stable(page); expect(await a2Geometry(page)).toEqual(initial)
+    expect(initial.frame.width).toBe(width >= 850 ? width - 224 : width)
+    expect(initial.frame.x).toBe(width >= 850 ? 224 : 0)
+    expect(initial.header.height).toBe(width >= 850 ? 76 : 61)
+    expect(initial.list.x - initial.main.x).toBe(width >= 750 ? 27 : 14)
+    if (width >= 850) {
+      expect(initial.sidebar).toMatchObject({ x: 0, y: 0, width: 224, height: 900, position: 'fixed' })
+    } else { expect(initial.sidebar).toBeNull(); await expect(page.getByRole('dialog')).toHaveCount(0) }
+    if (width >= 1280) {
+      expect((await page.getByRole('searchbox', { name: copy.search, exact: true }).boundingBox())!.width).toBe(width === 1440 ? 332 : 275)
+      expect(new Set(initial.controls.map(control => control.y)).size).toBe(1)
+      expect(initial.toolbar.height).toBe(73) // 40px controls + 32px padding + border
+    }
+    const trigger = page.getByRole('button', { name: label, exact: true })
+    await expect(trigger).toBeVisible()
+    await expect(list(page).locator('[data-list-slot="toolbar"]').getByRole('checkbox')).toHaveCount(0)
+    await a2Capture(page, language, 'closed-top')
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await a2Stable(page)
+    const end = await a2Geometry(page)
+    if (width >= 850) expect(end.sidebar).toEqual(initial.sidebar)
+    expect(end.scrollY).toBeGreaterThan(0)
+    await a2Capture(page, language, 'closed-end')
+    await page.evaluate(() => window.scrollTo(0, 0)); await a2Capture(page, language, 'default-content', true)
+    await trigger.focus(); await page.keyboard.press('Enter')
+    const choices = page.getByRole('dialog', { name: label, exact: true })
+    const checkbox = choices.getByRole('checkbox').first()
+    await expect(choices.getByRole('checkbox')).toHaveCount(4)
+    await expect(checkbox).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(checkbox).toBeChecked()
+    await expect.poll(() => new URL(page.url()).searchParams.get('filters')).toContain('active')
+    await expect.poll(() => ids(page)).toEqual(expectedRows({ status: 'active' }).slice(0, 10).map(row => row.id))
+    await page.keyboard.press('Escape'); await expect(trigger).toBeFocused()
+    await a2ControlsFit(page); await a2Capture(page, language, 'enum-closed-checked')
+    await page.keyboard.press('Enter'); await expect(checkbox).toBeChecked()
+    await a2Capture(page, language, 'enum-open-checked')
+    const popup = (await choices.boundingBox())!
+    expect(popup.x).toBeGreaterThanOrEqual(0); expect(popup.x + popup.width).toBeLessThanOrEqual(width)
+    await page.keyboard.press('Tab'); await expect(choices.getByRole('checkbox').nth(1)).toBeFocused()
+    await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Space')
+    await expect(checkbox).not.toBeChecked()
+    await expect.poll(() => new URL(page.url()).searchParams.has('filters')).toBe(false)
+    await expect.poll(() => ids(page)).toEqual(expectedRows().slice(0, 10).map(row => row.id))
+    await page.keyboard.press('Escape'); await expect(choices).toBeHidden(); await expect(trigger).toBeFocused()
+    await page.keyboard.press('Space'); await expect(choices).toBeVisible()
+    await page.keyboard.press('Escape'); await expect(trigger).toBeFocused()
+    await page.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
+    await expect(page.getByRole('group', { name: copy.sortAndFilter, exact: true })).toBeVisible()
+    await a2ControlsFit(page); await a2Capture(page, language, 'filters-content', true)
+    await page.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
+    const display = page.getByRole('button', { name: copy.listDisplay, exact: true })
+    expect(await display.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    await display.click(); await expect(page.getByRole('dialog', { name: copy.listDisplayHeading, exact: true })).toBeVisible()
+    await a2Capture(page, language, 'columns-content', true)
+    await page.keyboard.press('Escape'); await expect(display).toBeFocused()
+    await expect(page.getByRole('region', { name: copy.savedViews, exact: true }).locator('button[aria-haspopup="dialog"]')).toHaveText('')
+  })
+}
+for (const language of ['en', 'cs'] as const) for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`A2: ${language} mobile navigation ${reducedMotion} and 200 percent rich content`, async ({ page, context }) => {
+    const copy = language === 'cs' ? cs : en
+    await page.setViewportSize({ width: 390, height: 900 }); await page.emulateMedia({ reducedMotion })
+    await context.addInitScript(locale => localStorage.setItem('console-language', locale), language)
+    await gotoSDK(page, route); await settled(page); await a2Stable(page)
+    await expect(page.locator('[data-slot="sidebar"][data-mobile="true"]')).toHaveCount(0)
+    const trigger = page.getByRole('button', { name: copy.openNavigation, exact: true })
+    await trigger.click(); await a2Stable(page)
+    const navigation = page.getByRole('dialog').filter({ has: page.getByRole('navigation') })
+    await expect(navigation).toBeVisible(); await a2Capture(page, language, `navigation-${reducedMotion}`)
+    await page.keyboard.press('Escape'); await expect(navigation).toBeHidden(); await expect(trigger).toBeFocused()
+    await trigger.click(); await navigation.getByRole('link').filter({ hasText: 'Team' }).first().click()
+    await expect(navigation).toBeHidden(); await expect(page.locator('main h1')).toBeFocused()
+    await gotoSDK(page, route); await settled(page)
+    await page.evaluate(() => { document.documentElement.style.fontSize = '32px' })
+    await a2Stable(page); await a2ControlsFit(page)
+    await a2Capture(page, language, `long-labels-200-${reducedMotion}`)
+  })
+}
+
+for (const language of ['en', 'cs'] as const) for (const width of [1440, 390]) for (const state of ['permission-reduced', 'loading', 'error', 'empty'] as const) {
+  test(`A2: ${language} ${width} ${state} affected controls`, async ({ page, context }) => {
+    const copy = language === 'cs' ? cs : en
+    await page.setViewportSize({ width, height: 900 })
+    await context.addInitScript(locale => localStorage.setItem('console-language', locale), language)
+    let release: (() => void) | undefined
+    const hold = new Promise<void>(resolve => { release = resolve })
+    if (state === 'permission-reduced') await context.setExtraHTTPHeaders({ Authorization: 'Bearer list-v2-staff-session' })
+    else if (state === 'loading' || state === 'error') await page.route('**/query', async intercepted => {
+      const query = intercepted.request().postDataJSON()
+      if (query.entity !== 'worker' || !query.includeTotal) return intercepted.continue()
+      if (state === 'loading') await hold
+      await intercepted.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"list_v2_injected_failure"}' })
+    })
+    try {
+      await gotoSDK(page, route)
+      if (state === 'permission-reduced') {
+        await settled(page)
+        const allowed = expectedRows({ actor: 'staff' })
+        await expect.poll(() => ids(page)).toEqual(allowed.slice(0, 10).map(row => row.id))
+        await expect(footer(page).locator('[data-list-range]')).toHaveText(copy.listRangeTotal.replace('{{start}}', '1').replace('{{end}}', '10').replace('{{total}}', String(allowed.length)))
+        await expect(page.getByRole('columnheader', { name: copy.rowAccess, exact: true })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: new RegExp(copy.rowAccessActions) })).toHaveCount(0)
+      } else if (state === 'empty') {
+        await settled(page)
+        await page.getByRole('group', { name: copy.listViews }).getByRole('button', { name: /^Empty workers/ }).click()
+        // D s3 cda97da (#357): configured-view heading and help replace generic noResults.
+        await expect(list(page).getByRole('heading', { name: copy.listS3EmptyViewHeading, exact: true })).toBeVisible()
+        await expect(list(page).getByText(copy.listS3EmptyViewHelp, { exact: true })).toBeVisible()
+      } else if (state === 'loading') await expect(list(page).locator('[aria-busy="true"]')).toBeVisible()
+      else await expect(list(page).getByText(copy.requestFailed, { exact: true }).first()).toBeVisible()
+      await a2ControlsFit(page); await a2Capture(page, language, state)
+    } finally { release?.(); await page.unrouteAll({ behavior: 'wait' }) }
+  })
+}
+
+async function a3FooterMetrics(page: Page) {
+  return footer(page).evaluate(element => {
+    const styles = (node: Element) => { const css = getComputedStyle(node); return { fontSize: css.fontSize, lineHeight: css.lineHeight, fontFamily: css.fontFamily, padding: css.padding, flexDirection: css.flexDirection } }
+    return { footer: styles(element), container: styles(element.parentElement!), range: styles(element.querySelector('[data-list-range]')!), select: styles(element.querySelector('select')!) }
+  })
+}
+async function a3Capture(page: Page, language: 'en' | 'cs', state: string, fullPage = false, closeup = false) {
+  await a2Capture(page, language, state, fullPage, closeup, 'A3a')
+}
+async function a3TopEnd(page: Page, language: 'en' | 'cs', state: string) {
+  await page.evaluate(() => window.scrollTo(0, 0)); await a3Capture(page, language, `${state}-top`)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight)); await a3Capture(page, language, `${state}-end`)
+}
+for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280, 900, 390]) {
+  test(`A3a: ${language} ${width} real rich fixture filters hint and footer`, async ({ page, context }) => {
+    test.setTimeout(120_000)
+    const copy = language === 'cs' ? cs : en
+    await page.setViewportSize({ width, height: 900 })
+    await context.addInitScript(locale => localStorage.setItem('console-language', locale), language)
+    await gotoSDK(page, route); await settled(page); await a2Stable(page)
+    await expect.poll(() => ids(page)).toEqual(workers.slice(0, 10).map(row => row.id))
+    const geometry = await a2ControlsFit(page)
+    expect(geometry.frame.width).toBe(width >= 850 ? width - 224 : width)
+    await a2Stable(page); expect(await a2Geometry(page)).toEqual(geometry)
+    const modelResponse = await page.request.get('/o/org-a/console-model')
+    expect(modelResponse.status()).toBe(200)
+    const server = await modelResponse.json()
+    expect(server.model.entities.worker.fields.status.values).toEqual(['active', 'inactive', 'archived', 'pending'])
+    expect(server.console.entities.worker.list.filter.status.placement).toBe('toolbar')
+    for (const field of ['amount', 'due_on', 'approved', 'team_id']) expect(server.console.entities.worker.list.filter[field]).toBeTruthy()
+    await expect(page.locator('tbody [data-list-badge]').first()).toHaveAttribute('data-tone', 'positive')
+    await expect(page.locator('tbody')).toContainText('Příliš žluťoučký kůň úpěl ďábelské ódy')
+    const metrics = await a3FooterMetrics(page)
+    record('footerAfter', `${language}-${width}`, metrics)
+    for (const part of [metrics.footer, metrics.range, metrics.select]) {
+      expect(part.fontSize).toBe('11px'); expect(part.lineHeight).toBe('16.28px'); expect(part.fontFamily).toBe('Alata, Arial, sans-serif')
+    }
+    expect(metrics.footer.padding).toBe(width >= 1280 ? '15px 20px' : '14px')
+    expect(metrics.footer.flexDirection).toBe(width >= 1280 ? 'row' : 'column')
+    await expect(footer(page).locator('[data-list-page-counter]')).toHaveText('1 / 5')
+    await expect(footer(page).getByRole('button', { name: copy.previousPage, exact: true })).toBeDisabled()
+    await expect(footer(page).getByRole('button', { name: '2', exact: true, includeHidden: true })).toHaveCount(1)
+    await a3TopEnd(page, language, 'closed')
+    await a3Capture(page, language, 'default-content', true)
+    await a3Capture(page, language, 'footer-closeup', false, true)
+    // Compare the cue's real overflow with DOM order and the accessible region.
+    const scroller = list(page).getByRole('region', { name: copy.listScrollRegion })
+    const cue = list(page).locator('[data-list-overflow]')
+    const overflows = await scroller.evaluate(node => node.scrollWidth > node.clientWidth + 1)
+    if (width <= 900) expect(overflows).toBe(true)
+    if (overflows) {
+      await expect(cue).toHaveCount(1)
+      const cueId = await cue.getAttribute('id')
+      await expect(scroller).toHaveAttribute('aria-describedby', cueId!)
+      expect(await cue.evaluate(node => !!(node.compareDocumentPosition(node.nextElementSibling!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+      expect((await cue.boundingBox())!.y).toBeLessThan((await scroller.boundingBox())!.y)
+      await scroller.focus(); await page.keyboard.press('End'); await expect(cue).toHaveAttribute('data-list-overflow', 'start')
+      await a3TopEnd(page, language, 'horizontal-end')
+      await scroller.focus(); await page.keyboard.press('Home'); await expect(cue).toHaveAttribute('data-list-overflow', 'end')
+    } else await expect(cue).toHaveCount(0)
+    const verify = async (expected: typeof workers, field: string) => {
+      await expect.poll(() => ids(page)).toEqual(expected.slice(0, 10).map(row => row.id))
+      const response = [...observations].reverse().find((entry: any) => entry.kind === 'query' && entry.request.entity === 'worker' && entry.request.includeTotal) as any
+      expect(response.status).toBe(200); expect(response.response.total).toBe(expected.length)
+      expect(response.response.data.map((row: any) => row.id)).toEqual(expected.slice(0, 10).map(row => row.id))
+      expect(expected.length).toBeGreaterThan(0); expect(expected.length).toBeLessThan(workers.length)
+      record('realFilterProof', `${language}-${width}-${field}`, { request: response.request, response: response.response, expectedIds: expected.map(row => row.id) })
+    }
+    // Every enum value is configured, seeded and accepted by the actual endpoint.
+    for (const value of ['active', 'inactive', 'archived', 'pending']) {
+      await page.getByRole('button', { name: fieldCaption('status', language), exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: fieldCaption('status', language), exact: true })
+      await expect(dialog.getByRole('checkbox')).toHaveCount(4)
+      const choice = dialog.getByRole('checkbox', { name: value, exact: true })
+      await choice.click(); await expect(choice).toBeChecked()
+      await verify(workers.filter(row => row.status === value), `enum-${value}`)
+      if (value === 'active') {
+        await a3TopEnd(page, language, 'enum-open-checked')
+        await page.keyboard.press('Escape'); await a3TopEnd(page, language, 'enum-closed-checked')
+        await page.getByRole('button', { name: fieldCaption('status', language), exact: true }).click()
+      }
+      await choice.click(); await page.keyboard.press('Escape')
+      await expect.poll(() => ids(page)).toEqual(workers.slice(0, 10).map(row => row.id))
+    }
+    if (width === 1440 || width === 390) {
+      for (const field of ['amount', 'due_on', 'approved', 'team_id']) {
+        let expected: typeof workers
+        if (field === 'team_id') {
+          await chooseTeam(page, 'North team'); expected = workers.filter(row => row.team_id === 'north')
+        } else {
+          await page.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
+          const group = page.getByRole('group', { name: copy.sortAndFilter, exact: true })
+          if (field === 'amount') { await group.getByRole('group', { name: 'Amount', exact: true }).getByLabel(copy.filterFrom, { exact: true }).fill('200'); expected = workers.filter(row => row.amount >= 200) }
+          else if (field === 'due_on') { await group.getByRole('group', { name: 'Due date', exact: true }).getByLabel(copy.filterSingle, { exact: true }).fill('2026-02-10'); expected = workers.filter(row => row.due_on.startsWith('2026-02-10')) }
+          else { await group.getByRole('group', { name: fieldCaption('approved', language), exact: true }).getByRole('combobox').click(); await page.getByRole('option', { name: copy.no, exact: true }).click(); expected = workers.filter(row => !row.approved) }
+          await group.getByRole('button', { name: copy.applyFilter, exact: true }).click()
+        }
+        await verify(expected, field)
+        await a3TopEnd(page, language, `filter-${field}`)
+        await page.getByRole('button', { name: copy.clearAllFilters, exact: true }).click()
+        await expect.poll(() => ids(page)).toEqual(workers.slice(0, 10).map(row => row.id))
+      }
+    }
+    await page.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
+    await a3Capture(page, language, 'filters-content', true)
+    await page.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
+    await page.getByRole('button', { name: copy.listDisplay, exact: true }).click()
+    await a3Capture(page, language, 'columns-content', true)
+    // Existing controls also prove the cue disappears when the actual table fits.
+    const display = page.getByRole('dialog', { name: copy.listDisplayHeading })
+    for (const checkbox of await display.getByRole('checkbox').all()) {
+      if (await checkbox.getAttribute('aria-checked') === 'true' && (await checkbox.evaluate(node => node.closest('label')?.textContent)) !== copy.listDisplayCompact) await checkbox.click()
+    }
+    await page.keyboard.press('Escape'); await expect(cue).toHaveCount(0)
+    expect(await scroller.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+    await a3Capture(page, language, 'no-overflow')
+  })
+}

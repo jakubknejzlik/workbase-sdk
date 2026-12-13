@@ -1,12 +1,33 @@
 # Authoring V3 composition, access, presentation and constraints through MCP
 
-The standalone `.mcp.json` registers `workbase_config` alongside `workbase_data`
-and `workbase_ops`. After provisioning dependencies, launch it from the Instance
-directory, including an incomplete scaffold. It runs the
-installed `workbase config --root .` and needs no API credentials or optional
-environment variables. Data and ops keep separate credentials and responsibilities;
-only those remote servers need an app origin such as `https://app.example.test`.
-Existing Instances must merge the new entry manually: init preserves existing files.
+The standalone `.mcp.json` registers `workbase_config`, `workbase_data` and
+`workbase_ops`. After provisioning dependencies, launch config from the Instance
+directory (even an incomplete scaffold). It runs `workbase config --root .`
+without API credentials or optional environment variables. Only remote data/ops
+need credentials and an app origin such as `https://app.example.test`.
+Existing Instances must merge the entry manually; init preserves existing files.
+
+`WORKBASE_MCP_STATE_ROOT` defaults to `/tmp/codex/mcp-state`; relative values resolve
+once at startup against the launch cwd, independently of `--root` or `.mcp.json`.
+
+Call `list_docs({})`, then `read_doc({"name":"mcp-composition.md"})` for a packaged
+guide. The four-name enum rejects paths. Responses include version and raw-byte
+SHA256. First load snapshots all four guides (32 KiB each) until server restart.
+
+Before choosing a change, call `capabilities({"instance":"my-instance"})`.
+It derives change kinds and routes from the schemas and baseline. `eligible` means
+kind-level stage support; `reachable` means reachability from a new proposal if
+prerequisites succeed. Stage errors and upstream `blockedBy` reasons are separate.
+Strict validation, canonical source, revision/history/dependencies, target role
+safety and disposable verification still apply. Constraint batches must be separate;
+V3 presentation batches cannot mix with runtime/access/domain edits.
+
+`submissionConfigured` is conservative per-instance operator metadata, false by
+default even with a global GitHub callback. Embedders may use
+`createServer({root, github, submissionConfigured: instance => configuredInstances.has(instance)})`.
+This synchronous resolver reads trusted local configuration only: no credential
+retrieval, network calls or target details. It does not prove credentials work.
+See Operator GitHub target below for stdio provisioning.
 
 For a fresh root, call `bootstrap_instance`, then `initialize_instance` with
 `{ "instance": "my-instance", "mode": "preview" }`. Review the five generated
@@ -282,9 +303,35 @@ Continue through these tools in order:
    Role proposals also return `roleDiff`, with ordered before/after roles and owner
    metadata and every removed role-indexed source row as an explicit removal.
 3. `apply_to_disposable` with `{proposalId}` verifies SDK/plugin migrations and
-   committed domain history on fresh local D1. Require successful verification.
+   committed domain history on fresh local D1. Require `ok: true, verified: true`.
 4. `promote` with `{proposalId, expectedRevision: 1}` publishes the verified files
-   locally. Replace `1` with the revision inspected for this proposal.
+   locally. Replace `1` with the revision inspected for this proposal. Promotion
+   is local publication, before GitHub submission or deployment.
+5. After successful promotion, call `submit_change` with
+   `{"instance":"my-instance","proposalId":"<returned proposalId>","expectedBaseSha":"<40-character SHA>"}`.
+   Obtain the current approved base SHA from the operator's review channel.
+   Repository, directory and credentials come only from operator configuration;
+   tool arguments cannot select them. The proposal must retain its matching
+   validation/verification, promoted-file snapshot and unchanged source/dependency
+   proofs. Submission opens or returns one PR on `workbase/change-<proposalId>`.
+   Inspect `ok: true`, `prUrl`, `headSha`, `checkState` and `previewState`; pending
+   checks are not success. A retry returns the same PR rather than opening another.
+   Without configuration, submission returns `github_not_configured` after its
+   earlier proof gates. Human review/CI, merge and deployment remain separate;
+   submission never merges, tags or deploys.
+
+For a V3 presentation/display-name change, the domain revision and history stay
+unchanged. If inspection started at revision 1, observable success requires:
+
+- `apply_to_disposable`: `{"ok":true,"verified":true}`.
+- `promote`: `{"ok":true,"status":"promoted","revision":1,"appliesToDatabase":false,"files":[...]}`.
+- Subsequent `inspect_schema`: the requested new `displayName` and `revision: 1`.
+
+The unchanged revision is expected for this flow. The operator separately reviews
+the persisted successful proposal proof and exact source diff. An audit line
+recording a tool call alone proves neither success nor exclusive provenance.
+An MCP-only consumer can use the outputs/readback above; it does not need filesystem
+tools to perform the operator's separate review.
 
 The stored proposal kind is `composition_change`. Any tracked input or dependency
 change requires validation and disposable verification again. Use `discard` to
@@ -305,7 +352,12 @@ Promotion returns `appliesToDatabase: false`; plugin migrations run through the
 normal SDK migration engine at deploy. Promotion does not install dependencies,
 configure infrastructure, send mail or apply a live database migration.
 
-Legacy V3 domain-change promotion is unsupported and returns `v3_promote_unsupported`.
+A physical V3 `add_field` can pass `propose_change` and be stored as a proposal;
+this is not publication support. Legacy V3 domain-change promotion is unsupported
+and returns `v3_promote_unsupported`, so that proposal cannot reach promoted or
+submittable state. Calling `submit_change` on it returns its own first prerequisite,
+`promotion_required`; the upstream blocker remains `v3_promote_unsupported`.
+Validation or disposable verification must not be inferred from proposal acceptance.
 The constraint-only flow below supports named unique, `ref_equality` and
 `ref_immutable` constraints through authored schema files and the bundle/lock planner. Other physical schema changes require
 reviewed source edits and migration generation.
@@ -408,72 +460,80 @@ with a localized console message and retained draft. When `ref_equality` also ex
 may be declared; the immutability trigger fires first, so the stricter `ref_immutable` error is
 reported. Constrained rebuilds and renames still require a manually reviewed migration.
 
+### Feedback while native feedback tools are pending
+
+Use the interim route: consumer → coordinator → anonymized issue packet → SDK
+owner reply → coordinator delivers the answer → consumer acknowledgment is recorded.
+Include the observed installed version (or explicitly unknown), goal, expected and
+actual behavior, bounded synthetic evidence and the concrete question. An agent
+report, source inspection, successful tool output and a consumer runtime retest are
+separate evidence states. The coordinator returns the reply to an MCP-only consumer;
+issue creation or delivery alone is not acknowledgment. SDK-native feedback tools
+are tracked separately in [#328](https://github.com/jakubknejzlik/workbase-sdk/issues/328).
+Physical-field publication and provenance redesign remain separate work.
+
 ### Operator GitHub target
 
-The stdio config server can submit a verified, promoted change as a GitHub PR.
-Before starting the server, the operator sets `WORKBASE_GITHUB_TARGET` to an
-absolute path to a JSON file with this strict schema (unknown properties are
-rejected):
+Set `WORKBASE_GITHUB_TARGET` before stdio startup to an absolute JSON file
+(unknown keys fail):
 
 ```json
 {
-  "owner": "example",
-  "repository": "example",
-  "baseBranch": "integration/preview",
-  "directory": "instances/example",
-  "credential": {
-    "type": "token-file",
-    "path": "/private/operator/github-token"
-  }
+  "owner": "example", "repository": "example", "baseBranch": "integration/preview",
+  "directory": "projects/example",
+  "credential": { "type": "token-file", "path": "/private/operator/github-token" }
 }
 ```
 
-`directory` defaults to `""` (the repository root). Otherwise it is a
-repository-relative prefix: slash-separated components containing only letters,
-digits, `_`, `-` and `.`, with no empty, `.` or `..` components. The target applies
-only to the instance allowed by this stdio server; unknown instances have no
-GitHub target. Repository, branch, prefix and credentials cannot be selected or
-overridden by tool arguments.
-
-For a GitHub App, replace `credential` with:
+`directory` defaults to `""` (repo root): slash-separated letters, digits, `_`,
+`-`, `.`, excluding empty, `.` and `..` components. Only the configured instance
+is served; arguments cannot override target/credentials. For an App, use:
 
 ```json
-{
-  "type": "github-app",
-  "appId": "123",
-  "installationId": "456",
-  "privateKeyPath": "/private/operator/github-app.pem"
-}
+{ "type": "github-app", "appId": "123", "installationId": "456",
+  "privateKeyPath": "/private/operator/github-app.pem" }
 ```
 
-App and installation IDs accept positive integer numbers or decimal strings.
-The key must be an RSA private key. The server signs a short-lived RS256 JWT,
-requests an installation token from GitHub, and caches it in memory until five
-minutes before expiry. Concurrent requests share one token request. The token-file
-provider reads the trimmed token on each request, allowing operator rotation.
-Grant access only to the intended repository, including the contents and pull
-request permissions needed to create the branch, commit and PR.
+IDs: positive integers/decimal strings; key: RSA. A short-lived RS256 JWT obtains
+an installation token cached until five minutes before expiry; concurrent calls
+share retrieval. Token files are reread for rotation. Grant contents/PR permissions
+only on the intended repo.
 
-The target JSON, token file and private key must be regular files at absolute
-filesystem paths. Every path component must be free of symlinks; use resolved
-paths (for example `/private/tmp/...` rather than `/tmp/...` on macOS). Parent
-traversal is rejected. Token and key files must not be readable by group or
-others (`chmod 600`); violations refuse startup with
-`insecure_github_credential_permissions`. Unsafe paths return
-`unsafe_github_path`, unreadable files `github_config_unreadable`, malformed
-configuration `invalid_github_config`, and invalid token/key contents
-`invalid_github_credential`. Credential reads are checked again when needed.
+Target/token/key: regular absolute files, no symlink components or traversal;
+use resolved paths (`/private/tmp/...` on macOS). Token/key: `chmod 600`. Errors: `insecure_github_credential_permissions`,
+`unsafe_github_path`, `github_config_unreadable`, `invalid_github_config` or
+`invalid_github_credential`. Credential reads recheck these guards.
 
-The agent never receives the credential, private key or App JWT. They are never
-written into proposals or audit logs, and provider, transport and remote error
-text is suppressed. Tokens echoed in GitHub responses are redacted. Keep the
-operator files outside the agent's accessible workspace.
+Credentials/JWTs stay out of responses/proposals/audits; provider/transport/remote
+errors are suppressed and echoed tokens redacted. Keep operator files outside
+the agent workspace.
 
-After `validate` → `apply_to_disposable` → `promote`, call `submit_change` with
-only `{ "instance": "example", "proposalId": "<proposal UUID>",
-"expectedBaseSha": "<current base branch SHA>" }`. It creates
-`workbase/change-<proposal UUID>`, a commit of the promoted allowlisted files and
-one PR into the operator's base branch. The existing REST adapter exposes no
-merge, tag, release or deployment API. Without `WORKBASE_GITHUB_TARGET`, a valid
-promoted submission still returns `github_not_configured`; earlier validation
-errors retain their existing behavior.
+`submit_change` after promotion creates `workbase/change-<proposal UUID>` with
+promoted allowlisted files and one PR into the configured base (arguments and proof
+gates above). The adapter has no merge/tag/release/deploy API. Without this setting,
+valid submissions return `github_not_configured`; earlier proof gates still apply.
+
+## Change provenance guarantees
+
+- **Consistency:** today's [`submit_change`](../../packages/mcp/src/submit-change.ts)
+  checks hashes, allowed paths, local byte equality, available dependency snapshots,
+  the expected base SHA and remote tree diff.
+- **Service provenance:** a trusted service independently derived, verified and
+  published the tree. Uploading agent-supplied bytes does not prove this.
+- **Denial of direct agent writes:** the agent runtime cannot write the repo by
+  other paths (filesystem, shell, Git or connectors). This requires runtime controls
+  and negative tests, independently of service provenance.
+
+The current SDK provides only **consistency**. The `Workbase` commit author is
+metadata, not proof; neither are branch names, PR text or tool-call logs.
+
+The strict exported `changeReceiptSchema` / `ChangeReceipt` contract in the linked
+module describes `.workbase/receipts/<proposalId>.json`, with `version: 1` and
+`guarantee: "consistency"`. All fields are required. SHA256 hashes/fingerprints
+use 64 lowercase hex characters; Git SHA uses 40. File paths follow `directory`'s
+relative grammar above. `disposableApply` records verified table names and
+columns/indexes as `{table, name}` arrays, with `verified: true`.
+Include only plan-level evidence, never secrets, local paths or database rows.
+Parsing checks shape, not hashes, allowlists, bytes or disposable results; any
+repo writer can reproduce an unsigned receipt. Receipt emission, `verify-receipt`, service provenance and runtime enforcement
+remain later work.
