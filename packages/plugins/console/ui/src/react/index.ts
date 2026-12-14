@@ -1,4 +1,5 @@
 /// <reference path="../css.d.ts" />
+import './auth-entry'
 import '../styles.css'
 import { createContext, createElement as h, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'

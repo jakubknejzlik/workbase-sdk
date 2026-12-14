@@ -1,7 +1,7 @@
 declare const document: { documentElement: { lang: string; setAttribute(name: string, value: string): void; removeAttribute(name: string): void } }
 import { clearSavedViews } from '../saved-views-storage'
+import { entry, type Entry } from './auth-entry'
 declare const location: { pathname: string; search: string; replace(path: string): void }
-declare const history: { replaceState(state: unknown, unused: string, url: string): void }
 declare const window: { addEventListener(event: string, listener: (event: { persisted: boolean }) => void): void; removeEventListener(event: string, listener: (event: { persisted: boolean }) => void): void }
 import { createElement as h, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
@@ -42,15 +42,7 @@ function requestWith(transport: Transport): Request {
     return response.status === 204 ? undefined as T : await response.json() as T
   }
 }
-type Entry = { key: string; path: string; token?: string; id?: string }
-function entry(): Entry {
-  const path = location.pathname, key = crypto.randomUUID()
-  if (path !== '/invitation') return { path, key }
-  const query = new URLSearchParams(location.search), token = query.get('token') ?? undefined, id = query.get('id') ?? undefined
-  // Never retain history.state: routers may have copied the original URL into it.
-  history.replaceState(null, '', '/invitation')
-  return { path, key, token, id: id && /^[A-Za-z0-9_-]+$/.test(id) ? id : undefined }
-}
+
 type Membership = { organization_id: string; organization_name?: string }
 type Me = { actor: { id: string }; memberships: Membership[] }
 type Invitation = { id: string; state?: string; account_match: boolean | null; next?: string; navigation_target?: string;
