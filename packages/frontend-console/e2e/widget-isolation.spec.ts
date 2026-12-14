@@ -112,7 +112,12 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 390]) {
     await page.screenshot({ path: `${capture}-dashboard.png`, fullPage: true, animations: 'disabled' })
     writeFileSync(`${capture}.json`, JSON.stringify({ head: source, language, width, result, geometry }, null, 2))
     // Reach and activate each row/ref link through the real dashboard tab order.
-    for (const target of ['/o/org-a/e/accounts/own', '/o/org-a/e/jobs/own', '/o/org-a/e/users/viewer-a']) {
+    const destinations = [
+      { target: '/o/org-a/e/accounts/own', entity: 'accounts', id: 'own', title: 'Alex Example' },
+      { target: '/o/org-a/e/jobs/own', entity: 'jobs', id: 'own', title: 'Example job' },
+      { target: '/o/org-a/e/users/viewer-a', entity: 'users', id: 'viewer-a', title: 'Alex Example' },
+    ]
+    for (const { target, entity, id, title } of destinations) {
       await page.goto('/o/org-a/summary')
       await expect(page.locator('[data-widget="references"]').getByRole('alert')).toBeVisible()
       let reached = false
@@ -121,8 +126,23 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 390]) {
         if (await page.locator(':focus').getAttribute('href') === target) { reached = true; break }
       }
       expect(reached, `Tab reaches ${target}`).toBe(true)
+      // Register before Enter so the destination record read cannot be missed.
+      const record = page.waitForResponse(response => {
+        const request = response.request()
+        if (request.method() !== 'POST' || new URL(response.url()).pathname !== '/query') return false
+        const body = request.postDataJSON() as { entity?: string; limit?: number; where?: { id?: { eq?: string } } } | null
+        return body?.entity === entity && body.limit === 1 && body.where?.id?.eq === id
+      })
       await page.keyboard.press('Enter')
       await expect(page).toHaveURL(new RegExp(`${target}$`))
+      const loaded = await record
+      expect(loaded.status()).toBe(200)
+      const payload = await loaded.json() as { data: { id: string }[]; next_cursor: string | null }
+      expect(payload.data).toHaveLength(1)
+      expect(payload.data[0].id).toBe(id)
+      expect(payload.next_cursor).toBeNull()
+      await expect(page.locator('[data-slot="detail-page"] .generated-detail-identity')).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
       await expect(page.getByRole('alert')).toHaveCount(0)
     }
     expect(errors).toEqual([])
