@@ -103,6 +103,12 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
           if (authority.canRead(name)) for (const prefix of ['entity', 'entitySingular', 'entityObject']) keys.add(`${prefix}_${name}`)
           for (const field of fieldsFor(config, name)) if (authority.literals(name, field)) keys.add(`field_${field}_${name}`)
         }
+        // Captions of projected detail cards: configured list labels and contextual relation captions.
+        for (const [name, projected] of Object.entries(entities)) {
+          const detail = projected.detail
+          for (const list of Object.values(detail?.lists ?? {})) keys.add(list.label)
+          for (const key of Object.keys(detail?.relations ?? {})) { keys.add(`relation_${key}`); keys.add(`relation_${key}_${name}`) }
+        }
         // Only captions referenced by the authorized registry enter this actor's dictionary.
         for (const page of console?.pages ?? []) {
           for (const widget of page.widgets ?? []) keys.add(widget.label)

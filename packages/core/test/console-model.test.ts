@@ -522,6 +522,23 @@ for (const source of ['canonical', 'contribution'] as const) {
     check(await contract(), revoked, false)
   })
 
+it('C9 detail list labels and relation captions enter the dictionary only with projected cards', async () => {
+  const base = detailCardsFixture('canonical', { fields: ['name'], lists: { notes: { ...detailCardLists.notes, label: 'c9_roster' } }, relations: { children: { columns: ['name'] } } })
+  const labels = { en: { c9_roster: 'Roster', relation_children: 'Kids', relation_children_specimens: 'Kids ctx', c9_unreferenced: 'Nope' },
+    cs: { c9_roster: 'Soupiska', relation_children: 'Děti', relation_children_specimens: 'Děti ctx', c9_unreferenced: 'Ne' } }
+  await start(defineInstance({ ...base, enumLabels: labels }))
+  const owner = await contract()
+  for (const language of ['en', 'cs'] as const) {
+    expect(owner.model.enumLabels?.[language]).toMatchObject({ c9_roster: labels[language].c9_roster, relation_children: labels[language].relation_children, relation_children_specimens: labels[language].relation_children_specimens })
+    expect(owner.model.enumLabels?.[language]).not.toHaveProperty('c9_unreferenced')
+  }
+  // Revoked parent_id removes the projected cards and their captions.
+  await env.DB.prepare("UPDATE memberships SET role='viewer' WHERE user_id='owner'").run()
+  const viewer = await contract()
+  expect(JSON.stringify(viewer.model.enumLabels ?? {})).not.toContain('c9_roster')
+  expect(JSON.stringify(viewer.model.enumLabels ?? {})).not.toContain('relation_children')
+})
+
   it.each([
     { name: 'duplicate info in row', detail: { sections: [{ row: ['info', 'info'] }] }, error: /Duplicate UI detail layout card/ },
     { name: 'duplicate info across sections', detail: { sections: [{ fields: 'info' as const }, { row: ['info'] }] }, error: /Duplicate UI detail layout card/ },
