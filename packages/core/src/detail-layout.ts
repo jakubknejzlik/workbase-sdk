@@ -35,5 +35,7 @@ function validateStackedOrder(entity: string, stacks: string[][], order: string[
   for (const stack of stacks) {
     const positions = stack.map(key => order.indexOf(key))
     if (positions.some((position, index) => index && position < positions[index - 1])) throw new Error(`UI detail layout stackedOrder must preserve stack order: ${entity}`)
+    // One DOM sequence must serve both modes, so a stack's cards stay contiguous (stackedOrder only chooses which stack comes first).
+    if (positions[positions.length - 1] - positions[0] !== stack.length - 1) throw new Error(`UI detail layout stackedOrder must keep each stack contiguous: ${entity}`)
   }
 }

@@ -29,8 +29,8 @@ describe('two-stack schema', () => {
     expect(check([{ stacks: [['a'], ['a']], weights: [1, 1] }])).toThrow(/Duplicate/)
     expect(check([{ fields: 'info' }, valid])).toThrow(/Duplicate/)
     expect(check([{ row: ['a'] }, { stacks: [['a'], ['b']], weights: [1, 1] }])).toThrow(/Duplicate/)
-    expect(check([{ ...valid, stackedOrder: ['info', 'b', 'a'] }])).not.toThrow()
     expect(check([{ ...valid, stackedOrder: ['b', 'info', 'a'] }])).not.toThrow()
+    expect(check([{ ...valid, stackedOrder: ['info', 'b', 'a'] }])).toThrow(/contiguous/)
     expect(check([{ ...valid, stackedOrder: ['a', 'info', 'b'] }])).toThrow(/preserve/)
     expect(check([{ ...valid, stackedOrder: ['info', 'a'] }])).toThrow(/stackedOrder/)
     expect(check([{ ...valid, stackedOrder: ['info', 'a', 'b', 'b'] }])).toThrow(/stackedOrder/)
@@ -39,17 +39,17 @@ describe('two-stack schema', () => {
 })
 
 describe('planDetailLayout', () => {
-  const sections: any[] = [{ stacks: [['info', 'a'], ['b', 'c']], weights: [1.45, 1], stackedOrder: ['info', 'b', 'a', 'c'] }]
+  const sections: any[] = [{ stacks: [['info', 'a'], ['b', 'c']], weights: [1.45, 1], stackedOrder: ['b', 'c', 'info', 'a'] }]
   it('consumes cards once, keeps order and appends unspecified', () => {
     expect(planDetailLayout(sections, ['info', 'a', 'b', 'c', 'd'])).toEqual([
-      { kind: 'stacks', stacks: [{ keys: ['info', 'a'], weight: 1.45 }, { keys: ['b', 'c'], weight: 1 }], order: ['info', 'b', 'a', 'c'] },
+      { kind: 'stacks', stacks: [{ keys: ['info', 'a'], weight: 1.45 }, { keys: ['b', 'c'], weight: 1 }], order: ['b', 'c', 'info', 'a'] },
       { kind: 'row', keys: ['d'] }])
   })
   it('defaults to stack-major order', () => {
     expect(planDetailLayout([{ ...sections[0], stackedOrder: undefined }], ['info', 'a', 'b', 'c'])[0]).toMatchObject({ order: ['info', 'a', 'b', 'c'] })
   })
   it('prunes missing cards, keeping weights with their stack', () => {
-    expect(planDetailLayout(sections, ['b', 'a', 'c'])).toEqual([{ kind: 'stacks', stacks: [{ keys: ['a'], weight: 1.45 }, { keys: ['b', 'c'], weight: 1 }], order: ['b', 'a', 'c'] }])
+    expect(planDetailLayout(sections, ['b', 'a', 'c'])).toEqual([{ kind: 'stacks', stacks: [{ keys: ['a'], weight: 1.45 }, { keys: ['b', 'c'], weight: 1 }], order: ['b', 'c', 'a'] }])
     expect(planDetailLayout(sections, ['a', 'info', 'd'])).toEqual([
       { kind: 'stacks', stacks: [{ keys: ['info', 'a'], weight: 1.45 }], order: ['info', 'a'] }, { kind: 'row', keys: ['d'] }])
     expect(planDetailLayout(sections, ['d', 'e'])).toEqual([{ kind: 'row', keys: ['d'] }, { kind: 'row', keys: ['e'] }])
