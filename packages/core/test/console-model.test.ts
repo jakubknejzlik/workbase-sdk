@@ -546,6 +546,27 @@ it(`C9 ${source}: default 1:n relation cards without detail.relations hints keep
   for (const language of ['en', 'cs'] as const) expect((await contract()).model.enumLabels?.[language]).toMatchObject(labels[language])
 })
 
+it.each([
+  { name: 'no detail: to-one include card and 1:n card', detail: undefined, expected: ['relation_children', 'relation_parent'] },
+  { name: 'detail without groups: separate to-one card', detail: { fields: ['name'] }, expected: ['relation_children', 'relation_parent'] },
+  { name: 'detail shows the FK field inline', detail: { fields: ['name', 'parent_id'] }, expected: ['relation_children'] },
+  { name: 'groups: only hinted relations', detail: { groups: [{ id: 'main', label: 'Main', fields: ['name'] }], relations: { parent: { columns: ['name'] } } }, expected: ['relation_parent'] },
+  { name: 'groups without hints', detail: { groups: [{ id: 'main', label: 'Main', fields: ['name'] }] }, expected: [] },
+  { name: 'relation shadowed by a list', detail: { fields: ['name'], lists: { children: { ...detailCardLists.notes, label: 'c9_children' } } }, expected: ['relation_parent'] },
+] as const)(`C9 ${source}: relation caption parity $name`, async ({ detail, expected }) => {
+  const base = detail ? detailCardsFixture(source, detail as never) : fixture()
+  const labels = Object.fromEntries(['en', 'cs'].map(language => [language, Object.fromEntries(['parent', 'children'].flatMap(key => [[`relation_${key}`, `${language} ${key}`], [`relation_${key}_specimens`, `${language} ${key} ctx`]]))]))
+  await start(defineInstance({ ...base, enumLabels: labels }))
+  const owner = await contract()
+  for (const language of ['en', 'cs']) {
+    const keys = Object.keys(owner.model.enumLabels?.[language] ?? {}).filter(key => key.startsWith('relation_') && !key.endsWith('_specimens')).sort()
+    expect(keys).toEqual([...expected])
+    expect(Object.keys(owner.model.enumLabels?.[language] ?? {}).filter(key => key.endsWith('_specimens')).length).toBe(expected.length)
+  }
+  await env.DB.prepare("UPDATE memberships SET role='viewer' WHERE user_id='owner'").run()
+  expect(JSON.stringify((await contract()).model.enumLabels ?? {})).not.toContain('relation_')
+})
+
   it.each([
     { name: 'duplicate info in row', detail: { sections: [{ row: ['info', 'info'] }] }, error: /Duplicate UI detail layout card/ },
     { name: 'duplicate info across sections', detail: { sections: [{ fields: 'info' as const }, { row: ['info'] }] }, error: /Duplicate UI detail layout card/ },
