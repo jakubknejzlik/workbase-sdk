@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { I18nextProvider } from 'react-i18next'
@@ -131,4 +131,40 @@ it.each(['en', 'cs'] as const)('%s terminal filtered page after populated histor
   test.world.page = { data: [event], next_cursor: 'next-page' }
   await test.user.click(screen.getByRole('button', { name: test.t.previousPage })); await screen.findByText(/Ada Example/)
   expect(test.auditRequests().at(-1)!.path).toBe('/audit/events?limit=25&entity=records')
+})
+
+const headers = () => screen.getAllByRole('columnheader').map(header => header.textContent!.trim()).filter(Boolean)
+it.each(['en', 'cs'] as const)('%s audit display menu hides, reorders, toggles density and resets with no extra request, cursor change or action column', async language => {
+  const test = await mount({ language }); await screen.findByText(/Ada Example/)
+  const all = [test.t.auditTime, test.t.auditActor, test.t.auditAction, test.t.auditResource, test.t.auditDetails]
+  expect(headers()).toEqual(all)
+  const count = test.requests.length
+  await test.user.click(screen.getByRole('button', { name: test.t.listDisplay }))
+  const menu = await screen.findByRole('dialog', { name: test.t.listDisplayHeading })
+  expect(within(menu).queryByRole('checkbox', { name: test.t.auditTime })).toBeNull()
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayMoveUp.replace('{{column}}', test.t.auditAction) }))
+  expect(headers()).toEqual([test.t.auditTime, test.t.auditAction, test.t.auditActor, test.t.auditResource, test.t.auditDetails])
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.auditDetails }))
+  expect(headers()).not.toContain(test.t.auditDetails)
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.listDisplayCompact }))
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).not.toBe('compact')
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayReset }))
+  expect(headers()).toEqual(all)
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+  expect(test.requests).toHaveLength(count)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: test.t.previousPage }).disabled).toBe(true)
+})
+it('audit display menu is removed on a 403 and choices do not return', async () => {
+  const test = await mount(); await screen.findByText(/Ada Example/)
+  await test.user.click(screen.getByRole('button', { name: test.t.listDisplay }))
+  await test.user.click(within(await screen.findByRole('dialog', { name: test.t.listDisplayHeading })).getByRole('checkbox', { name: test.t.auditActor }))
+  expect(headers()).not.toContain(test.t.auditActor)
+  test.world.allowed = false
+  await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
+  await waitFor(() => expect(screen.queryByRole('button', { name: test.t.listDisplay })).toBeNull())
+  expect(screen.queryByText(/Ada Example/)).toBeNull()
+  test.world.allowed = true
+  await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
+  await screen.findByText(/Ada Example/)
+  expect(headers()).toContain(test.t.auditActor)
 })

@@ -14,6 +14,7 @@ import { identityClient, identityKey, useIdentityAction, type Member, type Invit
 import { useCapabilities, useOrganization } from './api/queries'
 import { ApiError } from './api/client'
 import { Failure, QueryError } from './screens'
+import { useSettingsListDisplay } from './use-settings-list-display'
 
 const membersRoute = { to: '/o/$orgId/settings/workspace-members' as const }
 type Row = Member | Invitation
@@ -53,6 +54,7 @@ export function MembersScreen({ orgId, history = false }: { orgId: string; histo
   const denied = !grants[history ? 'invitations.read' : 'members.read'] || collection.error instanceof ApiError && collection.error.status === 403
   useEffect(() => { if (denied || scope.error || caps.error) setAction(undefined) }, [denied, scope.error, caps.error])
   useEffect(() => { setAction(undefined); setSearch('') }, [orgId, history, scope.data?.role])
+  const display = useSettingsListDisplay(JSON.stringify([orgId, history, scope.data?.role, denied, !!(scope.error || caps.error)]), 'identity', ['status', 'role', 'details'])
   if (scope.error || caps.error) return <QueryError error={(scope.error ?? caps.error)!} />
   if (!caps.isPending && denied) return <Failure kind="forbidden" />
   const loading = scope.isPending || caps.isPending || collection.isPending
@@ -102,17 +104,18 @@ export function MembersScreen({ orgId, history = false }: { orgId: string; histo
     <p className="mb-[22px] max-w-[390px] text-xs leading-[1.7] text-muted-foreground">{t(tokens.length ? 'membersS4SearchHelp' : history ? 'membersS4HistoryHelp' : canInvite ? 'membersS4InviteHelp' : 'membersS4EmptyHelp')}</p>
     {tokens.length ? <Button variant="outline" onClick={() => setSearch('')}>{t('clearSearch')}</Button> : history ? <div className="text-sm underline">{backLink}</div> : inviteAction}
   </div>
-  const columns = [
+  const allColumns = [
     { id: 'identity', label: t('memberUser'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <div className="min-w-0 [overflow-wrap:anywhere]"><div className="font-medium">{rowName(row)}</div>{memberRow(row) && row.display_name && row.display_name !== row.email && <div className="text-muted-foreground">{row.email}</div>}</div> },
     { id: 'status', label: t('status'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <Badge variant={memberRow(row) ? 'default' : 'secondary'} className="gap-1 whitespace-normal">{memberRow(row) ? <UserCheck className="h-3 w-3 shrink-0" aria-hidden="true" /> : <UserPlus className="h-3 w-3 shrink-0" aria-hidden="true" />}{t(memberRow(row) ? 'memberActive' : history ? `inviteState_${invitationState(row)}` : row.target_entity && row.target_row ? 'memberPendingLink' : 'memberInvited')}</Badge> },
     { id: 'role', label: t('role'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <Badge variant={roleOptions.find(role => role.id === row.role)?.administrator ? 'default' : 'outline'} className="max-w-full whitespace-normal">{roleLabel(row.role)}</Badge> },
     { id: 'details', label: t('memberDetails'), wrap: true, cell: ({ identity: row }: { identity: Row }) => details(row) },
     ...(!history ? [{ id: '_actions', label: t('actions'), cell: ({ identity: row }: { identity: Row }) => menu(row) }] : []),
   ]
+  const columns = display.arrange(allColumns, ['_actions'])
   return <WorkspaceMembers title={t(history ? 'inviteHistory' : 'instanceMembersTitle', { defaultValue: t('members') })} description={t(history ? 'inviteHistoryDescription' : 'memberDescription')} actions={inviteAction}>
-    <ListPageComposition toolbar={<DataTableSearch value={search} onChange={setSearch} label={t('search')} clearLabel={t('clearSearch')} description={t('membersS4SearchFields')} onPendingChange={setSearchPending} />}>
+    <ListPageComposition toolbar={<><DataTableSearch value={search} onChange={setSearch} label={t('search')} clearLabel={t('clearSearch')} description={t('membersS4SearchFields')} onPendingChange={setSearchPending} /><div className="list-v2-actions">{display.menu(allColumns)}</div></>}>
       {loading && <p role="status" className="sr-only">{t('loading')}</p>}
-      <DataTable listV2 compact scrollOnNarrow hideFooter searchAvailable={false}
+      <DataTable listV2 compact={display.compact} scrollOnNarrow hideFooter searchAvailable={false}
         rows={rows.map(row => ({ id: memberRow(row) ? `member:${row.user_id}` : `invitation:${row.id}`, identity: row }))} columns={columns}
         state={{ search, sort: null, limit: 10 }} onStateChange={() => {}} page={0} onPage={() => {}} onRowClick={undefined!}
         label={t(history ? 'inviteHistory' : 'members')} isFetching={loading || collection.isFetching} pendingSearch={searchPending}

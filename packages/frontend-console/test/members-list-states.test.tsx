@@ -168,3 +168,50 @@ it('keeps last-administrator protection and separate member/invitation row IDs',
   expect(screen.getByText(test.t.memberLastAdmin)).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+const headers = () => screen.getAllByRole('columnheader').map(header => header.textContent!.trim()).filter(Boolean)
+const openDisplay = async (test: Awaited<ReturnType<typeof mount>>) => { await test.user.click(screen.getByRole('button', { name: test.t.listDisplay })); return screen.findByRole('dialog', { name: test.t.listDisplayHeading }) }
+it.each(['en', 'cs'] as const)('%s members display menu hides, reorders, toggles density and resets without requests; Actions stays last', async language => {
+  const test = await mount({ language }); await screen.findByText(member.display_name)
+  const table = () => screen.getByRole('table'), count = test.requests.length
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails, test.t.actions])
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+  const menu = await openDisplay(test)
+  expect(within(menu).queryByRole('checkbox', { name: test.t.memberUser })).toBeNull()
+  expect(within(menu).queryByRole('checkbox', { name: test.t.actions })).toBeNull()
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayMoveDown.replace('{{column}}', test.t.status) }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.role, test.t.status, test.t.memberDetails, test.t.actions])
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.memberDetails }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.role, test.t.status, test.t.actions])
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.listDisplayCompact }))
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).not.toBe('compact')
+  expect(table()).toBeTruthy(); expect(document.querySelectorAll('[data-row-id]')).toHaveLength(2)
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayReset }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails, test.t.actions])
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+  expect(test.requests).toHaveLength(count)
+})
+it('invitation history display menu has no Actions column and loses choices on a collection 403', async () => {
+  const test = await mount({ history: true }); await screen.findByText(past.email)
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails])
+  const menu = await openDisplay(test)
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.role }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.memberDetails])
+  test.world.historyStatus = 403
+  await act(async () => { await test.client.refetchQueries({ queryKey: [...identityKey('org', 'admin'), 'invitations'] }) })
+  await waitFor(() => expect(screen.queryByRole('button', { name: test.t.listDisplay })).toBeNull())
+  expect(screen.queryByText(past.email)).toBeNull()
+})
+it('members display menu disappears on live capability loss and does not restore earlier choices', async () => {
+  const test = await mount(); await screen.findByText(member.display_name)
+  const menu = await openDisplay(test)
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.role }))
+  test.world.grants = { ...allGrants, 'members.read': false }
+  await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
+  await waitFor(() => expect(screen.queryByRole('button', { name: test.t.listDisplay })).toBeNull())
+  expect(screen.queryByText(member.display_name)).toBeNull()
+  test.world.grants = { ...allGrants }
+  await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
+  await screen.findByText(member.display_name)
+  expect(headers()).toContain(test.t.role)
+})
