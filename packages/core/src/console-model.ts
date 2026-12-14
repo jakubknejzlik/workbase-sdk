@@ -103,11 +103,14 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
           if (authority.canRead(name)) for (const prefix of ['entity', 'entitySingular', 'entityObject']) keys.add(`${prefix}_${name}`)
           for (const field of fieldsFor(config, name)) if (authority.literals(name, field)) keys.add(`field_${field}_${name}`)
         }
-        // Captions of projected detail cards: configured list labels and contextual relation captions.
+        // Captions of projected detail cards (canonical or contributed): configured list labels and
+        // contextual relation captions of every authorized 1:n relation card or hinted relation.
         for (const [name, projected] of Object.entries(entities)) {
-          const detail = projected.detail
-          for (const list of Object.values(detail?.lists ?? {})) keys.add(list.label)
-          for (const key of Object.keys(detail?.relations ?? {})) { keys.add(`relation_${key}`); keys.add(`relation_${key}_${name}`) }
+          const details = [projected.detail, console?.entities[name]?.detail]
+          for (const detail of details) for (const list of Object.values(detail?.lists ?? {})) keys.add(list.label)
+          const hinted = details.flatMap(detail => Object.keys(detail?.relations ?? {}))
+          const cards = Object.entries(projected.relations).filter(([, relation]) => relation.cardinality === '1:n').map(([key]) => key)
+          if (authority.canRead(name)) for (const key of new Set([...hinted, ...cards])) { keys.add(`relation_${key}`); keys.add(`relation_${key}_${name}`) }
         }
         // Only captions referenced by the authorized registry enter this actor's dictionary.
         for (const page of console?.pages ?? []) {

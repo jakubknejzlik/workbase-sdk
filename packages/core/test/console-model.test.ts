@@ -522,8 +522,8 @@ for (const source of ['canonical', 'contribution'] as const) {
     check(await contract(), revoked, false)
   })
 
-it('C9 detail list labels and relation captions enter the dictionary only with projected cards', async () => {
-  const base = detailCardsFixture('canonical', { fields: ['name'], lists: { notes: { ...detailCardLists.notes, label: 'c9_roster' } }, relations: { children: { columns: ['name'] } } })
+it(`C9 ${source}: detail list labels and relation captions enter the dictionary only with projected cards`, async () => {
+  const base = detailCardsFixture(source, { fields: ['name'], lists: { notes: { ...detailCardLists.notes, label: 'c9_roster' } }, relations: { children: { columns: ['name'] } } })
   const labels = { en: { c9_roster: 'Roster', relation_children: 'Kids', relation_children_specimens: 'Kids ctx', c9_unreferenced: 'Nope' },
     cs: { c9_roster: 'Soupiska', relation_children: 'Děti', relation_children_specimens: 'Děti ctx', c9_unreferenced: 'Ne' } }
   await start(defineInstance({ ...base, enumLabels: labels }))
@@ -537,6 +537,13 @@ it('C9 detail list labels and relation captions enter the dictionary only with p
   const viewer = await contract()
   expect(JSON.stringify(viewer.model.enumLabels ?? {})).not.toContain('c9_roster')
   expect(JSON.stringify(viewer.model.enumLabels ?? {})).not.toContain('relation_children')
+})
+
+it(`C9 ${source}: default 1:n relation cards without detail.relations hints keep captions`, async () => {
+  const base = detailCardsFixture(source, { fields: ['name'] })
+  const labels = { en: { relation_children: 'Kids', relation_children_specimens: 'Kids ctx' }, cs: { relation_children: 'Děti', relation_children_specimens: 'Děti ctx' } }
+  await start(defineInstance({ ...base, enumLabels: labels }))
+  for (const language of ['en', 'cs'] as const) expect((await contract()).model.enumLabels?.[language]).toMatchObject(labels[language])
 })
 
   it.each([
