@@ -28,8 +28,10 @@ const savedMenu = (page: Page) => page.getByRole('dialog', { name: en.savedViews
 async function settled(page: Page) {
   await sdkStylesheetReady(page)
   await expect(list(page)).toBeVisible()
-  await expect(list(page).getByText(en.loading, { exact: true })).toHaveCount(0)
-  await expect(list(page).getByText(en.rowAccessRefreshing, { exact: true })).toHaveCount(0)
+  for (const copy of [en, cs]) {
+    await expect(list(page).getByText(copy.loading, { exact: true })).toHaveCount(0)
+    await expect(list(page).getByText(copy.rowAccessRefreshing, { exact: true })).toHaveCount(0)
+  }
   await expect(footer(page).locator('[data-list-range]')).toBeVisible()
   await page.evaluate(async () => { await document.fonts.ready })
 }
