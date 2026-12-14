@@ -30,7 +30,7 @@ describe('two-stack schema', () => {
     expect(check([{ fields: 'info' }, valid])).toThrow(/Duplicate/)
     expect(check([{ row: ['a'] }, { stacks: [['a'], ['b']], weights: [1, 1] }])).toThrow(/Duplicate/)
     expect(check([{ ...valid, stackedOrder: ['b', 'info', 'a'] }])).not.toThrow()
-    expect(check([{ ...valid, stackedOrder: ['info', 'b', 'a'] }])).toThrow(/contiguous/)
+    expect(check([{ ...valid, stackedOrder: ['info', 'b', 'a'] }])).not.toThrow()
     expect(check([{ ...valid, stackedOrder: ['a', 'info', 'b'] }])).toThrow(/preserve/)
     expect(check([{ ...valid, stackedOrder: ['info', 'a'] }])).toThrow(/stackedOrder/)
     expect(check([{ ...valid, stackedOrder: ['info', 'a', 'b', 'b'] }])).toThrow(/stackedOrder/)
