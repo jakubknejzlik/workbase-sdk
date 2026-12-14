@@ -22,7 +22,8 @@ export function DetailCards({ sections, cards }: { sections?: ConsoleDetailSecti
     </div>)}</>
 }
 
-const GAP = 24
+const COLUMN_GAP = 24
+const STACK_GAP = 14
 
 /**
  * Every card renders once, as a direct child of one grid, in the canonical `order` (narrow reading order,
@@ -59,12 +60,12 @@ function TwoStacks({ stacks, order, contents }: { stacks: { keys: string[]; weig
     for (const key of stack.keys) {
       const span = Math.max(1, heights[key] ?? 1)
       placement.set(key, { column: column + 1, start, span })
-      start += span + GAP
+      start += span + STACK_GAP
     }
   })
   const template = split ? stacks.map(stack => `minmax(0, ${stack.weight}fr)`).join(' ') : 'minmax(0, 1fr)'
   return <div ref={root} data-detail-row="" data-detail-stacks={split ? 'wide' : 'narrow'} className="grid items-start"
-    style={{ gridTemplateColumns: template, columnGap: GAP, rowGap: split ? 0 : GAP, gridAutoRows: split ? '1px' : undefined, containerType: 'inline-size' }}>
+    style={{ gridTemplateColumns: template, columnGap: COLUMN_GAP, rowGap: split ? 0 : STACK_GAP, gridAutoRows: split ? '1px' : undefined, containerType: 'inline-size' }}>
     {order.map(key => {
       const place = placement.get(key)
       return <div key={key} data-detail-card={key} className="min-w-0"

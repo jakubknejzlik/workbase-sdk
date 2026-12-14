@@ -9,6 +9,30 @@ const cards = ['info', 'a', 'b', 'c'].map(key => ({ key, content: <button data-c
 const sections: any[] = [{ stacks: [['info', 'a'], ['b', 'c']], weights: [1.45, 1], stackedOrder: ['info', 'b', 'a', 'c'] }]
 const domOrder = (root: HTMLElement) => [...root.querySelectorAll('[data-card]')].map(element => element.getAttribute('data-card'))
 
+describe('stack spacing', () => {
+  it.each([[300, 'narrow'], [1000, 'wide']] as const)('keeps a 24px column gap and a 14px stack gap at %ipx (%s)', (px, mode) => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(px)
+    const heights: Record<string, number> = { info: 100.25, a: 42, b: 60.25, c: 50 }
+    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { height: heights[this.querySelector('[data-card]')?.getAttribute('data-card') ?? ''] ?? 0 } as DOMRect
+    })
+    const { container, unmount } = render(<DetailCards sections={sections} cards={cards} />)
+    try {
+      const grid = container.querySelector('[data-detail-stacks]') as HTMLElement
+      expect(grid.getAttribute('data-detail-stacks')).toBe(mode)
+      expect(grid.style.columnGap).toBe('24px')
+      expect(parseFloat(grid.style.rowGap)).toBe(mode === 'wide' ? 0 : 14)
+      const placements = ['info', 'a', 'b', 'c'].map(key => (container.querySelector(`[data-detail-card="${key}"]`) as HTMLElement).style.gridRow)
+      // Ceil(100.25) / ceil(60.25) px cards, then 14 empty 1px rows in each independent stack.
+      expect(placements).toEqual(mode === 'wide' ? ['1 / span 101', '116 / span 42', '1 / span 61', '76 / span 50'] : ['', '', '', ''])
+    } finally {
+      unmount()
+      bounds.mockRestore()
+      width.mockRestore()
+    }
+  })
+})
+
 describe('interleaved stackedOrder', () => {
   it('keeps one DOM and Tab order in narrow and wide modes; wide keeps independent columns', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
