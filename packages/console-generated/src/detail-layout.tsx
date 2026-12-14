@@ -1,12 +1,11 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { ConsoleDetailSection } from '../../plugins/console/src/contract'
 import { planDetailLayout } from './detail-layout-plan'
 
 /**
  * Card-area width (px) at which two stacks collapse into one reading-order column.
- * Chosen so the narrower stack at the most skewed allowed ratio (1:2 ⇒ 1/3 of the area minus the 24px gap)
- * stays ≥ ~200px. Reference card-area widths were not measured in this round (no rendered comparison yet).
+ * Provisional: at the most skewed allowed weights (1:4) the narrow track is (640-24)/5 ≈ 123px, so this
+ * value is NOT yet justified against the member/pass detail reference card-area widths (not measured here).
  */
 export const TWO_STACK_MIN_WIDTH = 640
 
@@ -23,49 +22,55 @@ export function DetailCards({ sections, cards }: { sections?: ConsoleDetailSecti
     </div>)}</>
 }
 
+const GAP = 24
+
 /**
- * Each card renders once, into a persistent host element that is moved between the wide
- * (independent stacks) and narrow (canonical `order`) parents, so React state is kept
- * and DOM order always equals visual order. Collapse follows the card-area width.
+ * Every card renders once, as a direct child of one grid, in the canonical `order` (narrow reading order,
+ * DOM order and Tab order in both modes; no CSS `order`, no reparenting, so focus/state survive resizes).
+ * Wide mode places each card in its stack's column and gives it an explicit row span from its measured
+ * height (1px implicit rows), so each stack flows vertically independent of the other.
+ * Collapse follows the card-area width.
  */
 function TwoStacks({ stacks, order, contents }: { stacks: { keys: string[]; weight: number }[]; order: string[]; contents: Map<string, ReactNode> }) {
   const root = useRef<HTMLDivElement>(null)
+  const inner = useRef(new Map<string, HTMLElement>())
   const [wide, setWide] = useState(false)
-  const hosts = useRef(new Map<string, HTMLElement>())
-  const host = (key: string) => {
-    let element = hosts.current.get(key)
-    if (!element) { element = document.createElement('div'); element.className = 'min-w-0'; element.dataset.detailCard = key; hosts.current.set(key, element) }
-    return element
-  }
-  const focused = useRef<HTMLElement | null>(null)
-  const mode = useRef(false)
+  const [heights, setHeights] = useState<Record<string, number>>({})
   const split = wide && stacks.length > 1
-  // Stacks are contiguous in `order`, so the wide DOM (stacks sorted by first card) equals the narrow DOM; columns are placed explicitly.
-  const layout = useMemo(() => split
-    ? stacks.map((stack, column) => ({ keys: stack.keys, column })).sort((a, b) => order.indexOf(a.keys[0]) - order.indexOf(b.keys[0]))
-    : [{ keys: order, column: 0 }], [split, stacks, order])
   useLayoutEffect(() => {
     const element = root.current
     if (!element) return
-    const measure = () => setWide(element.clientWidth >= TWO_STACK_MIN_WIDTH)
+    const measure = () => {
+      setWide(element.clientWidth >= TWO_STACK_MIN_WIDTH)
+      const next: Record<string, number> = {}
+      inner.current.forEach((card, key) => { next[key] = Math.ceil(card.getBoundingClientRect().height) })
+      setHeights(prev => Object.keys(next).length === Object.keys(prev).length && Object.keys(next).every(key => prev[key] === next[key]) ? prev : next)
+    }
     measure()
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
-    observer?.observe(element)
-    return () => observer?.disconnect()
-  }, [])
-  useLayoutEffect(() => {
-    const active = focused.current
-    const changed = mode.current !== split
-    mode.current = split
-    layout.forEach(({ keys }, index) => {
-      const parent = root.current?.querySelector<HTMLElement>(`[data-detail-stack="${index}"]`)
-      keys.forEach((key, position) => { const element = host(key); if (parent && parent.children[position] !== element) parent.insertBefore(element, parent.children[position] ?? null) })
-    })
-    if (changed && active instanceof HTMLElement && document.activeElement !== active && active.isConnected && document.activeElement === document.body) active.focus({ preventScroll: true })
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    inner.current.forEach(card => observer.observe(card))
+    return () => observer.disconnect()
+  }, [order])
+  const placement = new Map<string, { column: number; start: number; span: number }>()
+  stacks.forEach((stack, column) => {
+    let start = 1
+    for (const key of stack.keys) {
+      const span = Math.max(1, heights[key] ?? 1)
+      placement.set(key, { column: column + 1, start, span })
+      start += span + GAP
+    }
   })
   const template = split ? stacks.map(stack => `minmax(0, ${stack.weight}fr)`).join(' ') : 'minmax(0, 1fr)'
-  return <div ref={root} onFocus={event => { focused.current = event.target as HTMLElement }} onBlur={event => { if (event.relatedTarget) focused.current = null }} data-detail-row="" data-detail-stacks={split ? 'wide' : 'narrow'} className="grid gap-6 items-start" style={{ gridTemplateColumns: template, containerType: 'inline-size' }}>
-    {layout.map(({ column }, index) => <div key={`${split}:${index}`} data-detail-stack={index} className="flex min-w-0 flex-col gap-6" style={split ? { gridColumn: column + 1, gridRow: 1 } : undefined} />)}
-    {order.map(key => createPortal(contents.get(key), host(key), key))}
+  return <div ref={root} data-detail-row="" data-detail-stacks={split ? 'wide' : 'narrow'} className="grid items-start"
+    style={{ gridTemplateColumns: template, columnGap: GAP, rowGap: split ? 0 : GAP, gridAutoRows: split ? '1px' : undefined, containerType: 'inline-size' }}>
+    {order.map(key => {
+      const place = placement.get(key)
+      return <div key={key} data-detail-card={key} className="min-w-0"
+        style={split && place ? { gridColumn: place.column, gridRow: `${place.start} / span ${place.span}` } : undefined}>
+        <div ref={element => { if (element) inner.current.set(key, element); else inner.current.delete(key) }} className="min-w-0">{contents.get(key)}</div>
+      </div>
+    })}
   </div>
 }

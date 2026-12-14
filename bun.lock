@@ -26,7 +26,6 @@
       "dependencies": {
         "@workbasehq/plugins": "workspace:*",
         "react": "19.2.8",
-        "react-dom": "19.2.8",
         "@tanstack/react-query": "5.90.21",
         "@tanstack/react-router": "1.170.41",
         "react-i18next": "15.7.4",
