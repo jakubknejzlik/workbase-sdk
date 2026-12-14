@@ -3,17 +3,20 @@ import { reset } from 'cloudflare:test'
 import { expect, it, vi } from 'vitest'
 import { bootstrap } from '../../../test-support/src/bootstrap'
 import { createApp } from '../../../core/src/app'
-import { widgetDashboard, referenceQuery, seedWidgetDashboard } from '../../../core/test/fixtures/widget-dashboard'
+import { widgetDashboard, referenceQuery, seedWidgetDashboard, widgetSeamGrant } from '../../../core/test/fixtures/widget-dashboard'
 import { runtime, request } from '@workbasehq/test-support/helpers'
 import { KernelRegistry } from '@workbasehq/core/kernel/registry'
 import { requireScope } from '../../../core/src/authorization'
 import { validateQuery } from '../../../core/src/query/schema'
 import { compileRoot } from '../../../core/src/query/compiler'
+import { readQuery } from '../../../console-generated/src/read'
+import { adaptConsoleModel } from '../../../frontend-console/src/api/adapt-console-model'
+import recordBodies from './fixtures/widget-seam-records.json'
 import { executeWidgets } from '../src/widgets'
 import type { ConsoleModelContract, ConsolePageResult } from '../../../core/src/console-contract'
 
-async function fixture(repeatedPolicy = 1, restrictedView = false) {
-  const config = widgetDashboard(repeatedPolicy, restrictedView)
+async function fixture(repeatedPolicy = 1, restrictedView = false, seamWidgets = false) {
+  const config = widgetDashboard(repeatedPolicy, restrictedView, seamWidgets)
   await reset()
   await bootstrap(env.DB, config)
   await seedWidgetDashboard(env.DB)
@@ -69,6 +72,25 @@ it('returns 200 with a real compiler refusal and keeps the other staff-scoped wi
   expect(unlinked.status).toBe(200)
   expect(await unlinked.text()).not.toContain('Example job')
   expect((await request(app, '/o/org-b/console-pages/summary', 'GET', undefined, 'viewer-a')).status).toBe(403)
+})
+
+it('refuses the worker seam widget while all exact destination record reads compile', async () => {
+  const { app, kernel, scope, page } = await fixture(widgetSeamGrant, false, true)
+  const reference = page.widgets!.find(widget => widget.id === 'references')!
+  const compile = (body: unknown) => {
+    const validated = validateQuery(kernel, scope, body)
+    return compileRoot(kernel, scope, validated.query, undefined, validated.cost)
+  }
+  expect(() => compile(reference.query)).toThrow(expect.objectContaining({ code: 'query_too_expensive' }))
+  const metadata = await request(app, '/o/org-a/console-model', 'GET', undefined, 'viewer-a')
+  expect(metadata.status).toBe(200)
+  const document = adaptConsoleModel(await metadata.json() as ConsoleModelContract)
+  for (const body of recordBodies) {
+    // DetailScreen uses readQuery (screens.tsx:59); read.ts:65-79 owns select/include/labels.
+    const generated = readQuery(document.model, body.entity, document.capabilities, { id: body.where.id.eq })
+    expect(JSON.stringify(generated)).toBe(JSON.stringify(body))
+    expect(() => compile(body), `${body.entity} destination record`).not.toThrow()
+  }
 })
 
 it('isolates a driver failure and serializes only the generic stable code', async () => {

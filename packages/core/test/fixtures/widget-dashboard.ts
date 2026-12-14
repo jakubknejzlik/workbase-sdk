@@ -9,15 +9,15 @@ import { consoleUI } from '@workbasehq/plugins/console'
 import type { ConsoleWidget } from '../../src/console-contract'
 
 export const referenceQuery = { entity: 'jobs', select: ['id', 'title', 'account_id', 'created_at', 'updated_at'], labels: ['account_id'], limit: 5 }
-/** Seam variant: extra reference labels make the widget/list refuse below the grant count
- * at which the destination `jobs` record read (include account) would itself exceed the limit. */
+/** The relation predicate makes the seam widget refuse one grant before the detail read. */
+export const widgetSeamGrant = 55
 const seamReferenceFields = ['owner_id', 'creator_id', 'team_id']
 export function widgetDashboard(repeatedPolicy = 1, restrictedView = false, seamWidgets = false) {
   const all = { read: 'allow', create: 'allow', update: 'allow', delete: 'allow' } as const
   const read = (where: Record<string, unknown>) => ({ read: { where }, create: 'deny', update: 'deny', delete: 'deny' } as const)
   const widgets: ConsoleWidget[] = [
     { id: 'count', label: 'Job count', kind: 'stat', query: { entity: 'jobs' }, aggregate: { fn: 'count' } },
-    { id: 'references', label: 'Recent jobs', kind: 'table', columns: ['title', 'account_id'], query: seamWidgets ? { ...referenceQuery, select: [...referenceQuery.select, ...seamReferenceFields], labels: [...referenceQuery.labels, ...seamReferenceFields] } : referenceQuery },
+    { id: 'references', label: 'Recent jobs', kind: 'table', columns: ['title', 'account_id'], query: seamWidgets ? { ...referenceQuery, select: [...referenceQuery.select, ...seamReferenceFields], labels: [...referenceQuery.labels, ...seamReferenceFields], where: { account: { name: { eq: 'Alex Example' } } } } : referenceQuery },
     { id: 'plain', label: 'Job titles', kind: 'list', field: 'title', query: { entity: 'jobs', select: ['id', 'title'], limit: 5 } },
   ]
   const namedQuery = { entity: 'jobs', select: ['id'], limit: 5, view: 'named' }
