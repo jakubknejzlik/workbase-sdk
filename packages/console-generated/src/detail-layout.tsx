@@ -3,11 +3,11 @@ import type { ConsoleDetailSection } from '../../plugins/console/src/contract'
 import { planDetailLayout } from './detail-layout-plan'
 
 /**
- * Card-area width (px) at which two stacks collapse into one reading-order column.
- * Provisional: at the most skewed allowed weights (1:4) the narrow track is (640-24)/5 ≈ 123px, so this
- * value is NOT yet justified against the member/pass detail reference card-area widths (not measured here).
+ * Section (card-area) `clientWidth` in px at which two stacks go side by side; wide at equality, one column below.
+ * 904 per maintainer decision (static source analysis of the reference card areas; rendered check still open).
+ * Measured on the section element, not the viewport.
  */
-export const TWO_STACK_MIN_WIDTH = 640
+export const TWO_STACK_MIN_WIDTH = 904
 
 /** Cards are already capability-filtered. Unspecified cards retain their original order. */
 export function DetailCards({ sections, cards }: { sections?: ConsoleDetailSection[]; cards: { key: string; content: ReactNode }[] }) {

@@ -59,3 +59,17 @@ describe('planDetailLayout', () => {
       { kind: 'row', keys: ['info'] }, { kind: 'row', keys: ['a', 'b'] }, { kind: 'row', keys: ['c'] }])
   })
 })
+
+describe('planDetailLayout retains cards regardless of content', () => {
+  it('keeps authorized cards (empty collections included) once, in declared then original order', () => {
+    const keys = ['info', 'a', 'b', 'empty', 'z']
+    const plan = planDetailLayout([{ stacks: [['info', 'empty'], ['b']], weights: [1, 1] }], keys)
+    const flat = plan.flatMap(item => item.kind === 'stacks' ? item.order : item.keys)
+    expect(flat).toEqual(['info', 'empty', 'b', 'a', 'z'])
+    expect(new Set(flat).size).toBe(keys.length)
+  })
+  it('drops a stack whose cards are all unavailable and keeps the other weight', () => {
+    expect(planDetailLayout([{ stacks: [['a'], ['b']], weights: [0.5, 2] }], ['b'])).toEqual([
+      { kind: 'stacks', stacks: [{ keys: ['b'], weight: 2 }], order: ['b'] }])
+  })
+})
