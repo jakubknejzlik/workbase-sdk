@@ -15,6 +15,8 @@ export function useSettingsListDisplay(scopeKey: string, fixedFirst: string, opt
   const config = { columns: [fixedFirst, ...optionalIds].map(id => ({ id })), primary: fixedFirst, compact: true, scopeKey } as ListDisplayConfig
   const prefs = useListPreferences(undefined, 'settings', config)
   const [stored, setStored] = useState<{ scopeKey: string; order: string[] }>({ scopeKey, order: [] })
+  // Drop (not just hide) previous scope choices so returning to an earlier scope does not restore them.
+  if (stored.scopeKey !== scopeKey) setStored({ scopeKey, order: [] })
   const order = stored.scopeKey === scopeKey ? stored.order : []
   const setOrder = (next: string[]) => setStored({ scopeKey, order: next })
   const ordered = [...new Set([...order, ...optionalIds])].filter(id => optionalIds.includes(id))

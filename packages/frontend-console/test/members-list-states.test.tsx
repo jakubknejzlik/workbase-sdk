@@ -19,14 +19,14 @@ const past: Invitation = { ...pending, id: 'past', email: 'past@example.test', r
 const allGrants = { 'members.read': true, 'members.update': true, 'members.remove': true, 'invitations.read': true, 'invitations.create': true, 'invitations.revoke': true }
 async function mount(options: { history?: boolean; language?: 'en' | 'cs'; grants?: Record<string, boolean>; rows?: MembersView['data']; historyRows?: Invitation[]; roles?: MembersView['role_options']; defaultRole?: string; deferred?: boolean; seedOtherFailure?: boolean } = {}) {
   const language = options.language ?? 'en', t = language === 'cs' ? cs : en
-  const world = { grants: options.grants ?? { ...allGrants }, membersStatus: 200, historyStatus: 200 }
+  const world = { actor: 'admin', grants: options.grants ?? { ...allGrants }, membersStatus: 200, historyStatus: 200 }
   let release: (() => void) | undefined
   const gate = options.deferred ? new Promise<void>(resolve => { release = resolve }) : undefined
   const caps = () => ({ revision: 1, organization: { role: 'admin' }, entities: {}, resources: world.grants })
   const requests: { path: string; method: string; org: string | undefined }[] = []
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     requests.push({ path, method: init?.method ?? 'GET', org: (init?.headers as Record<string, string>)?.['X-Organization-Id'] })
-    if (path === '/me?scope=organization') return Response.json({ user: { id: 'admin' }, role: 'admin', memberships: [{ organization_id: 'org', name: 'Synthetic' }] })
+    if (path === '/me?scope=organization') return Response.json({ user: { id: world.actor }, role: 'admin', memberships: [{ organization_id: 'org', name: 'Synthetic' }] })
     if (path === '/o/org/capabilities') return Response.json(caps())
     if (path === '/o/org/console-model') return Response.json({ contractVersion: 2, console: null, model: { instance: 'test', revision: 1, locale: language, timeZone: 'UTC', limits: {}, entities: {}, commands: [], workflows: [] }, capabilities: caps() })
     if (path === '/orgs/org/members?include=pending') {
@@ -214,4 +214,21 @@ it('members display menu disappears on live capability loss and does not restore
   await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
   await screen.findByText(member.display_name)
   expect(headers()).toContain(test.t.role)
+})
+it('members display choices reset on actor change and are not restored when the actor returns', async () => {
+  const test = await mount(); await screen.findByText(member.display_name)
+  const defaults = [test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails, test.t.actions]
+  const menu = await openDisplay(test)
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayMoveDown.replace('{{column}}', test.t.status) }))
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.memberDetails }))
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.listDisplayCompact }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.role, test.t.status, test.t.actions])
+  const collection = () => test.requests.filter(request => request.path.startsWith('/orgs/')).length, before = collection()
+  for (const actor of ['other', 'admin']) {
+    test.world.actor = actor
+    await act(async () => { await test.client.refetchQueries({ queryKey: ['organization', 'org'] }) })
+    await waitFor(() => expect(headers()).toEqual(defaults))
+    expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+  }
+  expect(collection()).toBe(before)
 })

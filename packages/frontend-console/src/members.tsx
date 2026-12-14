@@ -53,8 +53,8 @@ export function MembersScreen({ orgId, history = false }: { orgId: string; histo
   const collection = history ? invitations : members
   const denied = !grants[history ? 'invitations.read' : 'members.read'] || collection.error instanceof ApiError && collection.error.status === 403
   useEffect(() => { if (denied || scope.error || caps.error) setAction(undefined) }, [denied, scope.error, caps.error])
-  useEffect(() => { setAction(undefined); setSearch('') }, [orgId, history, scope.data?.role])
-  const display = useSettingsListDisplay(JSON.stringify([orgId, history, scope.data?.role, denied, !!(scope.error || caps.error)]), 'identity', ['status', 'role', 'details'])
+  useEffect(() => { setAction(undefined); setSearch('') }, [orgId, history, scope.data?.user?.id, scope.data?.role])
+  const display = useSettingsListDisplay(JSON.stringify([orgId, history, scope.data?.user?.id, scope.data?.role, denied, !!(scope.error || caps.error)]), 'identity', ['status', 'role', 'details'])
   if (scope.error || caps.error) return <QueryError error={(scope.error ?? caps.error)!} />
   if (!caps.isPending && denied) return <Failure kind="forbidden" />
   const loading = scope.isPending || caps.isPending || collection.isPending

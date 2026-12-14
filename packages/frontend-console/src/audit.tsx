@@ -12,7 +12,7 @@ import { isCredentialShaped } from './api/redact'
 import { auditPath, type AuditEvent, type AuditPage } from './api/workflows'
 import { Loading, Page, QueryError } from './screens'
 import { AuditDiff } from './audit-diff'
-import { useCapabilities } from './api/queries'
+import { useCapabilities, useOrganization } from './api/queries'
 import { useRuntimeModel } from './api/runtime-model'
 import { useAuditLabels } from './audit-labels'
 import { useSettingsListDisplay } from './use-settings-list-display'
@@ -21,7 +21,7 @@ const filterFields = ['entity', 'entity_id', 'from', 'to'] as const
 const dateField = (field: string) => field === 'from' || field === 'to'
 
 export function AuditScreen({ orgId }: { orgId: string }) {
-  const { t, i18n } = useTranslation(); const caps = useCapabilities(orgId)
+  const { t, i18n } = useTranslation(); const caps = useCapabilities(orgId); const organization = useOrganization(orgId)
   const canAudit = !caps.error && caps.data?.resources?.['audit.read'] === true
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [filters, setFilters] = useState<Record<string, string>>({})
@@ -36,7 +36,7 @@ export function AuditScreen({ orgId }: { orgId: string }) {
   const failure = rows.error ?? runtime.error
   const referenceLabel = useAuditLabels(model, caps.data, orgId, canAudit && !failure ? rows.data?.data ?? [] : [], (query: ReadQuery) => api<Result>('/query', { orgId, method: 'POST', body: query }), i18n.language, t)
   const forbidden = !!(caps.data && !canAudit) || [rows.error, runtime.error].some(error => error instanceof ApiError && error.status === 403)
-  const displayState = useSettingsListDisplay(JSON.stringify([orgId, caps.data?.organization?.role, forbidden, !!caps.error]), 'time', ['actor', 'action', 'resource', 'details'])
+  const displayState = useSettingsListDisplay(JSON.stringify([orgId, organization.data?.user?.id, caps.data?.organization?.role, forbidden, !!caps.error]), 'time', ['actor', 'action', 'resource', 'details'])
   if (caps.error) return <QueryError error={caps.error} />
   if ((caps.data && !canAudit) || [rows.error, runtime.error].some(error => error instanceof ApiError && error.status === 403)) return <QueryError error={new ApiError(403, 'permission_denied')} />
   if (!canAudit) return <Loading />

@@ -16,13 +16,14 @@ afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear())
 const event = { event_id: 'event-1', occurred_at: '2026-11-24T10:00:00Z', actor: { type: 'user', id: 'person-1', label: 'Ada Example' }, operation: 'records.updated', entity: 'records', entity_id: 'record-1', changes: { title: { before: 'Old value', after: 'New value' } }, correlation_id: 'correlation-1', schema_version: 4 }
 async function mount(options: { language?: 'en' | 'cs'; page?: AuditPage; deferred?: boolean } = {}) {
   const language = options.language ?? 'en', t = language === 'cs' ? cs : en
-  const world = { allowed: true, status: 200, page: options.page ?? { data: [event], next_cursor: 'next-page' } as AuditPage }
+  const world = { actor: 'actor-x', allowed: true, status: 200, page: options.page ?? { data: [event], next_cursor: 'next-page' } as AuditPage }
   let release: (() => void) | undefined
   const gate = options.deferred ? new Promise<void>(resolve => { release = resolve }) : undefined
   const caps = () => ({ revision: 1, organization: { role: 'owner' }, entities: {}, resources: { 'audit.read': world.allowed } })
   const requests: { path: string; method: string; body: BodyInit | null | undefined; org: string | undefined }[] = []
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     requests.push({ path, method: init?.method ?? 'GET', body: init?.body, org: (init?.headers as Record<string, string>)?.['X-Organization-Id'] })
+    if (path === '/me?scope=organization') return Response.json({ user: { id: world.actor }, role: 'owner', memberships: [] })
     if (path === '/o/org/capabilities') return Response.json(caps())
     if (path === '/o/org/console-model') return Response.json({ contractVersion: 2, console: null, model: { instance: 'test', revision: 1, locale: language, timeZone: 'UTC', limits: {}, entities: {}, commands: [], workflows: [] }, capabilities: caps() })
     if (path.startsWith('/audit/events?')) { await gate; return world.status === 200 ? Response.json(world.page) : Response.json({ error: 'PRIVATE_SERVER_DETAILS' }, { status: world.status }) }
@@ -167,4 +168,22 @@ it('audit display menu is removed on a 403 and choices do not return', async () 
   await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
   await screen.findByText(/Ada Example/)
   expect(headers()).toContain(test.t.auditActor)
+})
+it('audit display choices reset on actor change and are not restored when the actor returns', async () => {
+  const test = await mount(); await screen.findByText(/Ada Example/)
+  await waitFor(() => expect(test.requests.some(request => request.path === '/me?scope=organization')).toBe(true))
+  const all = [test.t.auditTime, test.t.auditActor, test.t.auditAction, test.t.auditResource, test.t.auditDetails]
+  const menu = await (async () => { await test.user.click(screen.getByRole('button', { name: test.t.listDisplay })); return screen.findByRole('dialog', { name: test.t.listDisplayHeading }) })()
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayMoveUp.replace('{{column}}', test.t.auditAction) }))
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.auditDetails }))
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.listDisplayCompact }))
+  expect(headers()).toEqual([test.t.auditTime, test.t.auditAction, test.t.auditActor, test.t.auditResource])
+  const audits = test.auditRequests().length
+  for (const actor of ['actor-y', 'actor-x']) {
+    test.world.actor = actor
+    await act(async () => { await test.client.refetchQueries({ queryKey: ['organization', 'org'] }) })
+    await waitFor(() => expect(headers()).toEqual(all))
+    expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+    expect(test.auditRequests()).toHaveLength(audits)
+  }
 })
