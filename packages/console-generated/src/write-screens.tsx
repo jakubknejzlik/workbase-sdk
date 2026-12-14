@@ -448,12 +448,21 @@ function accessGuard(data?: AccessStatus) {
 }
 export function canReadApplicationAccess(caps: Capabilities) { return caps.resources?.['invitations.read'] === true }
 function useApplicationAccess(props: Omit<AccessContext, 'row'> & { row?: Record<string, any> }) {
-  const actor = useReferenceAuthority()?.actor
+  const authority = useReferenceAuthority()
+  const actor = authority?.actor
+  const observedAt = authority?.observedAt
+  const observed = useRef(observedAt)
   const pending = useIsMutating({ mutationKey: ['account-access', props.orgId, props.entity] }) > 0
   const definition = props.model.entities[props.entity]
   const supported = hasRecordAccess(props.model, props.entity) || !!(definition?.rowAccess ?? definition?.rowInvitations)
   const enabled = canReadApplicationAccess(props.caps) && !!props.write && !!props.row && supported
   const status = useQuery({ ...accessQuery(props, actor), enabled })
+  // Rows (and open dialogs) outlive a model refresh, so access must be re-read; `blocked` holds while it settles.
+  useEffect(() => {
+    if (observed.current === observedAt) return
+    observed.current = observedAt
+    if (enabled) void status.refetch()
+  }, [observedAt])
   const data = enabled && !status.error ? status.data : undefined
   const { multiple, valid } = accessGuard(data)
   const granted = (name: string) => props.caps.commands?.includes(`${props.entity}/${name}`)
