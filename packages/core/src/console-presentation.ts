@@ -5,7 +5,7 @@ import type { ConsoleNavigation, ConsolePageAction } from './console-contract'
 import { isAccountAccessCommand } from './account-command'
 import type { KernelRegistry } from './kernel/registry'
 import type { Scope } from './types'
-import type { ConsoleWidget, ConsoleDetailItem, ConsoleEntityDisplay, ConsoleFieldDisplay, ConsoleGrant, ConsoleModelUI, ConsoleRegistry } from './console-contract'
+import type { ConsoleDetailSection, ConsoleNonEmptyCards, ConsoleProjectedStackSection, ConsoleTwoStackSection, ConsoleWidget, ConsoleDetailItem, ConsoleEntityDisplay, ConsoleFieldDisplay, ConsoleGrant, ConsoleModelUI, ConsoleRegistry } from './console-contract'
 import type { ConsoleAuthorization } from './console-authorization'
 import type { ListConfig } from './list-contract'
 import { configuredList } from './query/list-views'
@@ -222,7 +222,10 @@ export function consolePresentation(kernel: KernelRegistry, scope: Scope, author
         ...(detail.summary ? { summary: detailItems(detail.summary) } : {}),
         ...(detail.groups ? { groups: detail.groups.map(group => ({ ...pick(group, ['id', 'label', 'help']), fields: detailItems(group.fields) })).filter(group => group.fields.length) } : {}),
         ...(detail.metrics ? { metrics: detail.metrics.filter(metric => readable(metric.field) && (!metric.unitField || readable(metric.unitField))).map(metric => pick(metric, ['field', 'unitField', 'tone'])) } : {}),
-        ...(detail.sections ? { sections: detail.sections.map(section => section.row ? { row: section.row.filter(card) } : { fields: 'info' as const }).filter(section => !section.row || section.row.length) } : {}),
+        ...(detail.sections ? { sections: detail.sections.flatMap((section): ConsoleDetailSection[] => {
+          if (section.stacks) return [projectStacks(section, card)].flat()
+          return section.row ? (section.row.filter(card).length ? [{ row: section.row.filter(card) }] : []) : [{ fields: 'info' as const }]
+        }) } : {}),
       }
     }
     return result
@@ -281,4 +284,14 @@ export function consolePresentation(kernel: KernelRegistry, scope: Scope, author
     return result
   }
   return { fieldUI, display, modelUI, registry }
+}
+
+/** Prune unavailable cards from stacks and order; weights stay with their stack. Empty result removes the section. */
+function projectStacks(section: ConsoleProjectedStackSection | ConsoleTwoStackSection, available: (key: string) => boolean): ConsoleDetailSection[] {
+  const kept = section.stacks!.map((cards, index) => ({ cards: cards.filter(available), weight: section.weights![index] })).filter(stack => stack.cards.length)
+  if (!kept.length) return []
+  const stacks = kept.map(stack => stack.cards) as ConsoleProjectedStackSection['stacks']
+  const weights = kept.map(stack => stack.weight) as ConsoleProjectedStackSection['weights']
+  const order = section.stackedOrder?.filter(available)
+  return [{ stacks, weights, ...(order?.length ? { stackedOrder: order as ConsoleNonEmptyCards } : {}) }]
 }

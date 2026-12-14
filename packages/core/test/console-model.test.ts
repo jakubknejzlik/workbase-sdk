@@ -502,10 +502,16 @@ for (const source of ['canonical', 'contribution'] as const) {
     { name: 'relation row', sections: [{ row: ['info', 'children'] }], granted: [{ row: ['info', 'children'] }], revoked: [{ row: ['info'] }] },
     { name: 'three card row', sections: [{ row: ['children', 'info', 'notes'] }], granted: [{ row: ['children', 'info', 'notes'] }], revoked: [{ row: ['info'] }] },
     { name: 'empty pruned row', sections: [{ row: ['children', 'notes'] }, { fields: 'info' as const }], granted: [{ row: ['children', 'notes'] }, { fields: 'info' }], revoked: [{ fields: 'info' }] },
+    { name: 'two stacks', sections: [{ stacks: [['info', 'children'], ['notes']] as [string[], string[]], weights: [1.45, 1] as [number, number], stackedOrder: ['info', 'notes', 'children'] }],
+      granted: [{ stacks: [['info', 'children'], ['notes']], weights: [1.45, 1], stackedOrder: ['info', 'notes', 'children'] }] as any, revoked: [{ stacks: [['info']], weights: [1.45], stackedOrder: ['info'] }] as any },
+    { name: 'two stacks losing one stack', sections: [{ stacks: [['children'], ['info', 'notes']] as [string[], string[]], weights: [0.8, 1.2] as [number, number] }],
+      granted: [{ stacks: [['children'], ['info', 'notes']], weights: [0.8, 1.2] }] as any, revoked: [{ stacks: [['info']], weights: [1.2] }] as any },
+    { name: 'two stacks all denied', sections: [{ stacks: [['children'], ['notes']] as [string[], string[]], weights: [1, 1] as [number, number] }],
+      granted: [{ stacks: [['children'], ['notes']], weights: [1, 1] }] as any, revoked: [] },
     { name: 'unspecified card fallback', sections: [{ row: ['notes'] }], granted: [{ row: ['notes'] }], revoked: [] },
     { name: 'no sections fallback', sections: undefined, granted: undefined, revoked: undefined },
   ])(`C4 ${source}: $name preserves declared cards across live revocation`, async ({ sections, granted, revoked }) => {
-    await start(detailCardsFixture(source, { fields: ['name'], lists: detailCardLists, relations: { children: { columns: ['name'] } }, sections }))
+    await start(detailCardsFixture(source, { fields: ['name'], lists: detailCardLists, relations: { children: { columns: ['name'] } }, sections: sections as any }))
     const check = (body: ConsoleModelContract, expected: typeof granted, allowed: boolean) => {
       const displays = [body.console!.entities.specimens,
         ...(source === 'canonical' ? [body.model.entities.specimens, body.model.ui!.entities!.specimens, body.console!.modelUi!.entities!.specimens] : [])]
