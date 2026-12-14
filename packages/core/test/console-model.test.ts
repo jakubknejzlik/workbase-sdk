@@ -4,6 +4,7 @@ import { reset } from 'cloudflare:test'
 import { z } from 'zod'
 import { identity } from '@workbasehq/plugins/identity'
 import { localAuth } from '@workbasehq/plugins/local-auth'
+import { members } from '@workbasehq/plugins/members'
 import { legacyPermissions } from '@workbasehq/plugins/permissions'
 import { consoleUI, consoleRegistry } from '@workbasehq/plugins/console'
 import { createApp } from '../src/app'
@@ -25,6 +26,8 @@ import type { RuntimeOptions } from '../src/types'
 import type { WorkflowDefinition } from '../src/execution/workflow'
 import type { ConsoleModelContract } from '@workbasehq/core/console-contract'
 import type { ConsoleEntityDisplay, ConsoleQuery } from '../src/console-contract'
+import { planDetailLayout } from '../../console-generated/src/detail-layout-plan'
+import type { ConsoleTwoStackSection } from '../src/console-contract'
 
 const secret = 'SENSITIVE_CONSOLE_MODEL_CANARY'
 const runtime = () => ({ DB: env.DB, AUDIT_KV: env.AUDIT_KV, IDENTITY: {
@@ -484,12 +487,11 @@ it('live provider field masks prune label dependencies and references throughout
 })
 
 // Exercise both presentation entry points through the serialized console-model boundary.
-function detailCardsFixture(source: 'canonical' | 'contribution', detail: NonNullable<ConsoleEntityDisplay['detail']>) {
-  const base = fixture()
+function detailCardsFixture(source: 'canonical' | 'contribution', detail: NonNullable<ConsoleEntityDisplay['detail']>, base = fixture()) {
   const display = { detail }
   return defineInstance({ ...base,
     ui: source === 'canonical' ? { entities: { specimens: display } } : undefined,
-    plugins: [...plugins, consoleUI(), ...(source === 'contribution' ? [{
+    plugins: [...base.plugins!, consoleUI(), ...(source === 'contribution' ? [{
       name: 'detail-cards', version: '1', requires: { console: '^1' as const },
       contributes: { console: { entities: { specimens: display } } },
     }] : [])],
@@ -544,6 +546,133 @@ for (const source of ['canonical', 'contribution'] as const) {
     { name: 'reserved list key', detail: { lists: { info: detailCardLists.notes } }, error: /Invalid UI context list/ },
   ])(`C4 ${source}: rejects $name before projection`, ({ detail, error }) => {
     expect(() => new KernelRegistry(detailCardsFixture(source, detail))).toThrow(error)
+  })
+}
+
+const permissionStacks: ConsoleTwoStackSection = {
+  stacks: [['children', 'tags'], ['info', 'notes']], weights: [1.45, 0.65], stackedOrder: ['children', 'info', 'tags', 'notes'],
+}
+const childPermissionStacks: ConsoleTwoStackSection = {
+  stacks: [['children'], ['info', 'tags', 'notes']], weights: [1.45, 0.65], stackedOrder: ['info', 'children', 'tags', 'notes'],
+}
+const throughPermissionStacks: ConsoleTwoStackSection = {
+  stacks: [['tags'], ['info', 'children', 'notes']], weights: [1.45, 0.65], stackedOrder: ['info', 'tags', 'children', 'notes'],
+}
+const listPermissionStacks: ConsoleTwoStackSection = {
+  stacks: [['notes'], ['children', 'info', 'tags']], weights: [1.45, 0.65], stackedOrder: ['children', 'notes', 'info', 'tags'],
+}
+const detailPermissionCases = [
+  { name: 'information field', entity: 'specimens', field: 'note', card: undefined, section: permissionStacks, expected: permissionStacks, order: ['children', 'info', 'tags', 'notes'] },
+  { name: 'conditional operand', entity: 'specimens', field: 'enabled', card: undefined, section: permissionStacks, expected: permissionStacks, order: ['children', 'info', 'tags', 'notes'] },
+  { name: 'relation target read', entity: 'child_records', field: undefined, card: 'children', section: childPermissionStacks,
+    expected: { stacks: [['info', 'tags', 'notes']], weights: [0.65], stackedOrder: ['info', 'tags', 'notes'] }, order: ['info', 'tags', 'notes'] },
+  { name: 'relation target id only, bind kept', entity: 'child_records', field: 'id', card: 'children', section: childPermissionStacks,
+    expected: { stacks: [['info', 'tags', 'notes']], weights: [0.65], stackedOrder: ['info', 'tags', 'notes'] }, order: ['info', 'tags', 'notes'] },
+  { name: 'relation bind field', entity: 'child_records', field: 'specimen_id', card: 'children', section: childPermissionStacks,
+    expected: { stacks: [['info', 'tags', 'notes']], weights: [0.65], stackedOrder: ['info', 'tags', 'notes'] }, order: ['info', 'tags', 'notes'] },
+  { name: 'relation through field only', entity: 'specimen_labels', field: 'label_id', card: 'tags', section: throughPermissionStacks,
+    expected: { stacks: [['info', 'children', 'notes']], weights: [0.65], stackedOrder: ['info', 'children', 'notes'] }, order: ['info', 'children', 'notes'] },
+  { name: 'application access', entity: undefined, field: undefined, card: '_row_access', section: permissionStacks, expected: permissionStacks, order: ['children', 'info', 'tags', 'notes'] },
+  { name: 'list bind field', entity: 'note_records', field: 'specimen_id', card: 'notes', section: listPermissionStacks,
+    expected: { stacks: [['children', 'info', 'tags']], weights: [0.65], stackedOrder: ['children', 'info', 'tags'] }, order: ['children', 'info', 'tags'] },
+]
+for (const source of ['canonical', 'contribution'] as const) {
+  it.each(detailPermissionCases)(`C4 ${source}: two-stack projection independently denies $name`, async testCase => {
+    let denied = false
+    const conditional = testCase.name === 'conditional operand'
+    const detail: NonNullable<ConsoleEntityDisplay['detail']> = {
+      ...(conditional ? { summary: [], groups: [{ id: 'conditional', label: 'Conditional', fields: [{ field: 'note', when: { field: 'enabled', eq: true } }] }] } : { fields: ['note'] }),
+      lists: {
+        notes: { entity: 'note_records', label: 'Notes', bind: { field: 'specimen_id', record: 'id' }, columns: ['name'] },
+        append_a: detailCardLists.notes, append_b: detailCardLists.notes,
+      },
+      relations: { children: { columns: ['name'] }, tags: { columns: ['label_id'] } }, sections: [testCase.section],
+    }
+    const base = fixture()
+    const config = detailCardsFixture(source, detail, defineInstance({ ...base, account: { entity: 'users' }, commands: ['labels/add', 'labels/remove'],
+      entities: {
+        specimens: { ...base.entities.specimens,
+          fields: { ...base.entities.specimens.fields, user: { type: 'ref', entity: 'users', userLink: true, readOnly: true } },
+          relations: {
+            user_account: { entity: 'users', field: 'user' },
+            children: { entity: 'child_records', field: 'specimen_id', many: true },
+            tags: { entity: 'specimen_labels', field: 'specimen_id', many: true,
+              through: { entity: 'labels', field: 'label_id', createCommand: 'labels/add', deleteCommand: 'labels/remove' } },
+          },
+        },
+        users: { fields: { name: { type: 'string' } } },
+        child_records: { fields: { name: { type: 'string' }, specimen_id: { type: 'ref', entity: 'specimens' } } },
+        note_records: { fields: { name: { type: 'string' }, specimen_id: { type: 'ref', entity: 'specimens' } } },
+        specimen_labels: { displayField: 'id', fields: { specimen_id: { type: 'ref', entity: 'specimens' }, label_id: { type: 'ref', entity: 'labels' } } },
+        labels: { fields: { name: { type: 'string' } }, relations: {
+          specimens: { entity: 'specimen_labels', field: 'label_id', many: true,
+            through: { entity: 'specimens', field: 'specimen_id', createCommand: 'labels/add', deleteCommand: 'labels/remove' } },
+        } },
+      },
+      permissions: { ...base.permissions, owner: { ...base.permissions.owner, users: ['read'], child_records: ['read'], note_records: ['read'], specimen_labels: ['read'], labels: ['read'] } },
+      policies: { ...base.policies, users: { owner: 'all' }, child_records: { owner: 'all' }, note_records: { owner: 'all' }, specimen_labels: { owner: 'all' }, labels: { owner: 'all' } },
+      plugins: [...base.plugins!, members, {
+        name: 'detail-permission-matrix', version: '1',
+        fieldMask(entity) { return fieldsFor(this.config, entity).filter(field => !(denied && entity === testCase.entity && field === testCase.field)) },
+        commandGuard(command) {
+          const blocked = denied && (testCase.name === 'application access'
+            ? 'system' in command.permission && command.permission.system === 'invitations.read'
+            : testCase.name === 'relation target read' && 'entity' in command.permission && command.permission.entity === testCase.entity && command.permission.operation === 'read')
+          return blocked ? { allow: false, code: 'permission_denied' } : { allow: true }
+        },
+      }],
+    }))
+    const kernel = new KernelRegistry(config)
+    const project = async (): Promise<ConsoleModelContract> => {
+      const current: Scope = { organizationId: 'org-a', role: 'owner', actor: { type: 'user', id: 'owner' }, correlationId: 'detail-permission-matrix' }
+      scopeOperations.set(current, { operations: null })
+      await loadActorProjection(kernel.config, current, async <T>() => ({ id: 'owner', user_id: 'owner', name: 'Owner', role: 'owner', organization_id: 'org-a' }) as T)
+      return JSON.parse(JSON.stringify(consoleModel(kernel, current)))
+    }
+    const check = (body: ConsoleModelContract, revoked: boolean) => {
+      const displays = [body.console!.entities.specimens,
+        ...(source === 'canonical' ? [body.model.entities.specimens, body.model.ui!.entities!.specimens, body.console!.modelUi!.entities!.specimens] : [])]
+      const relations = revoked && testCase.card === 'children' ? ['tags'] : revoked && testCase.card === 'tags' ? ['children'] : ['children', 'tags']
+      const lists = revoked && testCase.card === 'notes' ? ['append_a', 'append_b'] : ['notes', 'append_a', 'append_b']
+      expect(Object.keys(body.model.entities.specimens.relations)).toEqual(['user_account', ...relations])
+      expect(body.model.entities.specimens.accountLink).toEqual({ field: 'user', entity: 'users' })
+      expect(body.model.entities.specimens.rowAccess).toBe(!(revoked && testCase.card === '_row_access'))
+      for (const display of displays) {
+        expect(display.detail?.sections).toEqual([revoked ? testCase.expected : testCase.section])
+        expect(Object.keys(display.detail!.relations!)).toEqual(relations)
+        expect(Object.keys(display.detail!.lists!)).toEqual(lists)
+        if (conditional) {
+          expect(display.detail?.groups).toEqual(revoked ? [] : detail.groups)
+          // Only the condition operand is denied; the displayed value remains readable.
+          expect(body.model.entities.specimens.fields).toHaveProperty('note')
+        } else expect(display.detail?.fields).toEqual(revoked && testCase.name === 'information field' ? [] : ['note'])
+        // Use the real, pure layout planner: no browser or synthetic reimplementation.
+        // Authorized collections have no rows here and still remain available cards.
+        const available = ['info', ...(body.model.entities.specimens.rowAccess ? ['_row_access'] : []), ...relations, ...lists]
+        const plan = planDetailLayout(display.detail!.sections!, available)
+        const flattened = plan.flatMap(item => item.kind === 'stacks' ? item.order : item.keys)
+        const appended = [...(body.model.entities.specimens.rowAccess ? ['_row_access'] : []), 'append_a', 'append_b']
+        expect(flattened).toEqual([...(revoked ? testCase.order : testCase.section.stackedOrder!), ...appended])
+        expect(flattened).toHaveLength(available.length)
+        expect(new Set(flattened).size).toBe(available.length)
+        expect([...flattened].sort()).toEqual([...available].sort())
+        expect(plan.slice(1)).toEqual(appended.map(key => ({ kind: 'row', keys: [key] })))
+        expect(plan[0]).toMatchObject({ kind: 'stacks', stacks: (revoked && ['children', 'tags', 'notes'].includes(testCase.card ?? '') ? [0.65] : [1.45, 0.65]).map(weight => ({ weight })) })
+      }
+    }
+    const granted = await project()
+    check(granted, false)
+    denied = true
+    const revoked = await project()
+    // Prove the other masks and resource grants did not change alongside this input.
+    for (const [entity, caps] of Object.entries(granted.capabilities.entities)) {
+      expect(revoked.capabilities.entities[entity].readable).toEqual(entity === testCase.entity && testCase.field ? caps.readable.filter(field => field !== testCase.field) : caps.readable)
+      expect(revoked.capabilities.entities[entity].operations).toEqual(entity === testCase.entity && ['relation target read', 'relation target id only, bind kept'].includes(testCase.name) ? caps.operations.filter(operation => operation !== 'read') : caps.operations)
+    }
+    expect(revoked.capabilities.resources).toEqual({ ...granted.capabilities.resources, ...(testCase.card === '_row_access' ? { 'invitations.read': false } : {}) })
+    check(revoked, true)
+    denied = false
+    expect(await project()).toEqual(granted)
   })
 }
 
