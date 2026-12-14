@@ -296,6 +296,9 @@ serving/provisioning that directory. This follows ADR 0008 and supersedes #45's
 shared prebuilt scaffold delivery. The host imports `AuthShell`, `Shell` and
 `createAuthI18n` from `/react`, the generated routes/catalogs from `.workbase-ui`,
 and the public `@workbasehq/plugins/console/ui/styles.css` external stylesheet.
+On `/invitation`, the host must evaluate a static import of
+`@workbasehq/plugins/console/ui/react` before rendering any console-styled content,
+even when the stylesheet is imported first (see the host boundary below).
 No producer UI workspace is imported. Keep explicit server `BUILD_SHA`/`BUILD_AT`
 bindings consistent with this emitted metadata; the Worker reads it from the deployed assets.
 Provisioning requires valid `build-meta.json` and checks its SHA against both the
@@ -367,6 +370,10 @@ The public React entry loads the shared V3 stylesheet automatically. A newly
 scaffolded standalone console needs no host CSS import or theme configuration.
 Existing imports of `@workbasehq/plugins/console/ui/styles.css` remain compatible.
 The non-React contract, checker and CLI do not load CSS.
+
+On `/invitation`, dynamically importing `AuthShell` after rendering console-styled
+markup (including SSR markup) is unsupported because font requests could carry
+the invitation URL as their Referer before the React entry evaluates.
 
 Shared light/dark roles are exported as
 `@workbasehq/plugins/console/ui/tokens.css`. Alata Regular and its OFL licence

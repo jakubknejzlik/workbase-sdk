@@ -24,6 +24,25 @@ test('public React entry scrubs invitation history before stylesheet evaluation 
   expect(entry().token).toBeUndefined()
 })
 
+test('CSS-first static host imports scrub invitation history before rendering and hand off the proof once', async () => {
+  const token = 'css-first-invitation-proof', id = 'invite-CSS'
+  const url = '/invitation?token=' + token + '&id=' + id
+  history.replaceState({ original: url }, '', url)
+  let stylesheetState: { url: string; state: unknown } | undefined
+  vi.doMock('../src/styles.css', () => {
+    stylesheetState = { url: location.pathname + location.search, state: history.state }
+    return {}
+  })
+  // The host fixture statically imports CSS before /react and never renders.
+  await import('./fixtures/auth-entry-css-first')
+  expect(stylesheetState).toEqual({ url, state: { original: url } })
+  expect(location.pathname + location.search).toBe('/invitation')
+  expect(history.state).toBeNull()
+  const { entry } = await import('../src/react/auth-entry')
+  expect(entry()).toMatchObject({ path: '/invitation', token, id })
+  expect(entry()).toMatchObject({ path: '/invitation', token: undefined, id: undefined })
+})
+
 test('import leaves ordinary host routes and their history state untouched', async () => {
   history.replaceState({ host: true }, '', '/workers?search=blue')
   const { entry } = await import('../src/react/auth-entry')
