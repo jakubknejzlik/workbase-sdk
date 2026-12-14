@@ -1,0 +1,5 @@
+[
+{"entity":"jobs","limit":1,"select":["id","organization_id","created_at","updated_at","version","title","account_id","owner_id","creator_id","team_id"],"include":{"account":{"select":["id","organization_id","created_at","updated_at","version","name","user","team_id","supervisor_id","groupx_id"],"limit":10}},"where":{"id":{"eq":"own"}},"labels":["account_id","owner_id","creator_id","team_id"]},
+{"entity":"accounts","limit":1,"select":["id","organization_id","created_at","updated_at","version","name","team_id","supervisor_id","groupx_id"],"include":{},"where":{"id":{"eq":"own"}},"labels":["team_id","supervisor_id","groupx_id"]},
+{"entity":"users","limit":1,"select":["id","organization_id","created_at","updated_at","version","name","role"],"include":{},"where":{"id":{"eq":"viewer-a"}}}
+]
