@@ -1,0 +1,1 @@
+{"entity":"jobs","offset":0,"includeTotal":true,"includeViewTotals":true,"select":["id","organization_id","created_at","updated_at","version","title","account_id","owner_id","creator_id","team_id"],"labels":["account_id","owner_id","creator_id","team_id"],"limit":30,"orderBy":[{"field":"id","dir":"asc"}]}

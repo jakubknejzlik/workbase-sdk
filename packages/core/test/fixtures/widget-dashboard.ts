@@ -11,6 +11,7 @@ import type { ConsoleWidget } from '../../src/console-contract'
 export const referenceQuery = { entity: 'jobs', select: ['id', 'title', 'account_id', 'created_at', 'updated_at'], labels: ['account_id'], limit: 5 }
 /** The relation predicate makes the seam widget refuse one grant before the detail read. */
 export const widgetSeamGrant = 55
+export const widgetRefusalGrant = 62
 const seamReferenceFields = ['owner_id', 'creator_id', 'team_id']
 export function widgetDashboard(repeatedPolicy = 1, restrictedView = false, seamWidgets = false) {
   const all = { read: 'allow', create: 'allow', update: 'allow', delete: 'allow' } as const

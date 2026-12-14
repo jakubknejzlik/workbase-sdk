@@ -3,7 +3,7 @@ import { reset } from 'cloudflare:test'
 import { expect, it, vi } from 'vitest'
 import { bootstrap } from '../../../test-support/src/bootstrap'
 import { createApp } from '../../../core/src/app'
-import { widgetDashboard, referenceQuery, seedWidgetDashboard, widgetSeamGrant } from '../../../core/test/fixtures/widget-dashboard'
+import { widgetDashboard, referenceQuery, seedWidgetDashboard, widgetSeamGrant, widgetRefusalGrant } from '../../../core/test/fixtures/widget-dashboard'
 import { runtime, request } from '@workbasehq/test-support/helpers'
 import { KernelRegistry } from '@workbasehq/core/kernel/registry'
 import { requireScope } from '../../../core/src/authorization'
@@ -12,6 +12,8 @@ import { compileRoot } from '../../../core/src/query/compiler'
 import { readQuery } from '../../../console-generated/src/read'
 import { adaptConsoleModel } from '../../../frontend-console/src/api/adapt-console-model'
 import recordBodies from './fixtures/widget-seam-records.json'
+import jobsListBody from './fixtures/widget-jobs-list-body.json'
+import { stateFromSearch, toQueryDocument } from '../../../console-generated/src/list-model'
 import { executeWidgets } from '../src/widgets'
 import type { ConsoleModelContract, ConsolePageResult } from '../../../core/src/console-contract'
 
@@ -90,6 +92,30 @@ it('refuses the worker seam widget while all exact destination record reads comp
     const generated = readQuery(document.model, body.entity, document.capabilities, { id: body.where.id.eq })
     expect(JSON.stringify(generated)).toBe(JSON.stringify(body))
     expect(() => compile(body), `${body.entity} destination record`).not.toThrow()
+  }
+})
+
+it('binds the exact Jobs list body to refusal and seam worker grants', async () => {
+  for (const grant of [widgetRefusalGrant, widgetSeamGrant]) {
+    const { app, kernel, scope } = await fixture(grant, false, true)
+    const metadata = await request(app, '/o/org-a/console-model', 'GET', undefined, 'viewer-a')
+    expect(metadata.status).toBe(200)
+    const document = adaptConsoleModel(await metadata.json() as ConsoleModelContract)
+    const { state } = stateFromSearch({}, document.model, 'jobs', document.capabilities)
+    state.offset = 0
+    const body = toQueryDocument(state, document.model, 'jobs', document.capabilities, 'en')
+    expect(body).toEqual(jobsListBody)
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(body)))
+    expect(Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')).toBe('d90e2e8abe4863a89bde8f8e0cdeb9c993aebc6f7688b9ebc9e6fc0bbd2c77d1')
+    const compile = () => {
+      const validated = validateQuery(kernel, scope, body)
+      return compileRoot(kernel, scope, validated.query, undefined, validated.cost)
+    }
+    if (grant === widgetRefusalGrant) {
+      expect(compile, 'refusal worker Jobs list').toThrow(expect.objectContaining({ code: 'query_too_expensive' }))
+    } else {
+      expect(compile, 'seam worker Jobs list').not.toThrow()
+    }
   }
 })
 
