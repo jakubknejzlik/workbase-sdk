@@ -9,8 +9,8 @@ Adds a bounded two-stack `detail.sections` variant (`stacks`, `weights`, optiona
 - `packages/frontend-console/test/detail-two-stacks.test.tsx` (jsdom): DOM and Tab order narrow/wide for interleaved order; 904 threshold at equality and one pixel below; the same focused input keeps focus, typed value and DOM order across simulated resizes (1440/1280/900/390/1000); byte-identical markup for existing `fields`/`row` sections and for omitted `sections`.
 
 ## Not done / not verified (so this is `Refs #392`)
-- Core Vitest could not run in the author sandbox (`listen EPERM`); the new core projection cases are unverified locally and rely on CI. Denied application access and denied conditional-operand cases are not covered by new tests.
-- No real-browser rendering: EN/CS comparisons at 1440/1280/900/390, actual card-area width/ratio/gap measurements from the member and pass detail references, and independent visual review were not run. The 390 DOM/Tab/focus evidence is jsdom only.
+- Core Vitest could not run in the author sandbox (`listen EPERM`); the new core projection cases are unverified locally and rely on CI. The permission matrix (`detailPermissionCases`) independently denies information field, conditional operand, relation read/id/bind/through, list bind and application access.
+- Real-browser rendering is reserved for the operator's integration browser run, so the render/measurement/visual-review ACs stay open and the PR stays draft. Not run here: EN/CS comparisons at 1440/1280/900/390, actual card-area width/ratio/gap measurements from the member and pass detail references, and independent visual review were not run. The 390 DOM/Tab/focus evidence is jsdom only.
 - The ResizeObserver height-measurement code is unchanged; only its focus/DOM stability across simulated resizes is now tested (jsdom does not lay out, so real layout stability is unchecked).
 - Full local CI mirror was not run.
 
