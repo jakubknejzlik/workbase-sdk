@@ -49,6 +49,7 @@ export function useGeneratedList({ model, caps, orgId, entity, request, contextL
   const previous = useRef<PreviousState | undefined>(undefined)
   // Key whose response has settled; only a background refetch of that same key may keep its rows mounted.
   const settledKey = useRef<string | undefined>(undefined)
+  const retained = useRef<{ baseKey: string; data: Result } | undefined>(undefined)
   const observedKey = useRef<string | undefined>(undefined)
   const lastGood = useRef<{ scope: string; data: Result; page: number; limit: number } | undefined>(undefined)
   const go = (next: ListSearch, nextCursors: string[], replace = false, notice?: ListNotice, nextPage = 0) => contextList ? Promise.resolve(setLocal({ search: next, history: { scope, signature: JSON.stringify(searchFromState(stateFromSearch(next, model, entity, caps, undefined, !!contextList).state)), cursors: nextCursors, page: nextPage, notice } })) : currentRoute ? navigate({ to: '.', search: { ...next, ...(offsetPaging && nextPage > 0 ? { page: nextPage + 1 } : {}) } as any, replace, resetScroll: false,
@@ -91,7 +92,13 @@ export function useGeneratedList({ model, caps, orgId, entity, request, contextL
   if (observedKey.current !== keyId) { observedKey.current = keyId; settledKey.current = undefined }
   if (offsetPaging && reconciled.ready && result.isSuccess && !result.isFetching && !result.isPlaceholderData) settledKey.current = keyId
   // A cached response for a different key is stale until its own fetch settles; the same key stays mounted while refetching.
-  const data = offsetPaging ? reconciled.ready && result.isSuccess && !result.isPlaceholderData && (!result.isFetching || settledKey.current === keyId) ? result.data : undefined : reconciled.ready ? result.data ?? (state.presentation !== 'calendar' && failure?.code === 'query_too_expensive' && lastGood.current?.scope === queryScope ? lastGood.current.data : undefined) : undefined
+  // A model refresh only moves `observedAt`; rows of the same actor/org/entity/query stay mounted (and their open
+  // access dialogs with them) until the reload delivers. Controls are disabled while fetching.
+  const baseKey = JSON.stringify([scope, model.entities[entity], document])
+  if (offsetPaging && reconciled.ready && result.isSuccess && !result.isFetching && !result.isPlaceholderData) retained.current = { baseKey, data: result.data }
+  else if (retained.current && retained.current.baseKey !== baseKey) retained.current = undefined
+  const retainedData = offsetPaging && reconciled.ready && !result.error && retained.current?.baseKey === baseKey ? retained.current.data : undefined
+  const data = offsetPaging ? reconciled.ready && result.isSuccess && !result.isPlaceholderData && (!result.isFetching || settledKey.current === keyId) ? result.data : retainedData : reconciled.ready ? result.data ?? (state.presentation !== 'calendar' && failure?.code === 'query_too_expensive' && lastGood.current?.scope === queryScope ? lastGood.current.data : undefined) : undefined
   const onStateChange = (next: DataTableState & Partial<ListState>, change: 'search' | 'sort' | 'limit' | 'filter' | 'view') => {
     previous.current = { scope, search: searchFromState(state), cursors, page }
     // A panel draft can outlive its authority; every submission needs fresh ID proof.

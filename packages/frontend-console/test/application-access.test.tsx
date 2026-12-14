@@ -9,6 +9,7 @@ import i18next from 'i18next'
 import en from '../src/locales/en.json'
 import { GeneratedActions, GeneratedRowActions } from '../../console-generated/src/write-screens'
 import { GeneratedReadPage } from '../../console-generated/src/screens'
+import { ReferenceAuthority } from '../../console-generated/src/reference-authority'
 import { readQuery, type Model, type Capabilities, type ReadQuery } from '../../console-generated/src/read'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -336,4 +337,41 @@ it.each([[true, true], [true, false], [false, true], [false, false]])('209 list 
   expect(screen.queryAllByRole('button', { name: /Application access actions/ })).toHaveLength(accessRead ? 1 : 0)
   expect(screen.queryAllByRole('button', { name: /[Aa]ctions for Neutral entry/ })).toHaveLength(recordActions ? 1 : 0)
   if (!accessRead) expect(write).not.toHaveBeenCalled()
+})
+
+it('397 list access dialog and draft survive an identical model refresh and close only after a 403', async () => {
+  const { model, caps } = fixture()
+  const i18n = i18next.createInstance()
+  await i18n.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: { ...en, field_name: 'Name' } } } })
+  let denied = false
+  const write = vi.fn(async (path: string, _method: string, _body?: unknown, _key?: string) => {
+    if (path.includes('/members')) return { data: [] }
+    if (denied) throw { status: 403 }
+    return { state: 'no_account', can_invite: true, can_cancel: false, inconsistency: null }
+  })
+  const request = vi.fn(async (query: ReadQuery) => ({ data: query.entity === 'entries' ? [{ id: 'entry', name: 'Neutral entry' }] : [], next_cursor: null, total: 1 }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const tree = (observedAt: number) => <I18nextProvider i18n={i18n}><QueryClientProvider client={client}><ReferenceAuthority.Provider value={{ actor: 'actor', observedAt }}>
+    <GeneratedReadPage model={model} caps={caps} orgId="org" entity="entries" request={request} write={write} /></ReferenceAuthority.Provider></QueryClientProvider></I18nextProvider>
+  const view = render(tree(1))
+  const user = userEvent.setup()
+  await chooseAccessAction(user, en.rowFindMember)
+  const field = await screen.findByRole('combobox', { name: en.rowFindQuery })
+  await user.type(field, 'draft@example.test')
+  const dialog = screen.getByRole('dialog')
+  // Hold the follow-up list reload so rows would be gone without retention.
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const original = request.getMockImplementation()!
+  request.mockImplementation(async query => { await gate; return original(query) })
+  view.rerender(tree(2))
+  await waitFor(() => expect(request.mock.calls.length).toBeGreaterThan(1))
+  expect(screen.getByRole('dialog')).toBe(dialog)
+  expect((screen.getByRole('combobox', { name: en.rowFindQuery }) as HTMLInputElement).value).toBe('draft@example.test')
+  await act(async () => { release() })
+  expect(screen.getByRole('dialog')).toBe(dialog)
+  denied = true
+  view.rerender(tree(3))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(write.mock.calls.filter(([, method]) => method !== 'GET')).toHaveLength(0)
 })
