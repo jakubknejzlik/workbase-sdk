@@ -19,7 +19,7 @@ const labels: Record<string, string> = { all: 'All workers', active: 'Active wor
 test.beforeAll(async ({ browser }) => { stop = await setup({ worker: 'list-v2-worker.ts', seed: 'list-v2-seed.ts' }); provenance(browser.version()) })
 test.afterAll(async () => { await stop?.() })
 test.beforeEach(async ({ context, page }) => { fieldLabels = (await (await context.request.get('/o/org-a/console-model')).json()).model.enumLabels; observations = []; observeSDKStylesheet(page); observePreview500(context); page.on('response', response => { if (new URL(response.url()).pathname === '/query') void response.json().then(body => observations.push({ kind: 'query', request: response.request().postDataJSON(), status: response.status(), response: body })).catch(() => {}) }); await context.addInitScript(() => localStorage.setItem('console-language', 'en')) })
-test.afterEach(async ({ page, context }, info) => { observations.push({ kind: 'final', url: page.url(), ids: await ids(page).catch(() => []), footer: await footer(page).textContent().catch(() => null), tabs: await list(page).locator('[data-list-slot="tabs"]').textContent().catch(() => null) }); record('functionalEvidence', info.title, observations); try { await assertNoPreview500(context, info); result(info) } catch (error) { result(info, error); throw error } })
+test.afterEach(async ({ page, context }, info) => { observations.push({ kind: 'final', url: page.url(), ids: await ids(page).catch(() => []), footer: await footer(page).textContent({ timeout: 250 }).catch(() => null), tabs: await list(page).locator('[data-list-slot="tabs"]').textContent({ timeout: 250 }).catch(() => null) }); record('functionalEvidence', info.title, observations); try { await assertNoPreview500(context, info); result(info) } catch (error) { result(info, error); throw error } })
 const list = (page: Page) => page.locator('[data-slot="list-page"]')
 const footer = (page: Page) => list(page).locator('footer')
 const panel = (page: Page) => page.getByRole('group', { name: en.sortAndFilter, exact: true })
@@ -1964,25 +1964,65 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280, 9
   })
 }
 
+// Range text-fragment rects are a text-bound proxy, not glyph-outline ink bounds.
+// Check this proxy against actual clipping edges instead of visible-overflow scrollHeight.
+async function captionNotClipped(heading: Locator) {
+  const geometry = await heading.evaluate(element => {
+    const style = getComputedStyle(element)
+    const rects: DOMRect[] = []
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      if (!walker.currentNode.textContent?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(walker.currentNode)
+      rects.push(...Array.from(range.getClientRects()))
+    }
+    const textBounds = { left: Math.min(...rects.map(rect => rect.left)), right: Math.max(...rects.map(rect => rect.right)), top: Math.min(...rects.map(rect => rect.top)), bottom: Math.max(...rects.map(rect => rect.bottom)) }
+    const clips = [{ name: 'viewport', x: true, y: true, left: 0, right: innerWidth, top: 0, bottom: innerHeight }]
+    for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
+      const overflow = getComputedStyle(ancestor)
+      if (overflow.overflowX === 'visible' && overflow.overflowY === 'visible') continue
+      const rect = ancestor.getBoundingClientRect()
+      clips.push({ name: `${ancestor.tagName}[data-slot=${ancestor.getAttribute('data-slot')}]`, x: overflow.overflowX !== 'visible', y: overflow.overflowY !== 'visible', left: rect.left + ancestor.clientLeft, right: rect.left + ancestor.clientLeft + ancestor.clientWidth, top: rect.top + ancestor.clientTop, bottom: rect.top + ancestor.clientTop + ancestor.clientHeight })
+    }
+    return { textBounds, clips, lines: new Set(rects.map(rect => rect.top)).size, width: innerWidth, textOverflow: style.textOverflow, lineClamp: style.webkitLineClamp, overflowX: style.overflowX, overflowY: style.overflowY, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }
+  })
+  expect(geometry.lines, 'caption has text line bounds').toBeGreaterThan(0)
+  for (const clip of geometry.clips) {
+    if (clip.x) {
+      expect(geometry.textBounds.left, `caption text bounds within ${clip.name} left`).toBeGreaterThanOrEqual(clip.left - 1)
+      expect(geometry.textBounds.right, `caption text bounds within ${clip.name} right`).toBeLessThanOrEqual(clip.right + 1)
+    }
+    if (clip.y) {
+      expect(geometry.textBounds.top, `caption text bounds within ${clip.name} top`).toBeGreaterThanOrEqual(clip.top - 1)
+      expect(geometry.textBounds.bottom, `caption text bounds within ${clip.name} bottom`).toBeLessThanOrEqual(clip.bottom + 1)
+    }
+  }
+  expect(geometry.textOverflow, 'caption does not use ellipsis').not.toBe('ellipsis')
+  expect(geometry.textOverflow === 'clip' && ((geometry.overflowX !== 'visible' && geometry.scrollWidth > geometry.clientWidth + 1) || (geometry.overflowY !== 'visible' && geometry.scrollHeight > geometry.clientHeight + 1)), 'caption does not clip overflowing text').toBe(false)
+  expect(geometry.lineClamp, 'caption does not clamp lines').toBe('none')
+  if (geometry.overflowY !== 'visible') expect(geometry.scrollHeight).toBeLessThanOrEqual(geometry.clientHeight + 1)
+  if (geometry.width === 390) expect(geometry.lines, 'long caption wraps at 390px').toBeGreaterThanOrEqual(2)
+}
+
 // #401: translated detail-list and relation captions reach the page, and long titles wrap without clipping.
 for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 390]) test(`#401: ${language} long detail card titles wrap without clipping at ${width}px`, async ({ page }) => {
   const model = await (await page.context().request.get('/o/org-a/console-model')).json()
   const dictionary = model.model.enumLabels[language]
+  expect(model.model.entities.team.relations.workers.cardinality).toBe('1:n')
   expect(dictionary.c9_roster).toBeTruthy(); expect(dictionary.relation_workers_team).toBeTruthy()
   await page.setViewportSize({ width, height: 900 })
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-  // The detail page has no list-page container, so the list-specific stylesheet sentinel in gotoSDK does not apply.
-  await page.goto('/o/org-a/e/team/south')
+  await gotoSDK(page, '/o/org-a/e/team/south')
   for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
     const heading = page.getByRole('heading', { level: 2, name: caption, exact: true })
     await expect(heading).toBeVisible()
-    // Detail cards may sit below the fold; scroll before measuring viewport intersection.
     await heading.scrollIntoViewIfNeeded()
     await insideViewport(heading)
     const box = await heading.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, lineHeight: parseFloat(getComputedStyle(element).lineHeight) || 0 }))
     observations.push({ kind: 'caption-geometry', language, width, caption, box })
     expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth + 1)
-    expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight + 1)
+    await captionNotClipped(heading)
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
