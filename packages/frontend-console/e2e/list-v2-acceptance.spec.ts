@@ -1971,7 +1971,8 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 39
   expect(dictionary.c9_roster).toBeTruthy(); expect(dictionary.relation_workers_team).toBeTruthy()
   await page.setViewportSize({ width, height: 900 })
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-  await gotoSDK(page, '/o/org-a/e/team/south')
+  // The detail page has no list-page container, so the list-specific stylesheet sentinel in gotoSDK does not apply.
+  await page.goto('/o/org-a/e/team/south')
   for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
     const heading = page.getByRole('heading', { level: 2, name: caption, exact: true })
     await expect(heading).toBeVisible()
