@@ -1,0 +1,5 @@
+Detail list labels and relation captions of authorized, projected cards (canonical and plugin-contributed) now enter the effective `enumLabels`. Relation captions cover exactly the relation cards the generated detail renders (groups plan, default 1:n, separate and include to-one cards); core tests assert catalog/renderer parity and the permission-reduced exclusions.
+
+Rendered check: the list-v2 acceptance harness (`bun run console:build && bun run test:list-v2-acceptance`) gained a C9 team detail fixture with long EN and CS `detail.lists.roster.label` and `relation_workers_team` captions. Tests `#401: <en|cs> long detail card titles wrap without clipping at <1440|900|390>px` assert the translated headings render and that `scrollWidth <= clientWidth`, no vertical clipping and no page overflow. They were not run in the author sandbox (no local listen); they are delegated to the PR's CI run of that harness.
+
+Verification: typecheck run locally; core Vitest and the browser harness are delegated to CI.

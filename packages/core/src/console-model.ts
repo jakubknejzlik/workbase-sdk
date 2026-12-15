@@ -85,6 +85,33 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
       routes: { list: `/o/$orgId/e/${name}`, detail: `/o/$orgId/e/${name}/$id` },
     }]
   }))
+  /** Mirrors the console-generated detail page: every relation card that renders t(`relation_<name>`) (groups plan,
+   * default 1:n cards, separate to-one cards, to-one include cards). Parity is covered by console-model tests. */
+  function detailRelationCards(name: string): string[] {
+    const model = entities[name]
+    const { detail } = { ...model, ...console?.entities[name] }
+    const lists = detail?.lists ?? {}
+    const refs = (entity: string) => Object.values(entities[entity]?.fields ?? {}).filter(field => field.type === 'ref').length
+    const separate = Object.entries(entities).some(([entity, definition]) => refs(entity) + Object.values(definition.relations).reduce((sum, relation) => sum + 1 + refs(relation.entity), 0) > QUERY_LIMITS.exists)
+    const readable = Object.keys(model.fields).filter(field => caps.entities[name]?.readable.includes(field))
+    const accountLink = (relation: typeof model.relations[string]) => !!model.accountLink && relation.cardinality === 'n:1' && !relation.through
+      && relation.field === model.accountLink.field && relation.entity === model.accountLink.entity
+    const accessible = (relation: typeof model.relations[string]) => {
+      const target = caps.entities[relation.entity]
+      const fk = caps.entities[relation.cardinality === '1:n' ? relation.entity : name]
+      return !!target?.operations.includes('read') && target.readable.includes('id') && !!fk?.readable.includes(relation.field)
+        && (!relation.through || !!caps.entities[relation.through.entity]?.operations.includes('read') && !!caps.entities[relation.through.entity]?.readable.includes('id') && target.readable.includes(relation.through.field))
+    }
+    const entries = Object.entries(model.relations)
+    const through = entries.some(([, relation]) => relation.through)
+    if (detail?.groups) return entries.filter(([key, relation]) => Object.hasOwn(detail.relations ?? {}, key) && !accountLink(relation) && accessible(relation) && !lists[key]).map(([key]) => key)
+    const shown = new Set(entries.filter(([key, relation]) => accessible(relation) && !accountLink(relation) && !lists[key]
+      && (relation.cardinality === '1:n' || (separate || detail || through) && !(detail?.fields ?? readable).includes(relation.field))).map(([key]) => key))
+    if (!separate && !detail && !through) for (const [key, relation] of entries.slice(0, QUERY_LIMITS.relations)) {
+      if (relation.cardinality === 'n:1' && !relation.through && accessible(relation) && !accountLink(relation)) shown.add(key)
+    }
+    return [...shown]
+  }
   return {
     contractVersion: 2,
     model: {
@@ -102,6 +129,12 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
         for (const name of Object.keys(config.entities)) {
           if (authority.canRead(name)) for (const prefix of ['entity', 'entitySingular', 'entityObject']) keys.add(`${prefix}_${name}`)
           for (const field of fieldsFor(config, name)) if (authority.literals(name, field)) keys.add(`field_${field}_${name}`)
+        }
+        // Captions of projected detail cards (canonical or contributed): configured list labels and
+        // the relation captions of exactly the relation cards the generated detail renders.
+        for (const [name, projected] of Object.entries(entities)) {
+          for (const detail of [projected.detail, console?.entities[name]?.detail]) for (const list of Object.values(detail?.lists ?? {})) keys.add(list.label)
+          if (authority.canRead(name)) for (const key of detailRelationCards(name)) { keys.add(`relation_${key}`); keys.add(`relation_${key}_${name}`) }
         }
         // Only captions referenced by the authorized registry enter this actor's dictionary.
         for (const page of console?.pages ?? []) {
