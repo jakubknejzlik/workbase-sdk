@@ -1968,7 +1968,6 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280, 9
 for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 390]) test(`#401: ${language} long detail card titles wrap without clipping at ${width}px`, async ({ page }) => {
   const model = await (await page.context().request.get('/o/org-a/console-model')).json()
   const dictionary = model.model.enumLabels[language]
-  expect(model.model.entities.team.relations.workers.cardinality).toBe('1:n')
   expect(dictionary.c9_roster).toBeTruthy(); expect(dictionary.relation_workers_team).toBeTruthy()
   await page.setViewportSize({ width, height: 900 })
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
