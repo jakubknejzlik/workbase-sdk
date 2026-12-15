@@ -1976,6 +1976,8 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 39
   for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
     const heading = page.getByRole('heading', { level: 2, name: caption, exact: true })
     await expect(heading).toBeVisible()
+    // Detail cards may sit below the fold; scroll before measuring viewport intersection.
+    await heading.scrollIntoViewIfNeeded()
     await insideViewport(heading)
     const box = await heading.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, lineHeight: parseFloat(getComputedStyle(element).lineHeight) || 0 }))
     observations.push({ kind: 'caption-geometry', language, width, caption, box })
