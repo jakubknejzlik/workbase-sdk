@@ -1963,3 +1963,24 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280, 9
     await a3Capture(page, language, 'no-overflow')
   })
 }
+
+// #401: translated detail-list and relation captions reach the page, and long titles wrap without clipping.
+for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 390]) test(`#401: ${language} long detail card titles wrap without clipping at ${width}px`, async ({ page }) => {
+  const model = await (await page.context().request.get('/o/org-a/console-model')).json()
+  const dictionary = model.model.enumLabels[language]
+  expect(model.model.entities.team.relations.workers.cardinality).toBe('1:n')
+  expect(dictionary.c9_roster).toBeTruthy(); expect(dictionary.relation_workers_team).toBeTruthy()
+  await page.setViewportSize({ width, height: 900 })
+  await page.addInitScript(language => localStorage.setItem('console-language', language), language)
+  await gotoSDK(page, '/o/org-a/e/team/south')
+  for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
+    const heading = page.getByRole('heading', { level: 2, name: caption, exact: true })
+    await expect(heading).toBeVisible()
+    await insideViewport(heading)
+    const box = await heading.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, lineHeight: parseFloat(getComputedStyle(element).lineHeight) || 0 }))
+    observations.push({ kind: 'caption-geometry', language, width, caption, box })
+    expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth + 1)
+    expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight + 1)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
