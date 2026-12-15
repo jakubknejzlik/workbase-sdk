@@ -89,8 +89,8 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
    * default 1:n cards, separate to-one cards, to-one include cards). Parity is covered by console-model tests. */
   function detailRelationCards(name: string): string[] {
     const model = entities[name]
-    const detail = model.detail ?? console?.entities[name]?.detail
-    const lists = { ...console?.entities[name]?.detail?.lists, ...model.detail?.lists }
+    const { detail } = { ...model, ...console?.entities[name] }
+    const lists = detail?.lists ?? {}
     const refs = (entity: string) => Object.values(entities[entity]?.fields ?? {}).filter(field => field.type === 'ref').length
     const separate = Object.entries(entities).some(([entity, definition]) => refs(entity) + Object.values(definition.relations).reduce((sum, relation) => sum + 1 + refs(relation.entity), 0) > QUERY_LIMITS.exists)
     const readable = Object.keys(model.fields).filter(field => caps.entities[name]?.readable.includes(field))
