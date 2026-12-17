@@ -1113,14 +1113,17 @@ for (const width of [1440, 1024, 768, 390, 360]) for (const language of ['en', '
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     const columnList = dialog.locator('[data-list-display-columns]')
     await expect(columnList).toHaveCount(1)
-    const scrolling = await columnList.evaluate(element => ({ client: element.clientHeight, scroll: element.scrollHeight, overflow: getComputedStyle(element).overflowY }))
+    // Single scroll body (owner disposition 17.12.): pinned chrome outside, one scroller inside; columns list itself never scrolls.
+    const scroller = dialog.locator('[data-list-view-scroll]')
+    await expect(scroller).toHaveCount(1)
+    const scrolling = await scroller.evaluate(element => ({ client: element.clientHeight, scroll: element.scrollHeight, overflow: getComputedStyle(element).overflowY }))
     expect(scrolling.scroll).toBeGreaterThan(scrolling.client)
     expect(scrolling.overflow).toBe('auto')
     const compact = dialog.getByRole('checkbox', { name: copy.listDisplayCompact, exact: true })
     const reset = dialog.getByRole('button', { name: copy.listDisplayReset, exact: true })
     await insideViewport(compact); await insideViewport(reset)
     await columnList.getByRole('checkbox').last().focus()
-    expect(await columnList.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+    expect(await scroller.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
     await insideViewport(columnList.getByRole('checkbox').last())
     await insideViewport(compact); await insideViewport(reset)
     await compact.click(); await expect(compact).toBeChecked()
@@ -2654,13 +2657,13 @@ for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] 
     const menu = page.getByRole('dialog', { name: copy.listView })
     await menu.evaluate(async () => { await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
     const geometry = await menu.evaluate(node => {
-      const rect = node.getBoundingClientRect(), body = node.querySelector('[data-list-display-columns]')!
+      const rect = node.getBoundingClientRect(), body = node.querySelector('[data-list-view-scroll]')!
       return { x: rect.x, right: rect.right, width: rect.width, viewport: innerWidth, minWidth: getComputedStyle(node).minWidth, maxWidth: getComputedStyle(node).maxWidth, bodyHeight: body.clientHeight, bodyScroll: body.scrollHeight, overflow: getComputedStyle(body).overflowY, windowScroll: document.documentElement.scrollWidth - innerWidth }
     })
     await info.attach('display-geometry.json', { body: JSON.stringify(geometry), contentType: 'application/json' })
     expect(geometry.width).toBeGreaterThanOrEqual(280); expect(geometry.width).toBeLessThanOrEqual(330)
     expect(geometry.x).toBeGreaterThanOrEqual(12); expect(geometry.viewport - geometry.right).toBeGreaterThanOrEqual(12)
-    expect(geometry.bodyHeight).toBeLessThanOrEqual(330); expect(geometry.bodyScroll).toBeGreaterThan(geometry.bodyHeight); expect(geometry.overflow).toBe('auto'); expect(geometry.windowScroll).toBe(0)
+    expect(geometry.bodyHeight).toBeLessThanOrEqual(675); expect(geometry.bodyScroll).toBeGreaterThan(geometry.bodyHeight); expect(geometry.overflow).toBe('auto'); expect(geometry.windowScroll).toBe(0)
   })
 }
 
