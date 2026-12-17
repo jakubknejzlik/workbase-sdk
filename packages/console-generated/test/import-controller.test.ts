@@ -57,6 +57,19 @@ it.each([205, 1000])('U09 queue sends all %i rows once, >=200ms, one in flight, 
   for (let i = 1; i < transport.starts.length; i++) expect(transport.starts[i].time - transport.starts[i - 1].time).toBeGreaterThanOrEqual(200)
   expect(new Set(transport.starts.map(start => start.key)).size).toBe(count)
 })
+it('U09 write starts stay >=200ms apart when the request begins late after the slot grant', async () => {
+  let clock = 0
+  const starts: number[] = []
+  const { controller } = make('name\none\ntwo\nthree', 'create', {
+    now: () => clock, wait: async ms => { clock += ms },
+    // The first fetch starts 150ms after its slot grant; the next fetch must still start >=200ms after it.
+    write: async () => { if (!starts.length) clock += 150; starts.push(clock); return { id: `saved-${starts.length}` } },
+  })
+  await controller.prepare()
+  await controller.confirm(false)
+  expect(starts).toHaveLength(3)
+  for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(200)
+})
 it('U09 two controllers cannot own the same scope while one is paused', async () => {
   const first = make('name\none', 'create', { write: async () => { throw { status: 429 } } }).controller
   await first.prepare(); await first.confirm(false); expect(first.phase).toBe('paused')

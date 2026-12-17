@@ -259,6 +259,8 @@ export class ImportController {
             attempt.errorCode = row.errorCode
           }
           attempt.finishedAt = (this.host.now ?? Date.now)()
+          // The browser request starts after the slot grant; spacing from completion keeps real fetch starts >=200ms apart.
+          this.lastStart = Math.max(this.lastStart, attempt.finishedAt)
           clearTimeout(timeout); this.abort = undefined
         }
       }
