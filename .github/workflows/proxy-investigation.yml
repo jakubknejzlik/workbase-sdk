@@ -1,0 +1,43 @@
+name: Proxy investigation (#404, non-required)
+# Diagnostic only: wrangler dev (arm A) vs direct Miniflare (arm B) for the list
+# contextual-delete HTTP 500. Not part of the required `check` job.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/proxy-investigation.yml
+      - scripts/proxy-investigation.ts
+      - packages/frontend-console/e2e/runtime/direct-miniflare.ts
+      - packages/frontend-console/e2e/runtime/setup.ts
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proxy-investigation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '25.8.0'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun x --no-install playwright install --with-deps chromium
+      - name: Contextual delete, arm A (wrangler dev) vs arm B (direct Miniflare), 10 runs per cell
+        run: bun run test:proxy-investigation "${{ runner.temp }}/proxy-investigation" 10
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - name: Upload investigation artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: proxy-investigation-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proxy-investigation/
+          retention-days: 14
+          if-no-files-found: warn
