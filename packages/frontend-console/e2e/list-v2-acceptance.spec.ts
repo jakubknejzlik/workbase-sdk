@@ -2414,7 +2414,9 @@ test.describe('Export multi-page runtime', () => {
     await expect(page.getByRole('menuitem', { name: /only selection|jen výběr/ })).toHaveCount(0)
     await page.keyboard.press('Escape')
     const first = page.getByRole('checkbox', { name: copy.listSelectRow.replace('{{id}}', `multi-${count}-001`), exact: true })
-    await first.focus(); await page.keyboard.press('Space'); await expect(first).toBeChecked()
+    // Wait for the menu to close and its focus return to settle before moving focus, so Space reaches the checkbox.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await first.focus(); await expect(first).toBeFocused(); await page.keyboard.press('Space'); await expect(first).toBeChecked()
     const pageBox = page.getByRole('checkbox', { name: copy.listSelectPage, exact: true })
     expect(await pageBox.evaluate(node => { const header = node.closest('th')!; return document.getElementById(header.getAttribute('aria-labelledby')!)?.textContent })).toBe(copy.listSelectPage)
     await expect(pageBox).toHaveAttribute('aria-checked', 'mixed')
