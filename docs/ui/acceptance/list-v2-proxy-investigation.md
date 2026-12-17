@@ -106,3 +106,59 @@ Its response body/browser trace was not retained by that scratch probe; this is
 an explicit evidence gap. Subsequent diagnostic collection retains HAR/error
 artifacts and runs serially after builds. No restart-based or connection-reuse
 root cause is claimed for either occurrence.
+
+## #404 wrangler dev vs direct Miniflare (status: offline step only)
+
+Base commit: `bd2d434` (`main`). No product, harness, test-oracle or tolerance
+change; no retries added.
+
+### AC1 offline qualification (done)
+
+`cd packages/frontend-console && bunx --no-install playwright test -c playwright.list-v2.config.ts --list`
+loads the config, `e2e/runtime/setup.ts` and the diagnostics through the normal
+Playwright loader with no `.esm.preflight` module errors and reports
+`Total: 276 tests in 1 file`. Never anchor `--grep` with `^`; select cells by
+unanchored title text (e.g. `--grep "cs 1280"`) and confirm with `--list` first.
+
+Contextual-delete cells: `DETAIL_CONTEXT_CAPTURES=<dir> bunx --no-install playwright test -c playwright.detail-context-actions.config.ts --list`
+loads without loader errors and returns `Total: 8 tests in 1 file` (en/cs x
+1440/1280/900/390); `--grep "en/1280"` and `--grep "cs/1280"` each select exactly 1
+test. The spec needs `DETAIL_CONTEXT_CAPTURES` and `dist/build-meta.json` whose
+`sourceCommit` equals `HEAD`.
+
+### AC2-AC5 reproduction (runs in CI, not in the author sandbox)
+
+The author sandbox denies loopback (`connect EPERM 127.0.0.1:19429`), so the runs
+execute in the dedicated non-required GitHub Actions workflow
+`.github/workflows/proxy-investigation.yml` on the PR head. It runs
+`bun run test:proxy-investigation <dir> 10` (`scripts/proxy-investigation.ts`),
+which builds the console itself and then, per cell, runs sequentially with
+`--retries 0 --workers 1`:
+
+- `--list --grep "en/1280"` and `--grep "cs/1280"` must each be exactly 1 test
+  (checked before any counted run; no `^` anchor).
+- Arm A: `playwright test -c playwright.detail-context-actions.config.ts --grep <cell>`
+  with `setup.ts` unchanged (`wrangler dev`).
+- Arm B: same command with `W29_ARM=miniflare`; `setup.ts` then spawns
+  `e2e/runtime/direct-miniflare.ts`, which bundles the same fixture to a fixed
+  `bundle/` path with `wrangler deploy --dry-run --outdir` and serves it through
+  Miniflare/workerd directly (no ProxyWorker). Same `/health` readiness loop
+  (200 x 100 ms = ~20 s) as arm A; runs failing it are reported as `excluded`.
+- Test assertions and oracles are unchanged; arm A behaviour is unchanged.
+
+Per-arm/cell counts (pass / fail / HTTP 500 / excluded) are printed in the job log
+and in `summary.json`; failing runs keep `worker.log`, process events and traces
+as the `proxy-investigation-*` artifact (UserWorker-side output for AC4).
+
+Results (to be quoted from the CI job log on the exact PR head; run link added
+after the job completes):
+
+| Arm / cell | pass | fail | HTTP 500 | excluded |
+| --- | --- | --- | --- | --- |
+| A en/1280 | - | - | - | - |
+| A cs/1280 | - | - | - | - |
+| B en/1280 | - | - | - | - |
+| B cs/1280 | - | - | - | - |
+
+Decision: A >= 1 failure and B = 0 means the dev proxy layer (AC3); both failing
+means capture the UserWorker-side error from the artifact (AC4).
