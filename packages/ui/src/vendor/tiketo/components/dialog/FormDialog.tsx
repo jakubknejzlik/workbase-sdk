@@ -2,12 +2,15 @@
 
 import * as React from 'react'
 import { useState, useCallback } from 'react'
+import { XIcon } from 'lucide-react'
+import { cn } from '../../lib/utils'
+import { useBoundedDialog } from '../../../../dialog/bounded-dialog'
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogClose,
 } from '../ui/dialog'
 import {
   UnsavedChangesPrompt,
@@ -105,6 +108,7 @@ export const FormDialog = ({
 }: FormDialogProps) => {
   const [showDiscardPrompt, setShowDiscardPrompt] = useState(false)
   const contentRef = React.useRef<HTMLDivElement>(null)
+  const boundedRef = useBoundedDialog(contentRef, open, showDiscardPrompt)
   const previousFocus = React.useRef<HTMLElement | null>(null)
   React.useEffect(() => {
     if (showDiscardPrompt) {
@@ -202,22 +206,35 @@ export const FormDialog = ({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        ref={contentRef}
+        ref={boundedRef}
         closeLabel={closeLabel}
         onCloseAutoFocus={onCloseAutoFocus}
-        onOpenAutoFocus={onOpenAutoFocus}
-        className={`${showDiscardPrompt ? 'sm:max-w-lg' : maxWidth} max-h-[90vh] overflow-y-auto`}
+        onOpenAutoFocus={onOpenAutoFocus ?? (event => {
+          // Header close is now sticky chrome; preserve the first body control's
+          // original open focus, skipping hidden native Select bridges.
+          const candidates = [...(contentRef.current?.querySelectorAll<HTMLElement>('[data-slot="form-dialog-body"] input:not(:disabled), [data-slot="form-dialog-body"] select:not(:disabled), [data-slot="form-dialog-body"] textarea:not(:disabled), [data-slot="form-dialog-body"] button:not(:disabled)') ?? [])]
+            .filter(node => node.tabIndex >= 0 && !node.closest('[hidden], [aria-hidden="true"]'))
+          for (const node of candidates) {
+            node.focus()
+            if (document.activeElement === node) { event.preventDefault(); break }
+          }
+          // If CSS hides every candidate, let Radix FocusScope choose its fallback.
+        })}
+        className={`${showDiscardPrompt ? 'sm:max-w-lg' : maxWidth} wb-bounded-dialog`}
         onEscapeKeyDown={handleEscapeKeyDown}
         onPointerDownOutside={handlePointerDownOutside}
         onInteractOutside={handlePointerDownOutside}
-        showCloseButton={showCloseButton && !showDiscardPrompt}>
-        <DialogHeader className={showDiscardPrompt ? 'sr-only' : headerClassName}>
-          <DialogTitle>{title}</DialogTitle>
+        showCloseButton={false}>
+        <div data-slot="dialog-header" className={cn('flex flex-col gap-2 text-left', showDiscardPrompt ? 'sr-only' : headerClassName)}>
+          <div className="wb-bounded-dialog-heading">
+            <DialogTitle className="min-w-0 flex-1 text-[17px] leading-normal font-normal">{title}</DialogTitle>
+            {showCloseButton && !showDiscardPrompt && <DialogClose className="wb-bounded-dialog-close"><XIcon aria-hidden="true" /><span className="sr-only">{closeLabel ?? 'Close'}</span></DialogClose>}
+          </div>
           {description && <DialogDescription>{description}</DialogDescription>}
-        </DialogHeader>
+        </div>
         {showDiscardPrompt && <div data-slot="discard-prompt"><UnsavedChangesPrompt onDiscard={handleDiscard} onContinue={handleContinueEditing} {...discardPrompt} /></div>}
         {/* Keep the host controller/RHF/mutation tree alive while source prompt is shown. */}
-        <div hidden={showDiscardPrompt}>{children}</div>
+        <div data-slot="form-dialog-body" hidden={showDiscardPrompt}>{children}</div>
       </DialogContent>
     </Dialog>
   )

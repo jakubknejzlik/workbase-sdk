@@ -1,7 +1,7 @@
 import { MutationSubmitButton, useMutationForm, useMutationSubmit, useMutationSession } from '../dialog/mutation-lifecycle'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { FormProvider, type UseFormReturn } from 'react-hook-form'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
@@ -23,8 +23,8 @@ export function NameForm({ label, submitLabel, onSubmit }: { label: string; subm
 }
 
 /** JSON-schema resolution and normalization stay in the host; rendering uses source fields. */
-export function RegistryForm({ schema: inputSchema, values = {}, lockedValues = {}, label, submitLabel, invalidLabel, pending, disabled, onSubmit, relation, serverInvalid = false, serverErrors = {}, inline = false, requireDirty = false, partial = false, seeds, onReadyChange, secondaryAction, optionLabel = value => value }: {
-  schema: RegistrySchema; values?: Record<string, any>; lockedValues?: Record<string, any>; label: (name: string) => string; submitLabel: string; invalidLabel: string; pending?: boolean; disabled?: boolean; serverInvalid?: boolean; serverErrors?: Record<string, string>; inline?: boolean; requireDirty?: boolean; partial?: boolean; optionLabel?: (value: string) => string
+export function RegistryForm({ schema: inputSchema, values = {}, lockedValues = {}, label, help, submitLabel, invalidLabel, pending, disabled, onSubmit, relation, serverInvalid = false, serverErrors = {}, inline = false, requireDirty = false, partial = false, seeds, onReadyChange, secondaryAction, optionLabel = value => value }: {
+  schema: RegistrySchema; values?: Record<string, any>; lockedValues?: Record<string, any>; label: (name: string) => string; help?: (name: string) => string | undefined; submitLabel: string; invalidLabel: string; pending?: boolean; disabled?: boolean; serverInvalid?: boolean; serverErrors?: Record<string, string>; inline?: boolean; requireDirty?: boolean; partial?: boolean; optionLabel?: (value: string) => string
   onSubmit: (values: Record<string, any>) => void | Promise<unknown>
   seeds?: Record<string, FieldSeed>; onReadyChange?: (ready: boolean) => void
   secondaryAction?: React.ReactNode
@@ -84,15 +84,38 @@ export function RegistryForm({ schema: inputSchema, values = {}, lockedValues = 
   const formId = useId()
   const fieldId = (name: string) => `${formId}-field-${encodeURIComponent(name)}`
   const sections = fields.map(([, raw]) => fieldUI(raw).section ?? '')
-  const contents = <>{serverInvalid && <p role="alert">{invalidLabel}</p>}<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{fields.map(([name, raw], index) => {
+  // State belongs to the declared section identity, never to the changing first
+  // authorized field. Undefined metadata preserves the existing static headings.
+  const [disclosures, setDisclosures] = useState<Record<string, boolean>>({})
+  const initialCollapsed = (section: string) => fields.some(([, raw]) => fieldUI(raw).section === section && fieldUI(raw).collapsed === true)
+  const isCollapsed = (section: string) => disclosures[section] ?? initialCollapsed(section)
+  const pendingFocus = useRef<string | undefined>(undefined)
+  const errors = form.formState.errors
+  const errorKey = JSON.stringify(fields.filter(([name]) => errors[name]).map(([name]) => [name, errors[name]?.type, errors[name]?.message]))
+  useEffect(() => {
+    const invalid = fields.filter(([name, raw]) => errors[name] && fieldUI(raw).section && isCollapsed(fieldUI(raw).section!))
+    if (!invalid.length) return
+    pendingFocus.current = invalid[0][0]
+    setDisclosures(current => ({ ...current, ...Object.fromEntries(invalid.map(([, raw]) => [fieldUI(raw).section!, false])) }))
+  }, [errorKey, form.formState.submitCount])
+  // RHF's first focus attempt can happen while the field is hidden. Retry only
+  // after React has revealed the same mounted field node.
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return
+    form.setFocus(pendingFocus.current)
+    pendingFocus.current = undefined
+  }, [disclosures])
+  const contents = <>{serverInvalid && <p role="alert">{invalidLabel}</p>}<div className="registry-form-grid grid grid-cols-1 gap-4 sm:grid-cols-2">{fields.map(([name, raw], index) => {
     const section = sections[index]
     const start = index === 0 || sections[index - 1] !== section
     const end = sections.findIndex((value, next) => next > index && value !== section)
+    const controlled = fields.slice(index, end < 0 ? undefined : end).map(([field]) => fieldId(field)).join(' ')
+    const disclosure = fields.some(([, raw]) => fieldUI(raw).section === section && fieldUI(raw).collapsed !== undefined)
     // aria-owns keeps the accessible section group while its fields have stable
     // DOM parents. IDs and ownership are local to this form, including repeats.
     return <Fragment key={name}>
-      {start && section && <div role="group" aria-label={label(section)} aria-owns={fields.slice(index, end < 0 ? undefined : end).map(([field]) => fieldId(field)).join(' ')} className="text-sm font-medium sm:col-span-2">{label(section)}</div>}
-      <RegisteredField id={fieldId(name)} startRow={start} name={name} raw={raw} required={!!schema.required?.includes(name)} form={form} seed={fieldSeed(name)} installations={installations} acknowledge={acknowledge} label={label(name)} optionLabel={optionLabel} disabled={disabled || busy} locked={Object.hasOwn(lockedValues, name)} relation={relation} clearServerError={() => clearServerError(name)} />
+      {start && section && <div role="group" aria-label={label(section)} aria-owns={controlled} data-form-section={section} className="registry-form-section text-sm font-medium sm:col-span-2">{disclosure ? <button type="button" className="registry-form-section-toggle" aria-expanded={!isCollapsed(section)} aria-controls={controlled} onClick={() => setDisclosures(current => ({ ...current, [section]: !isCollapsed(section) }))}><span>{label(section)}</span><span aria-hidden="true">{isCollapsed(section) ? '▸' : '▾'}</span></button> : label(section)}</div>}
+      <RegisteredField hidden={!!section && isCollapsed(section)} id={fieldId(name)} startRow={start} name={name} raw={raw} required={!!schema.required?.includes(name)} form={form} seed={fieldSeed(name)} installations={installations} acknowledge={acknowledge} label={label(name)} help={help ? help(name) : typeof raw.description === 'string' ? raw.description : undefined} optionLabel={optionLabel} disabled={disabled || busy} locked={Object.hasOwn(lockedValues, name)} relation={relation} clearServerError={() => clearServerError(name)} />
     </Fragment>
   })}</div>{secondaryAction ? <div className="flex items-center gap-2">{submitButton}{secondaryAction}</div> : submitButton}</>
   return inline ? <FormProvider {...form}><div className="space-y-4" onKeyDown={event => {

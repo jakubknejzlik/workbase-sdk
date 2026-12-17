@@ -1,3 +1,4 @@
+import { primaryRowCommand } from '../../core/src/detail-primary-action'
 import { isAccountAction } from './account-link'
 import { projection, visibleEntities, type Model, type Capabilities, type ReadQuery, type Command } from './read'
 import { formFieldOrder } from './hints'
@@ -36,7 +37,7 @@ export function writeSchema(model: Model, entity: string, caps: Capabilities, vi
     properties: Object.fromEntries(selected.filter(field => Object.hasOwn(masked.properties, field)).map(field => {
       const raw = masked.properties[field]
       const section = definition.sections?.find(section => section.fields.includes(field))
-      return [field, section ? { ...raw, 'x-ui': { ...raw['x-ui'], section: `section:${section.id}` } } : raw]
+      return [field, section ? { ...raw, 'x-ui': { ...raw['x-ui'], section: `section:${section.id}`, ...(section.collapsed !== undefined ? { collapsed: section.collapsed } : {}) } } : raw]
     })),
     required: masked.required.filter((field: string) => selected.includes(field)),
   }
@@ -53,10 +54,12 @@ export function formFieldMetadata(raw: Record<string, any>, field?: { type: stri
 export function commandFormSchema(schema: Record<string, any>) {
   return { ...schema, properties: Object.fromEntries(Object.entries(schema.properties ?? {}).map(([name, raw]) => [name, { ...(raw as object), 'x-ui': formFieldMetadata(raw as Record<string, any>) }])) }
 }
-export function commandDefinitions(model: Model, entity: string, caps: Capabilities) {
+function authorizedCommandDefinitions(model: Model, entity: string, caps: Capabilities) {
   return (model.commands ?? []).filter(command => !isAccountAction(model, command.name) && (command.ui?.placement?.entity === entity || command.permission.entity === entity) && caps.commands?.includes(command.name)
-    && Object.entries(command.inputSchema.properties ?? {}).every(([name, field]: [string, any]) => !command.inputSchema.required?.includes(name) || !field.referenceEntity || visibleEntities(model, caps).includes(field.referenceEntity))
-    && !(command.ui?.replacesCrud && caps.entities[entity]?.operations.includes(command.ui.replacesCrud)))
+    && Object.entries(command.inputSchema.properties ?? {}).every(([name, field]: [string, any]) => !command.inputSchema.required?.includes(name) || !field.referenceEntity || visibleEntities(model, caps).includes(field.referenceEntity)))
+}
+export function commandDefinitions(model: Model, entity: string, caps: Capabilities) {
+  return authorizedCommandDefinitions(model, entity, caps).filter(command => !(command.ui?.replacesCrud && caps.entities[entity]?.operations.includes(command.ui.replacesCrud)))
 }
 /** Collection actions exclude row bindings. CRUD and command creates share one primary slot. */
 export function listCommandActions(model: Model, entity: string, caps: Capabilities) {
@@ -111,4 +114,11 @@ export function commandError(failure: { status?: number; code?: string }) {
   const closed = writeCodes.includes(failure.code ?? '')
   const denied = failure.status === 403 && ['permission_denied', 'organization_forbidden', 'membership_required'].includes(failure.code ?? '')
   return { denied, key: failure.status === 404 ? 'notFoundDescription' : closed ? `write_${failure.code}` : denied ? 'forbiddenDescription' : 'requestFailed' }
+}
+
+/** Resolve only the configured name against the current published model and capabilities. */
+export function detailPrimaryAction(model: Model, entity: string, caps: Capabilities) {
+  const name = model.entities[entity]?.detail?.primaryAction?.command
+  if (!name || !visibleEntities(model, caps).includes(entity)) return undefined
+  return authorizedCommandDefinitions(model, entity, caps).find(command => command.name === name && !!primaryRowCommand(command, entity))
 }

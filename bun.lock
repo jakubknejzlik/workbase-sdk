@@ -93,7 +93,8 @@
         "jsdom": "30.1.2",
         "tailwindcss": "4.2.0",
         "vite": "7.3.1",
-        "zod": "4.6.7"
+        "zod": "4.6.7",
+        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
       }
     },
     "packages/mcp": {
@@ -168,6 +169,7 @@
     "packages/ui": {
       "name": "@workbasehq/ui",
       "dependencies": {
+        "@workbasehq/plugins": "workspace:*",
         "@hookform/resolvers": "5.2.2",
         "@radix-ui/react-avatar": "1.1.10",
         "@radix-ui/react-checkbox": "1.3.3",
@@ -193,7 +195,8 @@
         "sonner": "2.0.7",
         "tailwind-merge": "3.3.1",
         "tw-animate-css": "1.3.6",
-        "zod": "4.6.7"
+        "zod": "4.6.7",
+        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
       },
       "devDependencies": {
         "vite": "7.3.1",
@@ -210,6 +213,7 @@
     }
   },
   "patchedDependencies": {
+    "@radix-ui/react-tooltip@1.2.8": "patches/@radix-ui%2Freact-tooltip@1.2.8.patch",
     "@radix-ui/react-select@2.2.6": "patches/@radix-ui%2Freact-select@2.2.6.patch",
     "sonner@2.0.7": "patches/sonner@2.0.7.patch",
     "tsx@4.23.15": "patches/tsx-4.23.15.patch"
@@ -9804,6 +9808,7 @@
       "",
       {},
       "sha512-fwWK3Zq22l4XJJjx5mcBHGikIk+hJqO+32dPm0Jur7+rtG5x1scOjSfdT9ZKeWHPpsya/l0HHK4tDImBkTrtvA=="
-    ]
+    ],
+    "xlsx": ["xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", { "bin": { "xlsx": "./bin/xlsx.njs" } }, "sha512-oLDq3jw7AcLqKWH2AhCpVTZl8mf6X2YReP+Neh0SJUzV/BdZYjth94tG5toiMB1PPrYtxOCfaoUCkvtuH+3AJA=="]
   }
 }

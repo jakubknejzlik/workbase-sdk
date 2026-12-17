@@ -15,10 +15,10 @@ vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate, Link: ({
 afterEach(() => vi.clearAllMocks())
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done }); return { promise, resolve } }
 const command = (name: string, replacement?: string): Command => ({ name: `entries/${name}`, permission: { entity: 'entries', operation: replacement ?? 'update' }, ui: { replacesCrud: replacement, label: { en: name, cs: `Česky ${name}` } }, inputSchema: { type: 'object', properties: { entry: { type: 'string', referenceEntity: 'entries' } }, required: ['entry'] } })
-async function mount(options: { language?: 'en' | 'cs'; operations?: string[]; commands?: Command[]; rowMenu?: boolean; beforeMutation?: () => Promise<void> } = {}) {
+async function mount(options: { language?: 'en' | 'cs'; operations?: string[]; commands?: Command[]; rowMenu?: boolean; primary?: string; beforeMutation?: () => Promise<void> } = {}) {
   const language = options.language ?? 'en', labels = language === 'cs' ? cs : en
   const model: Model = { instance: 'detail-actions', revision: 1, limits: { root: 100, children: 10, relations: 10, exists: 100 }, entities: {
-    entries: { displayField: 'name', fields: { id: { type: 'string' }, name: { type: 'string' }, version: { type: 'int' } }, columns: ['name'], writeSchema: { type: 'object', properties: { name: { type: 'string' } } }, relations: {}, routes: { list: '', detail: '' } },
+    entries: { displayField: 'name', fields: { id: { type: 'string' }, name: { type: 'string' }, version: { type: 'int' } }, columns: ['name'], detail: options.primary ? { primaryAction: { command: options.primary } } : undefined, writeSchema: { type: 'object', properties: { name: { type: 'string' } } }, relations: {}, routes: { list: '', detail: '' } },
   }, commands: options.commands ?? [] }
   let caps: Capabilities = { revision: 1, commands: model.commands!.map(command => command.name), entities: { entries: { operations: options.operations ?? ['read', 'update', 'delete'], readable: ['id', 'name', 'version'], writable: ['name'] } } }
   let readBlocked = false
@@ -146,4 +146,81 @@ it.each(['blocked read', 'unmount', 'changed record'] as const)('a queued destru
   else view.record('different')
   await act(async () => queued.resolve())
   expect(view.write).not.toHaveBeenCalled()
+})
+
+
+it.each(['en', 'cs'] as const)('C8 %s renders one explicit primary, preserves quiet Edit/menu and shares exact-row command transport', async language => {
+  const view = await mount({ language, primary: 'entries/Notify', commands: [command('Other'), command('Suppressed', 'update'), command('Notify', 'update')] })
+  expect(screen.queryByRole('button', { name: /Suppressed/ })).toBeNull()
+  const name = language === 'cs' ? 'Česky Notify' : 'Notify'
+  const primary = screen.getByRole('button', { name })
+  expect(screen.getAllByRole('button', { name })).toHaveLength(1)
+  expect(primary.className).toContain('bg-primary')
+  expect(screen.getByRole('button', { name: view.labels.edit }).className).not.toContain('bg-primary')
+  expect(screen.getByRole('button', { name: language === 'cs' ? 'Česky Other' : 'Other' }).className).not.toContain('bg-primary')
+  await view.user.click(view.trigger()); expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([view.labels.delete])
+  await view.user.keyboard('{Escape}'); await view.user.click(primary)
+  const dialog = screen.getByRole('dialog', { name })
+  const pending = deferred(); view.write.mockImplementation(() => pending.promise.then(() => ({})))
+  fireEvent.submit(dialog.querySelector('form')!); fireEvent.submit(dialog.querySelector('form')!)
+  await waitFor(() => expect(view.write).toHaveBeenCalledTimes(1))
+  expect(view.write.mock.calls[0]).toEqual(['/commands/entries/Notify', 'POST', { entry: 'one/encoded', idempotencyKey: expect.stringMatching(/^[a-f0-9-]{36}$/) }])
+  expect(within(dialog).getByRole('button', { name: view.labels.cancel })).toHaveProperty('disabled', true)
+  await view.user.keyboard('{Escape}'); expect(screen.getByRole('dialog')).toBe(dialog)
+  await act(async () => pending.resolve())
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(document.activeElement).toBe(primary))
+})
+it.each(['en', 'cs'] as const)('C8 %s failed dirty primary returns focus only after Cancel then Discard closes the shared dialog', async language => {
+  const check = command('Notify', 'update')
+  check.inputSchema = { ...check.inputSchema, properties: { ...check.inputSchema.properties, count: { type: 'integer' } }, required: ['entry', 'count'] }
+  const view = await mount({ language, primary: check.name, commands: [check] })
+  view.write.mockRejectedValueOnce({ status: 503, code: 'service_unavailable' })
+  const name = language === 'cs' ? 'Česky Notify' : 'Notify'
+  const primary = screen.getByRole('button', { name })
+  await view.user.click(primary)
+  const dialog = screen.getByRole('dialog', { name }), count = within(dialog).getByLabelText('count')
+  await view.user.clear(count); await view.user.type(count, '3')
+  await view.user.click(within(dialog).getByRole('button', { name }))
+  expect(await within(dialog).findByRole('alert')).toBeTruthy()
+  expect(view.write).toHaveBeenCalledExactlyOnceWith('/commands/entries/Notify', 'POST', { entry: 'one/encoded', count: 3, idempotencyKey: expect.stringMatching(/^[a-f0-9-]{36}$/) })
+  await view.user.click(within(dialog).getByRole('button', { name: view.labels.cancel }))
+  const prompt = dialog.querySelector<HTMLElement>('[data-slot="discard-prompt"]')!
+  expect(prompt.textContent).toContain('Discard changes?')
+  expect(dialog.querySelector('[data-slot="form-dialog-body"]')).toHaveProperty('hidden', true)
+  expect(count).toHaveProperty('value', '3')
+  expect(screen.getByRole('dialog', { name })).toBe(dialog)
+  expect(document.activeElement).toBe(within(prompt).getByRole('button', { name: 'Continue Editing' }))
+  await view.user.click(within(prompt).getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await waitFor(() => expect(document.activeElement).toBe(primary))
+  expect(primary.isConnected).toBe(true)
+  expect(view.write).toHaveBeenCalledTimes(1)
+})
+
+it.each(['revoked', 'changed record', 'blocked read', 'unmount'] as const)('C8 queued primary cannot dispatch after %s; no other command is promoted', async state => {
+  const queued = deferred()
+  const view = await mount({ primary: 'entries/Notify', commands: [command('Other'), command('Notify')], beforeMutation: () => queued.promise })
+  await view.user.click(screen.getByRole('button', { name: 'Notify' }))
+  await view.user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Notify' }))
+  if (state === 'revoked') view.grants(['read', 'update', 'delete'], ['entries/Other'])
+  if (state === 'changed record') view.record('different')
+  if (state === 'blocked read') view.block(true)
+  if (state === 'unmount') view.unmount()
+  await act(async () => queued.resolve())
+  expect(view.write).not.toHaveBeenCalled()
+  if (state === 'revoked') {
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Notify' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Other' }).className).not.toContain('bg-primary')
+  }
+})
+
+it('C8 update replacement loses its primary button with its command grant, retaining quiet Edit and no fallback', async () => {
+  const view = await mount({ primary: 'entries/Notify', commands: [command('Other'), command('Notify', 'update')] })
+  expect(screen.getAllByRole('button', { name: 'Notify' })).toHaveLength(1)
+  view.grants(['read', 'update', 'delete'], ['entries/Other'])
+  expect(screen.queryByRole('button', { name: 'Notify' })).toBeNull()
+  expect(screen.getByRole('button', { name: view.labels.edit }).className).not.toContain('bg-primary')
+  expect(screen.getByRole('button', { name: 'Other' }).className).not.toContain('bg-primary')
 })

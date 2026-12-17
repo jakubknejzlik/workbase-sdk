@@ -27,10 +27,10 @@ function revealViewTab(tab: HTMLElement) {
 export function ListViewTabs({ label, views, value, onChange }: { label: string; views: { id: string; label: string; count?: number }[]; value: string; onChange: (id: string) => void }) {
   const scroller = useRef<HTMLDivElement>(null)
   const previousValue = useRef<string | undefined>(undefined)
-  const anchor = useRef<{ tab: HTMLElement; scrollLeft: number } | null>(null)
+  const anchor = useRef<HTMLElement | null>(null)
   const reveal = (tab: HTMLElement) => {
     revealViewTab(tab)
-    anchor.current = { tab, scrollLeft: scroller.current!.scrollLeft }
+    anchor.current = tab
   }
   useLayoutEffect(() => {
     const group = scroller.current!
@@ -38,11 +38,51 @@ export function ListViewTabs({ label, views, value, onChange }: { label: string;
     previousValue.current = value
     // Navigation chooses the selected tab; keyboard focus chooses its own tab.
     // Preserve that anchor as counts change widths, including on initial load.
-    // Manual scrolling cancels an unfocused anchor instead of snapping back.
-    const target = selectionChanged ? group.querySelector<HTMLElement>('[aria-pressed="true"]')
-      : anchor.current && group.contains(anchor.current.tab) && (anchor.current.tab === document.activeElement || anchor.current.scrollLeft === group.scrollLeft) ? anchor.current.tab : null
+    // Only explicit user scroll intent cancels an unfocused anchor. Layout can
+    // clamp scrollLeft without input while fonts or counts change widths.
+    const selected = () => group.querySelector<HTMLElement>('[aria-pressed="true"]')
+    const resolveAnchor = () => {
+      if (anchor.current && !group.contains(anchor.current)) anchor.current = selected()
+      return anchor.current
+    }
+    const target = selectionChanged ? selected() : resolveAnchor()
     if (target) reveal(target)
-    else anchor.current = null
+    const revealAnchor = () => {
+      const tab = resolveAnchor()
+      if (tab) reveal(tab)
+    }
+    const cancelUnfocusedAnchor = () => {
+      if (anchor.current !== document.activeElement) anchor.current = null
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', ' '].includes(event.key)) cancelUnfocusedAnchor()
+    }
+    group.addEventListener('wheel', cancelUnfocusedAnchor, { passive: true })
+    group.addEventListener('pointerdown', cancelUnfocusedAnchor, { passive: true })
+    group.addEventListener('touchstart', cancelUnfocusedAnchor, { passive: true })
+    group.addEventListener('keydown', onKeyDown)
+    // Observe every button as well as the row, including replacement children.
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(revealAnchor) : undefined
+    const observeButtons = () => {
+      observer?.disconnect()
+      observer?.observe(group)
+      for (const tab of group.querySelectorAll('button')) observer?.observe(tab)
+      revealAnchor()
+    }
+    observeButtons()
+    const children = new MutationObserver(observeButtons)
+    children.observe(group, { childList: true })
+    const fonts = 'fonts' in document && typeof document.fonts?.addEventListener === 'function' ? document.fonts : undefined
+    fonts?.addEventListener('loadingdone', revealAnchor)
+    return () => {
+      observer?.disconnect()
+      children.disconnect()
+      fonts?.removeEventListener('loadingdone', revealAnchor)
+      group.removeEventListener('wheel', cancelUnfocusedAnchor)
+      group.removeEventListener('pointerdown', cancelUnfocusedAnchor)
+      group.removeEventListener('touchstart', cancelUnfocusedAnchor)
+      group.removeEventListener('keydown', onKeyDown)
+    }
   }, [value, views])
   // Padding exposes the focus outline; negative margins preserve the row's
   // existing tab positions and height when labels already fit. Inset the

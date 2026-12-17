@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -21,7 +21,7 @@ async function deploy(db: DatabaseSync, bundle: Bundle) {
   await migrateInstance(replayQuery(db, bundle.migrations), files, replayEngine(bundle.config, bundle.runtime).kernel)
 }
 it.each(['node', 'bun'])('composes through MCP under %s and deployment preserves existing rows and receipts', async runtime => {
-  const root = await mkdtemp(join(tmpdir(), 'mcp-composition-deploy-')); roots.push(root)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'mcp-composition-deploy-'))); roots.push(root)
   const { server, store, workflow } = await createServer({ root })
   expect(await workflow.call('bootstrap_instance', { id: 'composition_deploy', target: 'cloudflare-github' })).toMatchObject({ ok: true })
   await symlink(resolve('node_modules'), join(root, 'node_modules'))

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import setup, { origin } from './runtime/setup'
+import { captureNonJSONQuery } from './runtime/diagnostics'
 import en from '../src/locales/en.json' with { type: 'json' }
 import cs from '../src/locales/cs.json' with { type: 'json' }
 
@@ -48,6 +49,7 @@ for (const locale of ['en', 'cs'] as const) for (const width of [1440, 1280, 900
     try {
       await context.addInitScript(language => localStorage.setItem('console-language', language), locale)
       const page = await context.newPage(), errors: string[] = [], violations: string[] = [], externalFonts: string[] = []
+      page.on('response', response => { if (new URL(response.url()).pathname === '/query') void captureNonJSONQuery(response, new Date(response.request().timing().startTime).toISOString()) })
       page.on('pageerror', error => errors.push(error.message))
       page.on('request', request => { if (/fonts\.(googleapis|gstatic)\.com/.test(request.url())) externalFonts.push(request.url()) })
       await page.addInitScript(() => document.addEventListener('securitypolicyviolation', event => console.error(`CSP:${event.violatedDirective}`)))
@@ -109,7 +111,9 @@ for (const locale of ['en', 'cs'] as const) for (const width of [1440, 1280, 900
       expect((await deleted).ok()).toBe(true)
       await expect(page).toHaveURL(`${origin}/o/org-a/e/worker`)
       expect(deletes).toBe(1)
+      const queryRequestedAt = new Date().toISOString()
       const check = await request.post(`${origin}/query`, { headers, data: { entity: 'worker', select: ['id'], where: { id: { eq: id } }, limit: 1 } })
+      await captureNonJSONQuery(check, queryRequestedAt)
       expect((await check.json()).data).toEqual([])
       await page.goto(`/o/org-a/e/worker/${id}`)
       await expect(page.getByRole('heading', { name: labels.notFound, exact: true })).toBeVisible()

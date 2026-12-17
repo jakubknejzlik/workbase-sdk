@@ -237,7 +237,7 @@ it.each([true, false])('rejects server-root ancestor symlinks before any write (
   await mkdir(join(root, 'real'))
   if (existing) await mkdir(join(root, 'real/existing'))
   await symlink(join(root, 'real'), join(root, 'link'))
-  await expect(bootstrapInstance(join(root, 'link/existing'), input)).rejects.toMatchObject({ code: 'unsafe_path', status: 403 })
+  await expect(bootstrapInstance(join(root, 'link/existing'), input)).rejects.toMatchObject({ code: 'unsafe_path', status: 403, message: 'Symlinks are forbidden' })
   expect(await readdir(join(root, 'real'), { recursive: true })).toEqual(existing ? ['existing'] : [])
   if (existing) expect(await readdir(join(root, 'real/existing'))).toEqual([])
 })

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -13,7 +13,7 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {
 const grants = Object.fromEntries(accessSystemActions.map(action => [action, 'deny']))
 const systemChange = { kind: 'set_system_access', role: 'staff', grants: { ...grants, 'audit.read': 'allow' } }
 async function fixture(openapi = false) {
-  const root = await mkdtemp(join(tmpdir(), 'composition-access-')); roots.push(root)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'composition-access-'))); roots.push(root)
   const { server, workflow, store } = await createServer({ root })
   expect(await workflow.call('bootstrap_instance', { id: 'access_fixture', target: 'cloudflare-github' })).toMatchObject({ ok: true })
   await symlink(resolve('node_modules'), join(root, 'node_modules'))

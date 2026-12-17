@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtemp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -56,7 +56,7 @@ it.each([
   { tool: 'promote', format: 'legacy' },
   { tool: 'promote', format: 'V3' },
 ])('verify1: $tool rejects a target locale rejected by deploy checkSchema ($format instance)', async ({ tool, format }) => {
-  const root = registerTempDir(await mkdtemp(join(tmpdir(), 'verify1-'))); roots.push(root)
+  const root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'verify1-')))); roots.push(root)
   const dir = join(root, 'examples/probe'), current = format === 'V3' ? config()
     : defineInstance({ id: 'replay_fixture', revision: 1, interactive: false, roles: ['owner'], entities: {}, permissions: {} })
   await mkdir(join(dir, 'migrations'), { recursive: true })
@@ -212,7 +212,7 @@ it('verify1: structured replay kinds ignore injected diagnostic text at both pub
 it.each(['instance', 'proposal'])('verify1: native metadata read errors stay private during %s validation', async mode => {
   for (let seed = 0; seed < 4; seed++) {
     const payload = 'z' + createHash('sha256').update(`verify1:metadata:${seed}`).digest('hex')
-    const root = registerTempDir(await mkdtemp(join(tmpdir(), 'verify1-metadata-'))); roots.push(root)
+    const root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'verify1-metadata-')))); roots.push(root)
     const dir = join(root, 'examples/probe')
     const current = defineInstance({ id: 'replay_fixture', revision: 1, interactive: false, roles: ['owner'], entities: {}, permissions: {} })
     await mkdir(join(dir, 'migrations'), { recursive: true })

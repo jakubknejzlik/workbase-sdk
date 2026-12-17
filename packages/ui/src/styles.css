@@ -4,6 +4,7 @@
  * Rule: no text-primary on light surfaces; brand primary is a fill, not body text.
  * U1 removes legacy element overrides; tiketo composition owns typography and spacing.
  */
+@import "@workbasehq/plugins/console/ui/tokens.css";
 @import "tailwindcss" source(none);
 @import "tw-animate-css";
 @import "sonner/dist/styles.css";
@@ -13,16 +14,9 @@
 @source "../../console-generated/src/**/*.{ts,tsx}";
 @source "../../frontend-console/src/**/*.{ts,tsx}";
 
-@font-face {
-  font-family: Alata;
-  src: url('./assets/fonts/Alata-Regular.ttf') format('truetype');
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
 
 :root, body, button, input, select, textarea {
-  font-family: Alata, Arial, sans-serif;
+  font-family: var(--wb-font-sans);
   font-synthesis: none;
 }
 /* Keep title utilities from synthesizing a weight absent from Alata Regular. */
@@ -50,7 +44,7 @@ h1, h2, h3, strong, b,
   body {
     /* 4. Add accessible line-height */
     line-height: 1.5;
-    font-family: Alata, Arial, sans-serif;
+    font-family: var(--wb-font-sans);
     /* 5. Improve text rendering */
     -webkit-font-smoothing: antialiased;
   }
@@ -128,138 +122,126 @@ h1, h2, h3, strong, b,
 }
 
 :root {
-  /* Canvas belongs to page containers; background to header/control surfaces. */
-  --canvas: oklch(0.9769839862 0.0039707370 286.3260479404); /* #f7f7fa */
-  --background: oklch(1 0 0);
-  --foreground: #000050;
-  --card: oklch(1 0 0);
-  --card-foreground: #000050;
-  --popover: oklch(1 0 0);
-  --popover-foreground: #000050;
-  --primary: oklch(0.8841 0.1927 162.4065);
-  --primary-foreground: oklch(0.1998 0.1317 265.7063);
-  --secondary: #fafafd;
-  --secondary-foreground: #000050;
-  --muted: #fafafd;
-  --muted-foreground: #62627c;
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: #000050;
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(1 0 0);
-  /* Error text on translucent destructive fills; solid fills keep their own foreground. */
-  --destructive-text: oklch(0.5 0.2 27.325);
-  --border: #e3e3ed;
-  --input: #e3e3ed;
-  --quiet-foreground: #707086;
-  --separator: #eeeef4;
-  --ring: #000050;
-  --chart-1: oklch(0.81 0.1 252);
-  --chart-2: oklch(0.62 0.19 260);
-  --chart-3: oklch(0.55 0.22 263);
-  --chart-4: oklch(0.49 0.22 264);
-  --chart-5: oklch(0.42 0.18 266);
-  --sidebar: oklch(0.1998 0.1317 265.7063);
-  --sidebar-foreground: oklch(1 0 0);
-  --sidebar-primary: oklch(1 0 0);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --font-sans:
-    Alata, Arial, sans-serif;
-  --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
-  --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
-    'Courier New', monospace;
-  --radius: 0.5rem;
-  --radius-panel: 14px;
-  --radius-popover: 13px;
-  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-  --shadow-sm:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-  --shadow-md:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 2px 4px -1px hsl(0 0% 0% / 0.1);
-  --shadow-lg:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 4px 6px -1px hsl(0 0% 0% / 0.1);
-  --shadow-xl:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 8px 10px -1px hsl(0 0% 0% / 0.1);
-  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
-  --tracking-normal: 0em;
-  --spacing: 0.25rem;
-  --shadow-color: oklch(0 0 0);
-  --shadow-opacity: 0.1;
-  --shadow-blur: 3px;
-  --shadow-spread: 0px;
-  --shadow-offset-x: 0;
-  --shadow-offset-y: 1px;
-  --letter-spacing: 0em;
+  --canvas: var(--wb-canvas);
+  --background: var(--wb-background);
+  --foreground: var(--wb-foreground);
+  --card: var(--wb-card);
+  --card-foreground: var(--wb-card-foreground);
+  --popover: var(--wb-popover);
+  --popover-foreground: var(--wb-popover-foreground);
+  --primary: var(--wb-primary);
+  --primary-foreground: var(--wb-primary-foreground);
+  --secondary: var(--wb-secondary);
+  --secondary-foreground: var(--wb-secondary-foreground);
+  --muted: var(--wb-muted);
+  --muted-foreground: var(--wb-muted-foreground);
+  --accent: var(--wb-accent);
+  --accent-foreground: var(--wb-accent-foreground);
+  --destructive: var(--wb-destructive);
+  --destructive-foreground: var(--wb-destructive-foreground);
+  --destructive-text: var(--wb-destructive-text);
+  --border: var(--wb-border);
+  --input: var(--wb-input);
+  --quiet-foreground: var(--wb-quiet-foreground);
+  --separator: var(--wb-separator);
+  --ring: var(--wb-ring);
+  --chart-1: var(--wb-chart-1);
+  --chart-2: var(--wb-chart-2);
+  --chart-3: var(--wb-chart-3);
+  --chart-4: var(--wb-chart-4);
+  --chart-5: var(--wb-chart-5);
+  --sidebar: var(--wb-sidebar);
+  --sidebar-foreground: var(--wb-sidebar-foreground);
+  --sidebar-primary: var(--wb-sidebar-primary);
+  --sidebar-primary-foreground: var(--wb-sidebar-primary-foreground);
+  --sidebar-accent: var(--wb-sidebar-accent);
+  --sidebar-accent-foreground: var(--wb-sidebar-accent-foreground);
+  --sidebar-border: var(--wb-sidebar-border);
+  --sidebar-ring: var(--wb-sidebar-ring);
+  --font-sans: var(--wb-font-sans);
+  --font-serif: var(--wb-font-serif);
+  --font-mono: var(--wb-font-mono);
+  --radius: var(--wb-radius);
+  --radius-panel: var(--wb-radius-panel);
+  --radius-popover: var(--wb-radius-popover);
+  --shadow-2xs: var(--wb-shadow-2xs);
+  --shadow-xs: var(--wb-shadow-xs);
+  --shadow-sm: var(--wb-shadow-sm);
+  --shadow: var(--wb-shadow);
+  --shadow-md: var(--wb-shadow-md);
+  --shadow-lg: var(--wb-shadow-lg);
+  --shadow-xl: var(--wb-shadow-xl);
+  --shadow-2xl: var(--wb-shadow-2xl);
+  --tracking-normal: var(--wb-tracking-normal);
+  --spacing: var(--wb-spacing);
+  --shadow-color: var(--wb-shadow-color);
+  --shadow-opacity: var(--wb-shadow-opacity);
+  --shadow-blur: var(--wb-shadow-blur);
+  --shadow-spread: var(--wb-shadow-spread);
+  --shadow-offset-x: var(--wb-shadow-offset-x);
+  --shadow-offset-y: var(--wb-shadow-offset-y);
+  --letter-spacing: var(--wb-letter-spacing);
 }
-
 .dark {
-  --canvas: var(--background);
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.269 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.75 0 0);
-  --accent: oklch(0.371 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.145 0 0);
-  --destructive-text: oklch(0.704 0.191 22.216);
-  --border: oklch(0.275 0 0);
-  --input: oklch(0.325 0 0);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.81 0.1 252);
-  --chart-2: oklch(0.62 0.19 260);
-  --chart-3: oklch(0.55 0.22 263);
-  --chart-4: oklch(0.49 0.22 264);
-  --chart-5: oklch(0.42 0.18 266);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.275 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
-  --font-sans:
-    Alata, Arial, sans-serif;
-  --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
-  --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
-    'Courier New', monospace;
-  --radius: 0.5rem;
-  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-  --shadow-sm:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-  --shadow-md:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 2px 4px -1px hsl(0 0% 0% / 0.1);
-  --shadow-lg:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 4px 6px -1px hsl(0 0% 0% / 0.1);
-  --shadow-xl:
-    0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 8px 10px -1px hsl(0 0% 0% / 0.1);
-  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
-  --shadow-color: oklch(0 0 0);
-  --shadow-opacity: 0.1;
-  --shadow-blur: 3px;
-  --shadow-spread: 0px;
-  --shadow-offset-x: 0;
-  --shadow-offset-y: 1px;
-  --letter-spacing: 0em;
-  --spacing: 0.25rem;
+  --canvas: var(--wb-canvas);
+  --background: var(--wb-background);
+  --foreground: var(--wb-foreground);
+  --card: var(--wb-card);
+  --card-foreground: var(--wb-card-foreground);
+  --popover: var(--wb-popover);
+  --popover-foreground: var(--wb-popover-foreground);
+  --primary: var(--wb-primary);
+  --primary-foreground: var(--wb-primary-foreground);
+  --secondary: var(--wb-secondary);
+  --secondary-foreground: var(--wb-secondary-foreground);
+  --muted: var(--wb-muted);
+  --muted-foreground: var(--wb-muted-foreground);
+  --accent: var(--wb-accent);
+  --accent-foreground: var(--wb-accent-foreground);
+  --destructive: var(--wb-destructive);
+  --destructive-foreground: var(--wb-destructive-foreground);
+  --destructive-text: var(--wb-destructive-text);
+  --border: var(--wb-border);
+  --input: var(--wb-input);
+  --quiet-foreground: var(--wb-quiet-foreground);
+  --separator: var(--wb-separator);
+  --ring: var(--wb-ring);
+  --chart-1: var(--wb-chart-1);
+  --chart-2: var(--wb-chart-2);
+  --chart-3: var(--wb-chart-3);
+  --chart-4: var(--wb-chart-4);
+  --chart-5: var(--wb-chart-5);
+  --sidebar: var(--wb-sidebar);
+  --sidebar-foreground: var(--wb-sidebar-foreground);
+  --sidebar-primary: var(--wb-sidebar-primary);
+  --sidebar-primary-foreground: var(--wb-sidebar-primary-foreground);
+  --sidebar-accent: var(--wb-sidebar-accent);
+  --sidebar-accent-foreground: var(--wb-sidebar-accent-foreground);
+  --sidebar-border: var(--wb-sidebar-border);
+  --sidebar-ring: var(--wb-sidebar-ring);
+  --font-sans: var(--wb-font-sans);
+  --font-serif: var(--wb-font-serif);
+  --font-mono: var(--wb-font-mono);
+  --radius: var(--wb-radius);
+  --radius-panel: var(--wb-radius-panel);
+  --radius-popover: var(--wb-radius-popover);
+  --shadow-2xs: var(--wb-shadow-2xs);
+  --shadow-xs: var(--wb-shadow-xs);
+  --shadow-sm: var(--wb-shadow-sm);
+  --shadow: var(--wb-shadow);
+  --shadow-md: var(--wb-shadow-md);
+  --shadow-lg: var(--wb-shadow-lg);
+  --shadow-xl: var(--wb-shadow-xl);
+  --shadow-2xl: var(--wb-shadow-2xl);
+  --tracking-normal: var(--wb-tracking-normal);
+  --spacing: var(--wb-spacing);
+  --shadow-color: var(--wb-shadow-color);
+  --shadow-opacity: var(--wb-shadow-opacity);
+  --shadow-blur: var(--wb-shadow-blur);
+  --shadow-spread: var(--wb-shadow-spread);
+  --shadow-offset-x: var(--wb-shadow-offset-x);
+  --shadow-offset-y: var(--wb-shadow-offset-y);
+  --letter-spacing: var(--wb-letter-spacing);
 }
 
 
@@ -269,15 +251,15 @@ h1, h2, h3, strong, b,
 }
 
 /* Shared composition extensions. All layout rules are served in this asset (strict CSP). */
-.wb-console-shell [data-slot="sidebar-wrapper"] { --sidebar-width: 224px; --header-height: 76px; }
+.wb-console-shell [data-slot="sidebar-wrapper"] { --sidebar-width: var(--wb-sidebar-width); --header-height: var(--wb-header-height); }
 .wb-console-shell [data-slot="sidebar-inset"] { container-type: inline-size; container-name: console-frame; }
-.wb-console-shell [data-slot="sidebar-inset"] > main.p-4 { padding: 22px 27px 48px; }
+.wb-console-shell [data-slot="sidebar-inset"] > main.p-4 { padding: var(--wb-page-padding); }
 .wb-console-shell [data-slot="sidebar-inset"] > header > div { min-height: calc(var(--header-height) - 1px); padding-inline: 27px; }
 @media (max-width: 849px) {
-  .wb-console-shell [data-slot="sidebar-wrapper"] { --header-height: 61px; }
+  .wb-console-shell [data-slot="sidebar-wrapper"] { --header-height: var(--wb-header-height-mobile); }
 }
 @media (max-width: 749px) {
-  .wb-console-shell [data-slot="sidebar-inset"] > main.p-4 { padding: 18px 14px 40px; }
+  .wb-console-shell [data-slot="sidebar-inset"] > main.p-4 { padding: var(--wb-page-padding-mobile); }
   .wb-console-shell [data-slot="sidebar-inset"] > header > div { padding-inline: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -306,3 +288,173 @@ h1, h2, h3, strong, b,
 
 /* Route headings receive programmatic focus without a control focus ring. */
 h1[tabindex="-1"] { outline: none; }
+
+/* #316 C3 — shared detail summary and metadata hierarchy */
+.detail-information, .detail-fields { container: detail-information / inline-size; min-width: 0; }
+.detail-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; row-gap: 0; }
+.detail-field { min-width: 0; padding-block: 12px; border-top: 1px solid var(--separator); overflow-wrap: anywhere; }
+.detail-field-label { margin-bottom: 6px; color: var(--muted-foreground); font-size: 11px; line-height: 1.5; }
+.detail-field-value { margin: 0; color: var(--foreground); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail-field-help, .detail-group-heading > p { margin: 6px 0 0; color: var(--muted-foreground); font-size: 11px; line-height: 1.6; white-space: normal; }
+.detail-group-heading { margin-bottom: 16px; overflow-wrap: anywhere; }
+.detail-group-heading > h2 { font-size: 15px; line-height: 1.5; }
+.detail-information > * + * { margin-top: 22px; }
+/* Only the information card receives this rhythm; related cards keep their composition. */
+[data-slot="card"]:has(> [data-slot="card-content"] > :is(.detail-information, .detail-fields)) { gap: 0; padding-block: 0; box-shadow: none; }
+[data-slot="card"]:has(> [data-slot="card-content"] > :is(.detail-information, .detail-fields)) > [data-slot="card-header"] { padding: 21px 22px; border-bottom: 1px solid var(--separator); }
+[data-slot="card"]:has(> [data-slot="card-content"] > :is(.detail-information, .detail-fields)) > [data-slot="card-content"] { padding: 22px; }
+@container detail-information (max-width: 530px) {
+  [data-detail-grid="metadata"] { grid-template-columns: minmax(0, 1fr); }
+}
+/* A fallback dl is itself the container, so its children perform the stacking. */
+@container detail-information (max-width: 530px) {
+  .detail-fields > .detail-field { grid-column: 1 / -1; }
+}
+@media (max-width: 530px) {
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.detail-information, .detail-fields)) > [data-slot="card-content"],
+  [data-slot="card"]:has(> [data-slot="card-content"] > :is(.detail-information, .detail-fields)) > [data-slot="card-header"] { padding: 18px; }
+}
+/* End #316 C3 */
+
+/* #316 C5 — shared grouped form presentation; field parents stay stable */
+.registry-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.registry-form-grid > [data-write-field] { min-width: 0; grid-column: 1 / -1; overflow-wrap: anywhere; }
+.registry-form-grid > [data-form-span="half"] { grid-column: auto; }
+.registry-form-grid > [data-form-row-start] { grid-column-start: 1; }
+.registry-form-section { grid-column: 1 / -1; padding-bottom: 16px; border-bottom: 1px solid #edf0f6; color: #000050; font-size: 20px; line-height: 1.2; font-weight: 400; overflow-wrap: anywhere; }
+.registry-form-section:not(:first-child) { margin-top: 18px; }
+.registry-form-grid [data-slot="form-item"] { gap: 0; }
+.registry-form-grid [data-slot="form-item"] > label { margin-bottom: 8px; color: #0b2457; font-size: 13px; line-height: 1.5; }
+.registry-form-grid [data-slot="form-item"] > label[data-error="true"] { color: var(--destructive); }
+.registry-form-help { margin: 7px 0 0; color: #7a869f; font-size: 11px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.registry-form-grid [data-slot="form-message"] { margin-top: 7px; }
+@media (max-width: 680px) {
+  .registry-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .registry-form-grid > [data-write-field] { grid-column: 1 / -1; }
+  .registry-form-section { font-size: 18px; padding-bottom: 12px; }
+  .registry-form-section:not(:first-child) { margin-top: 14px; }
+}
+/* End #316 C5 */
+
+/* C6: one scroll container; the controller/form tree stays in its original place.
+ * The legacy action-row selector explicitly covers SDK Members invite/role (in
+ * Form) and delivery (outside Form), alongside RegistryForm's mutation footer.
+ */
+@layer base {
+:where(.wb-bounded-dialog[data-slot="dialog-content"]) {
+  /* Keep form/prompt chrome immediate; keyframe enter/exit animations are independent. */
+  transition-property: none;
+  display: block;
+  max-height: min(90dvh, 850px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 0;
+  scroll-padding-top: calc(var(--wb-dialog-header-height, 128px) + 16px);
+  scroll-padding-bottom: calc(var(--wb-dialog-footer-height, 80px) + 16px);
+}
+:where(.wb-bounded-dialog > [data-slot="dialog-header"]:not(.sr-only)) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 17px 21px;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+:where(.wb-bounded-dialog > [data-slot="form-dialog-body"]) { padding: 21px; }
+:where(.wb-bounded-dialog > [data-slot="form-dialog-body"]:has([data-slot="mutation-footer"]),
+.wb-bounded-dialog > [data-slot="form-dialog-body"]:has(.flex.justify-end.gap-2 > button)) { padding-bottom: 0; }
+:where(.wb-bounded-dialog > [data-slot="discard-prompt"]) { padding: 24px; }
+:where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button))) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-inline: -21px;
+  padding: 17px 21px;
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -5px 15px rgb(12 22 62 / 3.5%);
+}
+:where(.wb-bounded-dialog .wb-bounded-dialog-heading) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+:where(.wb-bounded-dialog) .wb-bounded-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #dcdce8;
+  border-radius: var(--radius);
+  background: var(--background);
+  box-shadow: none;
+}
+:where(.wb-bounded-dialog .wb-bounded-dialog-close svg) { width: 16px; height: 16px; }
+
+}
+/* Effective reference button chrome, only in bounded form action rows.
+ * Base defaults and scoped utility aliases keep host className utilities in
+ * control: cn removes an alias when the host supplies a conflicting utility.
+ * Shared Button variants and page/list CTA tokens remain unchanged.
+ */
+@layer base {
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button) {
+    --primary: var(--foreground);
+    --primary-foreground: var(--background);
+    --border: #dcdce8;
+    border-width: 1px;
+    border-color: var(--border);
+  }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button.bg-primary) { border-color: var(--foreground); }
+}
+@layer utilities {
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).h-9 { height: 40px; }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).rounded-md { border-radius: var(--radius); }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).text-sm { font-size: 12px; }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).font-medium { font-weight: 400; }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).shadow-xs { --tw-shadow: 0 0 #0000; box-shadow: none; }
+}
+
+/* C6 R5: reference modal defaults. Aliases disappear when cn merges a host
+ * utility in the same group; no shared DialogContent/Button variant is changed. */
+:where(.wb-bounded-dialog:not(:has(> [data-slot="discard-prompt"]))).rounded-lg { border-radius: 18px; }
+@layer utilities {
+  :where(.wb-bounded-dialog).grid { display: block; }
+  :where(.wb-bounded-dialog).p-6 { padding: 0; }
+  :where(.wb-bounded-dialog).border { border-width: 0; }
+  :where(.wb-bounded-dialog).w-full { width: min(580px, calc(100vw - 30px)); }
+  :where(.wb-bounded-dialog).shadow-lg { box-shadow: 0 15px 55px rgba(8,19,61,.16); }
+  @media (max-width: 639px) {
+    :where(.wb-bounded-dialog).max-w-\[calc\(100\%-2rem\)\] { max-width: calc(100vw - 30px); }
+  }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button))).gap-2 { gap: 10px; }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).px-4 { padding-inline: 14px; }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).has-\[\>svg\]\:px-3:has(> svg) { padding-inline: 14px; }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).hover\:bg-primary\/90:hover:not(:disabled) { background: #161669; color: #fff; }
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button):is(.hover\:bg-accent, .hover\:bg-secondary\/80):hover:not(:disabled) { background: #eef4fe; border-color: #b8c8e6; }
+}
+@layer base {
+  :where(.wb-bounded-dialog .wb-bounded-dialog-close, .wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button):not(:disabled) { cursor: pointer; }
+  :where(.wb-bounded-dialog) .wb-bounded-dialog-close:hover:not(:disabled) { background: #eef4fe; border-color: #b8c8e6; }
+  :where(.wb-bounded-dialog) .wb-bounded-dialog-close:focus-visible,
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button))) > button:focus-visible { outline: 3px solid #1677e7; outline-offset: 2px; }
+  @media (max-width: 530px) {
+    :where(.wb-bounded-dialog > [data-slot="form-dialog-body"]) { padding-inline: 15px; padding-top: 15px; }
+    :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button))) { margin-inline: -15px; }
+  }
+}
+@layer utilities {
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).outline-none:where(:not(.focus-visible\:outline-none, .focus-visible\:outline-hidden, .focus-visible\:outline-dashed, .focus-visible\:outline-dotted, .focus-visible\:outline-double, .focus-visible\:outline-solid)):focus-visible { outline-style: solid; }
+}
+
+/* Keep keyboard outlines immediate; transition-all must not animate the focus
+ * indicator through an invisible 0px outline. Host transition utilities still
+ * replace this alias through cn, just like the other bounded button aliases. */
+@layer utilities {
+  :where(.wb-bounded-dialog [data-slot="form-dialog-body"] :is([data-slot="mutation-footer"], .flex.justify-end.gap-2:has(> button)) > button).transition-all { transition-property: color, background-color, border-color, box-shadow, transform, translate, scale, rotate, opacity; }
+}
+
+/* Disclosure changes visibility only; registered fields remain grid siblings. */
+.registry-form-grid > [data-write-field][hidden] { display: none; }
+.registry-form-section-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.registry-form-section-toggle:focus-visible { outline: 3px solid #1677e7; outline-offset: 3px; border-radius: 3px; }
