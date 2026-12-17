@@ -69,7 +69,8 @@ function Catalogue({ scope, entity, state, current, initial, fingerprint, onAppl
     const target = catalogue.entries.find(item => item.id === id)
     if (!active.current || !target) return
     setActiveId(target.id); setSettling(true); setOpen(false)
-    void Promise.resolve(onApply(target.search)).finally(() => setSettling(false))
+    // A rejected navigation must neither stay pending nor surface as an unhandled rejection, and a stale handler must not write.
+    void Promise.resolve().then(() => onApply(target.search)).catch(() => undefined).finally(() => { if (active.current) setSettling(false) })
   }
   const submit = () => {
     if (dialogue?.kind === 'rename' && entry) mutate({ kind: 'rename', id: entry.id, name })
