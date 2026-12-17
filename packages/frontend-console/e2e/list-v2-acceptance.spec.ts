@@ -2097,6 +2097,8 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 39
   for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
     const heading = page.getByRole('heading', { level: 2, name: caption, exact: true })
     await expect(heading).toBeVisible()
+    // Let fonts and late layout settle, then scroll so measurement and the viewport bound see the same layout.
+    await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })
     await heading.scrollIntoViewIfNeeded()
     await insideViewport(heading)
     const box = await heading.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, lineHeight: parseFloat(getComputedStyle(element).lineHeight) || 0 }))
