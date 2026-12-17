@@ -140,9 +140,9 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
 }
 
 describe('exported public bootstrap workflow policy', () => {
-  it('contains exactly the two public workflows and SDK root documentation', () => {
+  it('contains exactly the public workflows and SDK root documentation', () => {
     expect(readdirSync(join(root, '.github')).sort()).toEqual(['pull_request_template.md', 'workflows'])
-    expect(readdirSync(join(root, '.github/workflows')).sort()).toEqual(['ci.yml', 'release.yml'])
+    expect(readdirSync(join(root, '.github/workflows')).sort()).toEqual(['ci.yml', 'proxy-investigation.yml', 'release.yml'])
     for (const name of ['README.md', 'CONTRIBUTING.md', 'SECURITY.md']) {
       const content = readFileSync(join(root, name), 'utf8')
       expect(customerTerms.test(content)).toBe(false)
@@ -152,6 +152,23 @@ describe('exported public bootstrap workflow policy', () => {
       }
     }
     expect(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).repository.url).toBe('git+https://github.com/jakubknejzlik/workbase-sdk.git')
+  })
+  it('keeps the non-required proxy investigation read-only, pinned and limited to the console build secret', () => {
+    const { source, parsed } = workflow('proxy-investigation')
+    expect(parsed.permissions).toEqual({ contents: 'read' })
+    expect(Object.keys(parsed.on).sort()).toEqual(['pull_request', 'workflow_dispatch'])
+    expect(Object.keys(parsed.on)).not.toContain('pull_request_target')
+    expect(source).not.toMatch(/id-token|self-hosted|CLOUDFLARE_|download-artifact/i)
+    expect(Object.keys(parsed.jobs)).toEqual(['proxy-investigation'])
+    const job = parsed.jobs['proxy-investigation']
+    expect(job['runs-on']).toBe('ubuntu-24.04')
+    expect(job.env).toBeUndefined()
+    for (const step of job.steps) {
+      if (step.uses) expect(step.uses).toMatch(/^[\w-]+\/[\w-]+@[a-f0-9]{40}$/)
+      const build = step.run?.startsWith('bun run test:proxy-investigation')
+      expect(step.env).toEqual(build ? { TMPDIR: '${{ runner.temp }}', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' } : undefined)
+    }
+    expect(source.replaceAll('${{ secrets.WORKBASE_PRIVATE_TERMS }}', '')).not.toMatch(/secrets\s*[.\[]/i)
   })
   it.each(['ci', 'release'])('%s uses hosted runners, immutable actions and credential-free checks', name => {
     const { source, parsed } = workflow(name)

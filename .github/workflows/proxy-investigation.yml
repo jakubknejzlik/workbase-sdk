@@ -33,6 +33,7 @@ jobs:
         run: bun run test:proxy-investigation "${{ runner.temp }}/proxy-investigation" 10
         env:
           TMPDIR: ${{ runner.temp }}
+          WORKBASE_PRIVATE_TERMS: ${{ secrets.WORKBASE_PRIVATE_TERMS }}
       - name: Upload investigation artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
