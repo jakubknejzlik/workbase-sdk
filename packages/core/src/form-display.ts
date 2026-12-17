@@ -6,7 +6,7 @@ const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/)
 const view = z.strictObject({ fields: z.array(identifier) })
 /** Canonical serializable form contract, shared with explicit Console contributions. */
 export const formDisplaySchema = z.strictObject({ create: view.optional(), edit: view.optional() })
-export const formSectionsSchema = z.array(z.strictObject({ id: identifier, label: z.string().min(1), fields: z.array(identifier) }))
+export const formSectionsSchema = z.array(z.strictObject({ id: identifier, label: z.string().min(1), collapsed: z.boolean().optional(), fields: z.array(identifier) }))
 
 export function validateFormDisplay(name: string, entity: InstanceConfig['entities'][string], display: Pick<ConsoleEntityDisplay, 'form' | 'sections'>) {
   const known = (field: string) => Object.hasOwn(entity.fields, field) || !!entity.relations[field]?.through

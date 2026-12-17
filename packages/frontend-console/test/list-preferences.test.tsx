@@ -41,8 +41,8 @@ async function mount(language: 'en' | 'cs' = 'en', initialScope: SavedViewsScope
   return { router, history, request, view, update, user: userEvent.setup() }
 }
 async function menu(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: en.listDisplay }))
-  return screen.findByRole('dialog', { name: en.listDisplayHeading })
+  await user.click(screen.getByRole('button', { name: en.listView }))
+  return screen.findByRole('dialog', { name: en.listView })
 }
 const column = (name: string) => screen.queryAllByRole('columnheader', { hidden: true }).find(header => header.textContent?.includes(name)) ?? null
 it('reuses the menu, persists across remount/reload, resets defaults, and never changes requests, counts, URL or D7', async () => {
@@ -67,8 +67,11 @@ it('reuses the menu, persists across remount/reload, resets defaults, and never 
   expect(within(reopened).getByRole('checkbox', { name: en.listDisplayCompact }).getAttribute('aria-checked')).toBe('true')
   await again.user.click(within(reopened).getByRole('button', { name: en.listDisplayReset }))
   expect(column('field_created')).toBeTruthy(); expect(column(en.field_id)).toBeNull()
-  expect(within(reopened).getByRole('checkbox', { name: en.listDisplayCompact }).getAttribute('aria-checked')).toBe('false')
-  expect(store.getItem(listPreferencesKey(scope, 'entries'))).toBeNull()
+  expect(screen.queryByRole('dialog', { name: en.listView })).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: en.listView }))
+  expect(JSON.parse(store.getItem(listPreferencesKey(scope, 'entries'))!)).toEqual({ visible: ['name', 'created'], density: 'default', order: ['name', 'created', 'id'] })
+  const resetMenu = await menu(again.user)
+  expect(within(resetMenu).getByRole('checkbox', { name: en.listDisplayCompact }).getAttribute('aria-checked')).toBe('false')
 })
 it('revalidates stored configuration/capabilities, discards unknown IDs, and forces the current primary visible', async () => {
   store.setItem(listPreferencesKey(scope, 'entries'), JSON.stringify({ visible: ['created', 'removed'], density: 'compact' }))
@@ -90,7 +93,8 @@ it('never accesses storage without a matching verified scope, or for embedded li
   expect(store.setItem).not.toHaveBeenCalled()
   await act(async () => update({ scope, caps }))
   expect(column('field_created')).toBeTruthy()
-  await user.click(within(dialog).getByRole('checkbox', { name: 'field_created' }))
+  expect(screen.queryByRole('dialog')).toBeNull() // The shared wrapper resets on verified identity change.
+  await user.click(within(await menu(user)).getByRole('checkbox', { name: 'field_created' }))
   await act(async () => update({ scope: { ...scope, userId: 'other' }, caps }))
   expect(column('field_created')).toBeTruthy()
   await act(async () => update({ scope: { ...scope, orgId: 'other' }, caps }))
@@ -122,5 +126,29 @@ it('falls back to memory across remount, then clears mounted and in-memory choic
 it('does not read display storage for embedded lists', async () => {
   await mount('en', scope, true)
   expect(store.getItem).not.toHaveBeenCalled()
-  expect(screen.queryByRole('button', { name: en.listDisplay })).toBeNull()
+  expect(screen.queryByRole('button', { name: en.listView })).toBeNull()
+})
+
+it('UI4-B B5 scoped order survives remount and organization switches and resets to persisted defaults', async () => {
+  const { user, view } = await mount()
+  const dialog = await menu(user)
+  const hidden = within(dialog).getByRole('checkbox', { name: en.field_id })
+  expect(hidden.getAttribute('aria-checked')).toBe('false')
+  await user.click(within(dialog).getByRole('button', { name: en.listDisplayMoveUp.replace('{{column}}', en.field_id) }))
+  await user.click(hidden)
+  const headers = () => screen.getAllByRole('columnheader').map(node => node.textContent)
+  const moved = headers()
+  expect(moved.indexOf(en.field_id)).toBeLessThan(moved.indexOf('field_created'))
+  view.unmount()
+  const again = await mount()
+  expect(headers()).toEqual(moved)
+  await act(async () => again.update({ scope: { ...scope, orgId: 'other' }, caps }))
+  expect(column(en.field_id)).toBeNull()
+  expect(store.getItem(listPreferencesKey({ ...scope, orgId: 'other' }, 'entries'))).toBeNull()
+  await act(async () => again.update({ scope, caps }))
+  expect(headers()).toEqual(moved)
+  const reopened = await menu(again.user)
+  await again.user.click(within(reopened).getByRole('button', { name: en.listDisplayReset }))
+  expect(column(en.field_id)).toBeNull()
+  expect(JSON.parse(store.getItem(listPreferencesKey(scope, 'entries'))!).order).toEqual(['name', 'created', 'id'])
 })

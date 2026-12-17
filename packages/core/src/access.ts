@@ -1,3 +1,4 @@
+import { accessEntities } from './system-entities'
 import { accountActions, type AccountCondition } from './account-action-conditions'
 import { workerAccessCommands } from './worker-access-actions'
 import { accessGuards } from './access-guards'
@@ -6,13 +7,13 @@ import { userLinkCommands } from './user-links'
 import type { AtomicOperation } from './execution/types'
 import { systemAccessTarget } from './access-evaluator'
 import { z } from 'zod'
-import { baseFields, organizationActions, reservedEntities, type InstanceConfig, type Operation } from './config'
+import { baseFields, organizationActions, type InstanceConfig, type Operation } from './config'
 import { DeclarationError } from './schema/declaration'
 import { validatePolicies } from './policies'
 import type { Filter } from './query/schema'
 
 export const accessOperations = ['read', 'create', 'update', 'delete'] as const
-export const accessEntities = [...reservedEntities, 'atomic_assert', 'workflow_runs', 'workflow_steps', 'workflow_holds', '_ops_relay_run', '_migrations', 'identity_profiles', 'organization_scopes'].sort()
+export { accessEntities } from './system-entities'
 export const accessSystemActions = [...organizationActions, 'audit.read', 'workflows.read', 'workflows.resume', 'workflows.cancel',
   'organizations.create', 'members.leave', 'invitations.accept'].sort()
 const decision = z.enum(['allow', 'none', 'deny'])

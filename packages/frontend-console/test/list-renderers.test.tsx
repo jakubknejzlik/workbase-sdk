@@ -14,20 +14,20 @@ import cs from '../src/locales/cs.json'
 let client: QueryClient
 beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); vi.spyOn(window, 'scrollTo').mockImplementation(() => {}) })
 afterEach(() => { client?.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
-async function mount(columns: ListColumn[], options: { language?: 'en' | 'cs'; denied?: string[]; embedded?: boolean; contextSurface?: boolean; listV2?: boolean; row?: Record<string, any> } = {}) {
+async function mount(columns: ListColumn[], options: { export?: boolean; language?: 'en' | 'cs'; denied?: string[]; embedded?: boolean; contextSurface?: boolean; listV2?: boolean; row?: Record<string, any>; caption?: string } = {}) {
   const fields = { id: { type: 'string' }, name: { type: 'string' }, status: { type: 'enum', values: ['active', 'unknown'] }, amount: { type: 'int' }, enabled: { type: 'bool' }, inactive: { type: 'bool' }, due: { type: 'date' }, created: { type: 'datetime' }, owner: { type: 'ref', entity: 'people' } }
   const model: Model = { instance: 'cells', revision: 1, timeZone: 'Europe/Prague', limits: { root: 100, ...(options.listV2 ? { maxOffset: 100 } : {}), children: 20, relations: 4, exists: 4 }, entities: {
-    entries: { displayField: 'name', fields, columns: ['name'], relations: { owner: { entity: 'people', field: 'owner', cardinality: 'n:1' } }, routes: { list: '', detail: '' }, list: { mobileCards: true, columns, relatedColumns: { owner_name: { via: 'owner', field: 'place' } } } },
+    entries: { displayField: 'name', fields, columns: ['name'], relations: { owner: { entity: 'people', field: 'owner', cardinality: 'n:1' } }, routes: { list: '', detail: '' }, list: { export: options.export, mobileCards: true, columns, relatedColumns: { owner_name: { via: 'owner', field: 'place' } } } },
     places: { displayField: 'name', fields: { id: { type: 'string' }, name: { type: 'string' } }, columns: ['name'], relations: {}, routes: { list: '', detail: '' } },
     people: { detail: { lists: { entries: { entity: 'entries', label: 'Entries', bind: { field: 'owner', record: 'id' }, columns: ['name'] } } }, displayField: 'name', fields: { id: { type: 'string' }, name: { type: 'string' }, place: { type: 'ref', entity: 'places' } }, columns: ['name'], relations: {}, routes: { list: '', detail: '' } },
   } }
   const caps: Capabilities = { revision: 1, entities: { entries: { readable: Object.keys(fields).filter(f => !options.denied?.includes(f)), writable: [], operations: ['read'] }, people: { readable: ['id', 'name', 'place'].filter(f => !options.denied?.includes(`people.${f}`)), writable: [], operations: ['read'] }, places: { readable: ['id', 'name'].filter(f => !options.denied?.includes(`places.${f}`)), writable: [], operations: ['read'] } } }
   const row = { id: '0000123456789', name: 'Primary', status: 'active', amount: 0, enabled: false, created: '2026-10-24T22:30:00Z', owner: 'private-foreign-key', __labels: { owner: { status: 'ok', entity: 'people', row: { id: 'p', name: 'Readable person' } }, owner_name: { status: 'ok', entity: 'places', row: { id: 'p', name: 'Related person' } } }, ...options.row }
-  const request = vi.fn(async (query: ReadQuery) => ({ data: [row], next_cursor: null }))
+  const request = vi.fn(async (query: ReadQuery) => ({ data: [row], total: 1, next_cursor: null }))
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   const root = createRootRoute(), route = createRoute({ getParentRoute: () => root, path: '/o/$orgId/e/$entity', validateSearch: validateListSearch, component: () => options.contextSurface ? <ContextList model={model} caps={caps} orgId="org" entity="people" id="p" name="entries" request={request} /> : <GeneratedReadPage model={model} caps={caps} orgId="org" entity="entries" request={request} contextList={options.embedded ? { entity: 'people', id: 'p', list: 'entries' } : undefined} /> })
   const router = createRouter({ routeTree: root.addChildren([route]), history: createMemoryHistory({ initialEntries: ['/o/org/e/entries'] }) }); await router.load()
-  const i18n = i18next.createInstance(); await i18n.use(initReactI18next).init({ lng: options.language ?? 'en', resources: { en: { translation: { ...en, value_active: 'Active', value_unknown: 'Unknown' } }, cs: { translation: { ...cs, value_active: 'Aktivní', value_unknown: 'Neznámý' } } } })
+  const i18n = i18next.createInstance(); await i18n.use(initReactI18next).init({ lng: options.language ?? 'en', resources: { en: { translation: { ...en, value_active: 'Active', value_unknown: 'Unknown', field_owner: 'Owner', ...(options.caption ? { listField_owner: options.caption } : {}) } }, cs: { translation: { ...cs, value_active: 'Aktivní', value_unknown: 'Neznámý', field_owner: 'Vlastník', ...(options.caption ? { listField_owner: options.caption } : {}) } } } })
   const rendered = render(<I18nextProvider i18n={i18n}><QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider></I18nextProvider>)
   await waitFor(() => expect(request).toHaveBeenCalled())
   await screen.findAllByRole('link')
@@ -108,8 +108,8 @@ it.each([false, true])('aligns synthetic field cells and headers, retaining sort
     { field: 'owner', cell: { kind: 'text' } },
   ], { listV2, row: { name: 'Alex Example', amount: 12, due: '2026-11-24', inactive: false,
     __labels: { owner: { status: 'ok', entity: 'people', row: { id: 'clinic', name: 'Example Clinic' } } } } })
-  const cells = within(container.querySelector('tbody tr')!).getAllByRole('cell')
-  const headers = within(container.querySelector('thead')!).getAllByRole('columnheader')
+  const cells = within(container.querySelector('tbody tr')!).getAllByRole('cell').filter(cell => !cell.querySelector('input[type=checkbox]'))
+  const headers = within(container.querySelector('thead')!).getAllByRole('columnheader').filter(header => !header.querySelector('input[type=checkbox]'))
   const expected = [
     ['Alex Example', 'left', 'start'], ['12', 'right', 'end'], ['Nov 24, 2026', 'center', 'center'],
     ['No', 'center', 'center'], ['Example Clinic', 'center', 'center'],
@@ -119,7 +119,7 @@ it.each([false, true])('aligns synthetic field cells and headers, retaining sort
     expect(cells[index].classList.contains(`text-${align}`)).toBe(true)
     expect(headers[index].classList.contains(`text-${align}`)).toBe(true)
     expect(headers[index].firstElementChild?.classList.contains(`justify-${justify}`)).toBe(true)
-    const card = container.querySelectorAll('dl dd')[index]
+    const card = Array.from(container.querySelectorAll('dl dd')).filter(cell => !cell.querySelector('input[type=checkbox]'))[index]
     expect(card?.parentElement?.classList.contains(`text-${align}`)).toBe(true)
   })
   const sort = within(headers[1]).getByRole('button', { name: /^Sort / })
@@ -176,4 +176,32 @@ it('rechecks identifier read grants when the copy action is clicked', async () =
   caps.entities.entries.readable = ['name']
   await user.click(button)
   expect(write).not.toHaveBeenCalled()
+})
+
+it.each([undefined, false, true])('list export opt-in %s renders a button only with explicit true', async enabled => {
+  await mount([{ field: 'name' }], { export: enabled, listV2: true })
+  expect(screen.queryAllByRole('button', { name: en.listExport })).toHaveLength(enabled === true ? 1 : 0)
+})
+
+// Render the real list and invoke the real exporter; a duplicated label helper would miss drift.
+import { read, utils as sheetUtils } from 'xlsx'
+for (const language of ['en', 'cs'] as const) for (const caption of [undefined, 'Renamed reference caption']) it(`export header equals live ref list column label: ${language} ${caption ?? 'default'}`, async () => {
+  const download = vi.fn((_blob: Blob) => 'blob:export-test')
+  vi.stubGlobal('URL', class extends URL { static createObjectURL = download; static revokeObjectURL = vi.fn() })
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const { user, container } = await mount([{ field: 'name' }, { field: 'owner' }], { export: true, listV2: true, language, caption })
+  const header = container.querySelector('th[aria-labelledby$="-owner"]')!
+  const label = document.getElementById(header.getAttribute('aria-labelledby')!)!.textContent!
+  expect(label).toBe(caption ?? (language === 'cs' ? 'Vlastník' : 'Owner'))
+  await user.click(screen.getByRole('button', { name: (language === 'cs' ? cs : en).listExport }))
+  await user.click(screen.getByRole('menuitem', { name: 'CSV' }))
+  await waitFor(() => expect(download).toHaveBeenCalledOnce())
+  const text = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result)); reader.onerror = reject
+    reader.readAsText(download.mock.calls[0][0])
+  })
+  const book = read(text, { type: 'string', raw: true })
+  const data = sheetUtils.sheet_to_json<string[]>(book.Sheets.Sheet1, { header: 1 })
+  expect(data[0][2]).toBe(label)
 })

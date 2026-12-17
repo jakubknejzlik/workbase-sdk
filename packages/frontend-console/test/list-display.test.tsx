@@ -34,8 +34,8 @@ async function mount(language: 'en' | 'cs' = 'en', search?: Record<string, unkno
   await screen.findByText('Current')
   return { request, user: userEvent.setup() }
 }
-const headers = () => screen.getAllByRole('columnheader').map(header => header.textContent!.trim()).filter(Boolean)
-const openMenu = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(screen.getByRole('button', { name: en.listDisplay })); return screen.findByRole('dialog', { name: en.listDisplayHeading }) }
+const headers = () => screen.getAllByRole('columnheader').filter(header => !header.querySelector('input[type=checkbox]')).map(header => header.textContent!.trim()).filter(Boolean)
+const openMenu = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(screen.getByRole('button', { name: en.listView })); return screen.findByRole('dialog', { name: en.listView }) }
 
 it('honors defaultVisible, toggles without refetching or touching rows/counts/total, and keeps the first column', async () => {
   const { request, user } = await mount()
@@ -45,6 +45,7 @@ it('honors defaultVisible, toggles without refetching or touching rows/counts/to
   expect(screen.getByRole('button', { name: /Active view.*42/ })).toBeTruthy(); expect(screen.getByText(/1.*10.*73/)).toBeTruthy()
   const menu = await openMenu(user)
   expect(within(menu).queryByRole('checkbox', { name: 'Name' })).toBeNull()
+  expect(within(menu).getByText('Name').closest('[data-fixed]')).toBeTruthy()
   expect(within(menu).getByRole('checkbox', { name: 'Created' }).getAttribute('aria-checked')).toBe('false')
   await user.click(within(menu).getByRole('checkbox', { name: 'Created' }))
   await waitFor(() => expect(headers()).toContain('Created'))
@@ -63,8 +64,8 @@ it('honors defaultVisible, toggles without refetching or touching rows/counts/to
 it('renders date, datetime and number cells in the instance zone and locale, never the host zone', async () => {
   const { user } = await mount('cs')
   // Created is hidden by default; show it from the (Czech) menu.
-  await user.click(screen.getByRole('button', { name: cs.listDisplay }))
-  await user.click(within(await screen.findByRole('dialog', { name: cs.listDisplayHeading })).getByRole('checkbox', { name: 'Created' }))
+  await user.click(screen.getByRole('button', { name: cs.listView }))
+  await user.click(within(await screen.findByRole('dialog', { name: cs.listView })).getByRole('checkbox', { name: 'Created' }))
   // 23:30Z on 17 Nov is 08:30 on 18 Nov in Tokyo (UTC+9) but 15:30 on the 17th in the host zone.
   expect(await screen.findByText(/18\. 11\. 2026.*8:30/)).toBeTruthy()
   expect(screen.queryByText(/17\. 11\. 2026.*15:30/)).toBeNull()
@@ -94,7 +95,7 @@ it('uses an explicit list-v2 density variant without changing the query, URL or 
   expect(table.getAttribute('data-list-density')).toBe('comfortable')
 })
 
-it('moves visible columns in both directions, skips hidden columns and restores configured order on reset', async () => {
+it('moves columns in both directions, includes hidden slots and restores configured order on reset', async () => {
   const { request, user } = await mount()
   const initial = ['Name', 'Status', 'Due', 'Amount']
   expect(headers()).toEqual(initial)
@@ -103,15 +104,20 @@ it('moves visible columns in both directions, skips hidden columns and restores 
   const button = (direction: 'Up' | 'Down', column: string) => within(menu).getByRole('button', { name: en[`listDisplayMove${direction}`].replace('{{column}}', column) })
   expect(button('Up', 'Status')).toHaveProperty('disabled', true)
   expect(button('Down', 'Amount')).toHaveProperty('disabled', true)
-  expect(button('Up', 'Created')).toHaveProperty('disabled', true)
-  expect(button('Down', 'Created')).toHaveProperty('disabled', true)
+  expect(button('Up', 'Created')).toHaveProperty('disabled', false)
+  expect(button('Down', 'Created')).toHaveProperty('disabled', false)
   expect(within(menu).queryByRole('checkbox', { name: 'Name' })).toBeNull()
-  expect(within(menu).queryByRole('button', { name: /Move.*Name/ })).toBeNull()
+  expect(within(menu).getByText('Name').closest('[data-fixed]')).toBeTruthy()
+  expect(button('Up', 'Name')).toHaveProperty('disabled', true)
+  expect(button('Down', 'Name')).toHaveProperty('disabled', true)
+  await user.click(button('Down', 'Status'))
+  expect(headers()).toEqual(initial) // First move crosses the hidden Created slot.
   await user.click(button('Down', 'Status'))
   expect(headers()).toEqual(['Name', 'Due', 'Status', 'Amount'])
-  expect(within(screen.getAllByRole('row')[1]).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Current', 'Nov 17, 2026', 'Active', '1,234,567.5'])
+  expect(within(screen.getAllByRole('row')[1]).getAllByRole('cell').filter(cell => !cell.querySelector('input[type=checkbox]')).map(cell => cell.textContent)).toEqual(['Current', 'Nov 17, 2026', 'Active', '1,234,567.5'])
   expect(document.activeElement).toBe(button('Down', 'Status'))
-  // A hidden column between these two must not absorb the move.
+  // Both adjacent slots, including the hidden one, participate in order.
+  await user.click(button('Up', 'Status'))
   await user.click(button('Up', 'Status'))
   expect(headers()).toEqual(initial)
   expect(button('Up', 'Status')).toHaveProperty('disabled', true)
@@ -131,14 +137,16 @@ it('moves visible columns in both directions, skips hidden columns and restores 
 it.each(['en', 'cs'] as const)('reorders with Tab, Enter and Space, keeping focus on the moved column (%s)', async language => {
   const { user } = await mount(language)
   const copy = language === 'cs' ? cs : en
-  screen.getByRole('button', { name: copy.listDisplay }).focus()
+  screen.getByRole('button', { name: copy.listView }).focus()
   await user.keyboard('{Enter}')
-  const menu = await screen.findByRole('dialog', { name: copy.listDisplayHeading })
+  const menu = await screen.findByRole('dialog', { name: copy.listView })
   // Popover focuses the first visibility checkbox; Tab skips the disabled first Up button.
   expect(document.activeElement).toBe(within(menu).getByRole('checkbox', { name: 'Status' }))
   await user.tab()
   const down = within(menu).getByRole('button', { name: copy.listDisplayMoveDown.replace('{{column}}', 'Status') })
   expect(document.activeElement).toBe(down)
+  await user.keyboard('{Enter}')
+  expect(headers()).toEqual(['Name', 'Status', 'Due', 'Amount']) // Hidden Created crossed.
   await user.keyboard('{Enter}')
   expect(headers()).toEqual(['Name', 'Due', 'Status', 'Amount'])
   expect(document.activeElement).toBe(down)
@@ -151,5 +159,18 @@ it.each(['en', 'cs'] as const)('reorders with Tab, Enter and Space, keeping focu
   expect(headers()).toEqual(['Name', 'Due', 'Status', 'Amount'])
   expect(document.activeElement).toBe(up)
   await user.keyboard('{Escape}')
-  expect(screen.getByRole('button', { name: copy.listDisplay })).toBe(document.activeElement)
+  expect(screen.getByRole('button', { name: copy.listView })).toBe(document.activeElement)
+})
+
+it('UI4-B display-menu moves a hidden slot by pointer and keyboard and shows it in that slot', async () => {
+  const { user } = await mount()
+  const menu = await openMenu(user)
+  const up = within(menu).getByRole('button', { name: en.listDisplayMoveUp.replace('{{column}}', 'Created') })
+  await user.click(up)
+  await user.click(within(menu).getByRole('checkbox', { name: 'Created' }))
+  expect(headers()).toEqual(['Name', 'Created', 'Status', 'Due', 'Amount'])
+  expect(up).toHaveProperty('disabled', true)
+  const down = within(menu).getByRole('button', { name: en.listDisplayMoveDown.replace('{{column}}', 'Created') })
+  down.focus(); await user.keyboard('{Enter}')
+  expect(headers()).toEqual(['Name', 'Status', 'Created', 'Due', 'Amount'])
 })

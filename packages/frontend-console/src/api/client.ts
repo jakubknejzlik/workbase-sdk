@@ -5,7 +5,7 @@ import type { RuntimeConsole } from './runtime-model'
 import type { QueryClient } from '@tanstack/react-query'
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, public details?: unknown) { super(code) }
+  constructor(public status: number, public code: string, public details?: unknown, public retryAfter?: string) { super(code) }
 }
 /** Only console-local paths can become a post-authentication destination. */
 export function safeReturnTo(value: unknown, fallback = '/'): string {
@@ -23,6 +23,7 @@ export function signInLocation(returnTo = window.location.pathname + window.loca
 }
 // Keep this set until the document unloads: late reads can finish after assign().
 let loggingOut = false
+export const sessionRequestsAllowed = () => !loggingOut
 export async function logoutSession(client: QueryClient, orgId?: string): Promise<void> {
   loggingOut = true
   // ReadPage uses these scoped projections, not the indefinitely cached global /me.
@@ -51,20 +52,21 @@ export async function logoutSession(client: QueryClient, orgId?: string): Promis
     throw error
   }
 }
-export async function api<T>(path: string, options: { method?: string; body?: unknown; orgId?: string; redirect401?: boolean; idempotencyKey?: string } = {}): Promise<T> {
+export async function api<T>(path: string, options: { method?: string; body?: unknown; orgId?: string; redirect401?: boolean; idempotencyKey?: string; signal?: AbortSignal; correlationId?: string } = {}): Promise<T> {
   const method = options.method ?? 'GET'
   const mutation = !['GET', 'HEAD'].includes(method)
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
+  if (options.correlationId) headers['X-Correlation-Id'] = options.correlationId
   if (options.orgId) headers['X-Organization-Id'] = options.orgId
   if (mutation) Object.assign(headers, { Origin: window.location.origin, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' })
   // Browsers supply the forbidden Origin/Sec-Fetch-Site headers themselves; declaring them
   // here also preserves the contract for fetch adapters. Same-origin credentials are explicit.
-  const response = await fetch(path, { method, credentials: 'same-origin', headers, ...(mutation ? { body: JSON.stringify(options.body ?? {}) } : {}) })
+  const response = await fetch(path, { method, credentials: 'same-origin', headers, signal: options.signal, ...(mutation ? { body: JSON.stringify(options.body ?? {}) } : {}) })
   if (!response.ok) {
     const data = await response.json().catch(() => ({})) as { error?: string; code?: string }
     if (response.status === 401 && options.redirect401 !== false && !loggingOut) window.location.assign(signInLocation())
-    throw new ApiError(response.status, data.error ?? data.code ?? 'request_failed', data)
+    throw new ApiError(response.status, data.error ?? data.code ?? 'request_failed', data, response.headers.get('Retry-After') ?? undefined)
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }

@@ -9,12 +9,16 @@ import { consoleUI } from '@workbasehq/plugins/console'
 import type { ConsoleWidget } from '../../src/console-contract'
 
 export const referenceQuery = { entity: 'jobs', select: ['id', 'title', 'account_id', 'created_at', 'updated_at'], labels: ['account_id'], limit: 5 }
+/** The relation predicate makes the seam widget refuse one grant before the detail read. */
+export const widgetSeamGrant = 55
+export const widgetRefusalGrant = 62
+const seamReferenceFields = ['owner_id', 'creator_id', 'team_id']
 export function widgetDashboard(repeatedPolicy = 1, restrictedView = false, seamWidgets = false) {
   const all = { read: 'allow', create: 'allow', update: 'allow', delete: 'allow' } as const
   const read = (where: Record<string, unknown>) => ({ read: { where }, create: 'deny', update: 'deny', delete: 'deny' } as const)
   const widgets: ConsoleWidget[] = [
     { id: 'count', label: 'Job count', kind: 'stat', query: { entity: 'jobs' }, aggregate: { fn: 'count' } },
-    { id: 'references', label: 'Recent jobs', kind: 'table', columns: ['title', 'account_id'], query: referenceQuery },
+    { id: 'references', label: 'Recent jobs', kind: 'table', columns: ['title', 'account_id'], query: seamWidgets ? { ...referenceQuery, select: [...referenceQuery.select, ...seamReferenceFields], labels: [...referenceQuery.labels, ...seamReferenceFields], where: { account: { name: { eq: 'Alex Example' } } } } : referenceQuery },
     { id: 'plain', label: 'Job titles', kind: 'list', field: 'title', query: { entity: 'jobs', select: ['id', 'title'], limit: 5 } },
   ]
   const namedQuery = { entity: 'jobs', select: ['id'], limit: 5, view: 'named' }
@@ -44,7 +48,7 @@ export function widgetDashboard(repeatedPolicy = 1, restrictedView = false, seam
       roles: Object.fromEntries(['owner', 'staff'].map(role => [role, { system: Object.fromEntries(accessSystemActions.map(action => [action, role === 'owner' ? 'allow' : 'deny'])) }])),
       entities: Object.fromEntries(accessEntities.map(entity => [entity, { owner: all, staff: entity === 'users' ? { read: 'allow', create: 'deny', update: 'deny', delete: 'deny' } : 'deny' }])),
     }),
-    ui: { entities: { jobs: { list: { columns: ['title', 'account_id'], ...(restrictedView ? { views: [{ id: 'named', label: 'Named', where: { title: { eq: 'Example job' } } }] } : {}) } } } },
+    ui: { entities: { jobs: { list: { columns: seamWidgets ? ['title', 'account_id', ...seamReferenceFields] : ['title', 'account_id'], ...(restrictedView ? { views: [{ id: 'named', label: 'Named', where: { title: { eq: 'Example job' } } }] } : {}) } } } },
   })
   return bindSchemaLock(config, schemaLock(config))
 }

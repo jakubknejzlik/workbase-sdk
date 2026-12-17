@@ -86,6 +86,11 @@ function technicalValue(node: ts.StringLiteralLike, file: string): boolean {
   // Object keys are code/API fields, not their displayed values.
   if ((ts.isPropertyAssignment(parent) || ts.isPropertySignature(parent) || ts.isMethodDeclaration(parent)) && parent.name === node) return true
   const attribute = ts.isJsxAttribute(parent) ? parent.name.getText() : propertyName(parent)
+  // SheetJS 0.20.3 legacy Excel opcode names are format data, never product copy.
+  // Match only the three numeric dictionary entries in bundled SheetJS chunks.
+  if (/^packages\/(?:frontend-console|ui)\/dist\/(?:assets\/)?xlsx-[\w-]+\.js$/.test(file)
+    && ts.isPropertyAssignment(parent) && ts.isNumericLiteral(parent.name)
+    && ({ '95': 'WORKSPACE', '285': 'SAVE.WORKSPACE', '186': 'GET.WORKSPACE' } as Record<string, string>)[parent.name.text] === node.text) return true
   // Exact instance discriminator: technical contract data, never a displayed brand.
   if (node.text === 'workspace' && attribute === 'data-slot') return true // preserved shell slot
   if (node.text === 'workspace-identity' && ts.isArrayLiteralExpression(parent)) return true // TanStack query key

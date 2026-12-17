@@ -4,7 +4,7 @@ import { copyHistoricalInstances } from './fixtures'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -48,7 +48,7 @@ async function connect(allowed?: string[]) {
 }
 beforeEach(async () => {
   await mkdir(stateRoot, { recursive: true })
-  root = registerTempDir(await mkdtemp(join(stateRoot, 'contract-')))
+  root = registerTempDir(await realpath(await mkdtemp(join(stateRoot, 'contract-'))))
   await symlink(resolve('node_modules'), join(root, 'node_modules'))
   await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await copyHistoricalInstances(root)

@@ -1,7 +1,7 @@
 import { registerTempDir, cleanupTempDir } from '../../../scripts/lib/test-temp-dir.mjs'
 import { quaternary } from './fixtures/model'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { mkdtemp, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { defineInstance } from '@workbasehq/core/config'
@@ -13,7 +13,7 @@ let root: string; let directory: string; let workflow: Workflow
 const historical = defineInstance({ id: 'demo', revision: 1, roles: ['owner'], entities: { items: { fields: { title: { type: 'string' }, notes: { type: 'text' } } } }, permissions: { owner: { items: ['read'] } } })
 const current = defineInstance({ ...historical, revision: 2, entities: { items: { fields: { title: { type: 'string' } } } } })
 beforeEach(async () => {
-  root = registerTempDir(await mkdtemp(join(tmpdir(), 'config-versions-')))
+  root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'config-versions-'))))
   await symlink(resolve('node_modules'), join(root, 'node_modules'))
   await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
   directory = join(root, 'examples/demo')

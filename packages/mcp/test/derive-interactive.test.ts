@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import * as runtimeSource from '../src/composition/runtime-source.ts'
@@ -84,7 +84,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 async function scratch(prefix: string) {
-  const root = await mkdtemp(join(tmpdir(), prefix)); roots.push(root)
+  const root = await realpath(await mkdtemp(join(tmpdir(), prefix))); roots.push(root)
   return root
 }
 it.each(fixtures)('derives full byte golden: $name', ({ source, interactive, golden }) => {

@@ -101,3 +101,15 @@ projections remove nothing; cleanup never falls back to the whole feature prefix
 The same generated-console logout path scopes D7 cleanup to this account. Ordinary
 session expiry does not clear preferences, and storage failure cannot block sign-out.
 V3 wiring remains separate.
+
+## Export
+
+Set `ui.entities.<entity>.list.export: true` to enable the Export menu (default:
+false). CSV and XLSX export all authorized configured list columns, including
+columns hidden with Columns, and use the same translated cell values. Actions
+and access controls are excluded. Export repeats the confirmed list query with
+100-row offset pages through the host request function. Any page error, changing
+count, incomplete response, or total above `limits.maxOffset` cancels the file
+and shows an error. Narrow filters to fit the limit. Changing query or identity
+cancels the pending export. Strings with spreadsheet formula prefixes are quoted
+as literals. XLSX uses bundled, lazily loaded SheetJS 0.20.3; no runtime CDN is used.

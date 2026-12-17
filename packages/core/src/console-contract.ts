@@ -69,7 +69,16 @@ export interface ConsoleFieldDisplay {
   span?: 'half' | 'full'; section?: string; signedBy?: { field: string; negativeValue: string }
 }
 /** Bounded card rows, not a component tree. `info` denotes the record information card. */
-export type ConsoleDetailSection = { fields: 'info'; row?: never } | { row: string[]; fields?: never }
+export type ConsoleCardKey = string
+export type ConsoleNonEmptyCards = [ConsoleCardKey, ...ConsoleCardKey[]]
+/** Two independent vertical stacks; weights are relative track sizes (0.5-2). `stackedOrder` is the narrow/DOM reading order. */
+export type ConsoleTwoStackSection = { stacks: [ConsoleNonEmptyCards, ConsoleNonEmptyCards]; weights: [number, number]; stackedOrder?: ConsoleNonEmptyCards; fields?: never; row?: never }
+/** Capability-projected stacks: pruned to the available cards, so one stack may survive. Weights stay aligned with stacks. */
+export type ConsoleProjectedStackSection = { stacks: [ConsoleNonEmptyCards, ...ConsoleNonEmptyCards[]]; weights: [number, ...number[]]; stackedOrder?: ConsoleNonEmptyCards; fields?: never; row?: never }
+export type ConsoleDetailSection =
+  | { fields: 'info'; row?: never; stacks?: never; weights?: never; stackedOrder?: never }
+  | { row: string[]; fields?: never; stacks?: never; weights?: never; stackedOrder?: never }
+  | ConsoleTwoStackSection | ConsoleProjectedStackSection
 export type ConsoleDetailItem = string | { field: string; label?: string; help?: string; when?: { field: string; eq: string | number | boolean | null } }
 /** A reusable entity list bound to the current record identity. UI hints grant no authority. */
 export interface ConsoleContextList {
@@ -84,6 +93,8 @@ export interface ConsoleEntityDisplay {
   detail?: {
     /** Explicit field saves; eligibility still follows the edit form and live grants. */
     inlineEdit?: boolean
+    /** Existing authorized nondestructive row command; never selected implicitly. */
+    primaryAction?: { command: string }
     lists?: Record<string, ConsoleContextList>
     summary?: ConsoleDetailItem[]
     groups?: { id: string; label: string; help?: string; fields: ConsoleDetailItem[] }[]
@@ -93,7 +104,7 @@ export interface ConsoleEntityDisplay {
   }
   fields?: Record<string, ConsoleFieldDisplay>
   form?: { create?: { fields: string[] }; edit?: { fields: string[] } }
-  sections?: { id: string; label: string; fields: string[] }[]
+  sections?: { id: string; label: string; collapsed?: boolean; fields: string[] }[]
 }
 export interface ConsoleModelUI {
   defaultLanguage?: 'en' | 'cs'

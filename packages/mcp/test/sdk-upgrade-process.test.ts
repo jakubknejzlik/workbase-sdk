@@ -2,7 +2,7 @@ import { registerTempDir, cleanupTempDir } from '../../../scripts/lib/test-temp-
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
-import { cp, lstat, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
+import { cp, lstat, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -60,7 +60,7 @@ class Peer {
 }
 let scratch: string, root: string, entry: string, peers: Peer[]
 beforeEach(async () => {
-  scratch = registerTempDir(await mkdtemp(join(tmpdir(), 'wb-sdk-mcp-process-')))
+  scratch = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'wb-sdk-mcp-process-'))))
   await writeFile(join(scratch, 'package.json'), '{"type":"module"}\n')
   await symlink(resolve('node_modules'), join(scratch, 'node_modules'))
   await copyHistoricalInstances(scratch)

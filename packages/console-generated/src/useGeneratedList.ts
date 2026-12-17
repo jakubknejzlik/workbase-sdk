@@ -125,7 +125,7 @@ export function useGeneratedList({ model, caps, orgId, entity, request, contextL
     previous.current = undefined
     return go(restored.search, [], false, restored.dropped ? 'listStateDropped' : undefined)
   }
-  return { confirmedState: restored.state, offsetPaging, filters, applySavedView, stale: !offsetPaging && failure?.code === 'query_too_expensive' && !!data, state, document, result, data, notice, onStateChange, onPage, page, range: lastGood.current?.scope === queryScope ? { page: lastGood.current.page, limit: lastGood.current.limit } : { page: 0, limit: state.limit }, undo: previous.current?.scope === scope ? undo : undefined }
+  return { queryKey: key, confirmedState: restored.state, offsetPaging, filters, applySavedView, stale: !offsetPaging && failure?.code === 'query_too_expensive' && !!data, state, document, result, data, notice, onStateChange, onPage, page, range: lastGood.current?.scope === queryScope ? { page: lastGood.current.page, limit: lastGood.current.limit } : { page: 0, limit: state.limit }, undo: previous.current?.scope === scope ? undo : undefined }
 }
 /** Detail and picker labels only. Lists receive their labels in the content response. */
 export function useRelationLabels(model: Model, entity: string, caps: Capabilities, orgId: string, columns: string[], rows: Record<string, any>[], request: (query: ReadQuery) => Promise<Result>) {

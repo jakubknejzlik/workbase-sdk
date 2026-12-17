@@ -32,7 +32,7 @@ async function interceptRename(fn: (destination: string) => Promise<void>, run: 
   try { await run() } finally { stub.mockRestore(); linked.mockRestore(); syncBuiltinESMExports() }
 }
 beforeEach(async () => {
-  scratch = registerTempDir(await fs.mkdtemp(join(tmpdir(), 'wb-dependency-tx-')))
+  scratch = registerTempDir(await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'wb-dependency-tx-'))))
   await copyHistoricalInstances(scratch)
   root = join(scratch, 'examples/sample')
   await fs.writeFile(join(root, 'package.json'), '{"type":"module"}')

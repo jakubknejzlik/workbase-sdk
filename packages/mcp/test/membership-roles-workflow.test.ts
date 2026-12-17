@@ -1,6 +1,6 @@
 import { registerTempDir, cleanupTempDir } from '../../../scripts/lib/test-temp-dir.mjs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -25,7 +25,7 @@ const config = defineInstance({ id: 'role_workflow', revision: 1, interactive: f
   permissions: { owner: { assets: ['read'] } }, organizationPermissions: { owner: ['members.update'] },
 })
 beforeEach(async () => {
-  root = registerTempDir(await mkdtemp(join(tmpdir(), 'mcp-roles-')))
+  root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'mcp-roles-'))))
   await mkdir(join(root, 'migrations'))
   await symlink(resolve('node_modules'), join(root, 'node_modules'))
   await writeFile(join(root, 'package.json'), '{"type":"module"}\n')

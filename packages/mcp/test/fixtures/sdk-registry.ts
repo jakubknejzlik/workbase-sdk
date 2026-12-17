@@ -1,14 +1,14 @@
 import { registerTempDir, cleanupTempDir } from '../../../../scripts/lib/test-temp-dir.mjs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** A closed registry and byte-identical installed tree; no package-manager/network dependency. */
 export async function registryFixture() {
-  const base = registerTempDir(await mkdtemp(join(tmpdir(), 'sdk-registry-')))
+  const base = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'sdk-registry-'))))
   const root = join(base, 'consumer'), archives = join(base, 'archives'), version = '0.2.9'
   const names = ['core', 'plugins', 'mcp'].map(name => `@workbasehq/${name}`)
   const payloads = new Map<string, Buffer>()

@@ -2,7 +2,7 @@ import { registerTempDir, cleanupTempDir } from '../../../scripts/lib/test-temp-
 import { afterEach, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { mkdtemp, mkdir, writeFile, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { defineInstance, Fn, Q } from '@workbasehq/core/config'
@@ -20,7 +20,7 @@ const fixture = () => defineInstance({ id: 'computed_fixture', revision: 1, role
 } })
 const label = () => Fn.concat(Fn.strftime('%d. %m. %Y %H:%M', 'termin'), Q.value(' · '), 'zakaznik', Q.value(' · '), 'sluzba').serialize()
 it('W44 Sample flow sets a serialized composite displayField, validates and previews only metadata SQL', async () => {
-  const root = registerTempDir(await mkdtemp(join(tmpdir(), 'workbase-computed-'))); roots.push(root)
+  const root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'workbase-computed-')))); roots.push(root)
   await symlink(resolve('node_modules'), join(root, 'node_modules')); await writeFile(join(root, 'package.json'), '{"type":"module"}')
   await mkdir(join(root, 'migrations')); await writeFile(join(root, 'config.ts'), configSource(fixture()))
   await writeFile(join(root, 'migrations/0001_initial.sql'), initialSchema(fixture()))

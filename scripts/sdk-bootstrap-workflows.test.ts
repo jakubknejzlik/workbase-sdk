@@ -125,14 +125,20 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
   const acceptance = steps.findIndex(step => step.run === 'bun run console:build && bun run test:list-v2-acceptance')
   expect(steps[acceptance + 1]).toEqual(completenessCheck)
   expect(steps[acceptance + 2]).toEqual(diagnosticUpload)
+  const budget = { name: 'List import instrumented budget', run: 'bun run test:list-import-budget',
+    env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-import-budget' } }
+  expect(steps[acceptance + 3]).toEqual(budget)
+  expect(steps.filter(step => step.run === budget.run)).toEqual([budget])
   for (const step of steps) {
     if (step.name === completenessName) expect(step).toEqual(completenessCheck)
     else if (step.name !== diagnosticUploadName) expect(step.if).toBeUndefined()
     const expectedEnv = step.run === 'bun run console:build && bun run test:list-v2-acceptance'
       ? { LIST_V2_OUTPUT: '${{ runner.temp }}/list-v2-acceptance', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
-      : privateTermsCommands.includes(step.run ?? '')
-        ? { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
-        : undefined
+      : step.run === 'bun run test:list-import-budget'
+        ? { LIST_V2_OUTPUT: '${{ runner.temp }}/list-import-budget' }
+        : privateTermsCommands.includes(step.run ?? '')
+          ? { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
+          : undefined
     expect(step.env).toEqual(expectedEnv)
     // The existing vocabulary secret belongs only in the exact env maps above.
     expect(JSON.stringify({ ...step, env: undefined })).not.toMatch(/secrets\s*[.\[]/i)

@@ -39,7 +39,7 @@ const seed = async () => {
     baseFingerprint: bundle.fingerprint, baseDependencyDigest: bundle.dependencyDigest }))
 }
 beforeEach(async () => {
-  scratch = registerTempDir(await mkdtemp(join(tmpdir(), 'wb-sdk-upgrade-')))
+  scratch = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'wb-sdk-upgrade-'))))
   await writeFile(join(scratch, 'package.json'), '{"type":"module"}\n')
   await copyHistoricalInstances(scratch)
   root = await realpath(join(scratch, 'examples/sample'))
