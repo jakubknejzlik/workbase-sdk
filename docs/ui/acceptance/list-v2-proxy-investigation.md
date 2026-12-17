@@ -106,3 +106,39 @@ Its response body/browser trace was not retained by that scratch probe; this is
 an explicit evidence gap. Subsequent diagnostic collection retains HAR/error
 artifacts and runs serially after builds. No restart-based or connection-reuse
 root cause is claimed for either occurrence.
+
+## #404 wrangler dev vs direct Miniflare (status: offline step only)
+
+Base commit: `bd2d434` (`main`). No product, harness, test-oracle or tolerance
+change; no retries added.
+
+### AC1 offline qualification (done)
+
+`cd packages/frontend-console && bunx --no-install playwright test -c playwright.list-v2.config.ts --list`
+loads the config, `e2e/runtime/setup.ts` and the diagnostics through the normal
+Playwright loader with no `.esm.preflight` module errors and reports
+`Total: 276 tests in 1 file`. Never anchor `--grep` with `^`; select cells by
+unanchored title text (e.g. `--grep "cs 1280"`) and confirm with `--list` first.
+
+The contextual-delete cells are `detail-context-actions.spec.ts`
+(`<locale>/<width>: contextual delete, …`, run through its own config), not
+`playwright.list-v2.config.ts`; the 1280 px cells are `en/1280` and `cs/1280`.
+
+### AC2–AC5 reproduction (NOT executed)
+
+Arm A (`wrangler dev`, current `e2e/runtime/setup.ts`) and arm B (direct
+Miniflare/workerd without the dev proxy) were **not run** in this authoring
+environment: `packages/frontend-console/dist` is not built and the sandbox grants
+no process/network resources for 2 × 2 × 10 browser runs. Per-arm counts are
+therefore **unknown**; no claim is made about the proxy layer or the product.
+
+Required next run (same revision, no retries, runs failing the ~20 s readiness
+budget excluded and reported):
+
+1. Build the console (`dist`), then arm A: 10× each of `en/1280` and `cs/1280`
+   via `playwright test --retries 0 --grep "contextual delete"` with `--list`
+   confirming exactly 1 test per cell.
+2. Arm B: the same cells with `setup.ts` swapped for a Miniflare instance
+   serving the same config, using the same readiness budget.
+3. Decide per AC3 (A ≥ 1 failure and B = 0 ⇒ dev-proxy layer) or AC4 (both fail ⇒
+   capture the UserWorker-side error).
