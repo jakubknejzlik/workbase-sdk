@@ -9,6 +9,8 @@ import { assertSdkArchives, assertSdkPackageNames, sdkArchives, sdkSource, write
 
 const assetFiles = ['index.html', 'assets/console.js', 'assets/console.css', 'locales/en.json', 'locales/cs.json', 'build-meta.json', 'LICENSE', 'NOTICE', 'assets/Alata-Regular.ttf', 'licenses/alata/OFL.txt']
 const assetPath = (file: string) => `packages/plugins/console/assets/${file}`
+const checkoutRoot = join(import.meta.dirname, '..')
+const trackedAssets = execFileSync('git', ['ls-files', '-z', '--', 'packages/plugins/console/assets'], { cwd: checkoutRoot, encoding: 'utf8' }).split('\0').filter(Boolean)
 
 function withSourceRepository(run: (root: string, git: (args: string[]) => string) => void) {
   const root = registerTempDir(mkdtempSync(join(tmpdir(), 'sdk-source-')))
@@ -24,6 +26,11 @@ function withSourceRepository(run: (root: string, git: (args: string[]) => strin
     writeFileSync(join(root, 'tsconfig.json'), '{}\n')
     writeFileSync(join(root, 'packages/core/src/index.ts'), 'export const value = 1\n')
     writeFileSync(join(root, 'packages/plugins/console/src/index.ts'), 'export {}\n')
+    // Mirror tracked release assets before staging the generated/ignored payloads.
+    for (const file of trackedAssets) {
+      mkdirSync(join(root, file, '..'), { recursive: true })
+      writeFileSync(join(root, file), readFileSync(join(checkoutRoot, file)))
+    }
     git(['add', '.'])
     git(['-c', 'user.name=SDK Test', '-c', 'user.email=sdk-test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture'])
     assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '')
@@ -34,6 +41,7 @@ function withSourceRepository(run: (root: string, git: (args: string[]) => strin
 
 function stageAssets(root: string) {
   for (const file of assetFiles) {
+    if (trackedAssets.includes(assetPath(file))) continue
     const path = join(root, assetPath(file))
     mkdirSync(join(path, '..'), { recursive: true })
     writeFileSync(path, file === 'assets/Alata-Regular.ttf' || file === 'licenses/alata/OFL.txt'
@@ -56,11 +64,29 @@ test('staged ignored console assets stay clean and every payload contributes to 
       const path = join(root, assetPath(file)), original = readFileSync(path)
       writeFileSync(path, 'changed ignored payload\n')
       assert.notEqual(sdkSource(root).contentHash, source.contentHash, file)
+      assert.equal(sdkSource(root).dirty, trackedAssets.includes(assetPath(file)), file)
       writeFileSync(path, original)
     }
     assert.deepEqual(writeSdkProvenance(root, source), { version: 1, ...source, archives: [] })
     assert.equal(JSON.parse(readFileSync(join(root, 'dist-sdk/PROVENANCE.json'), 'utf8')).dirty, false)
     assert.equal(git(['status', '--porcelain', '--untracked-files=all']), '')
+  })
+})
+
+test('mutating the tracked console font makes the source dirty and invalidates captured provenance', () => {
+  withSourceRepository((root, git) => {
+    stageAssets(root)
+    const font = assetPath('assets/Alata-Regular.ttf')
+    assert.ok(trackedAssets.includes(font))
+    assert.equal(git(['ls-files', '--', font]), font)
+    const source = sdkSource(root)
+    assert.ok(source.inputFiles.includes(font))
+    assert.equal(source.dirty, false)
+    writeFileSync(join(root, font), 'changed tracked font\n')
+    assert.equal(sdkSource(root).dirty, true)
+    assert.notEqual(sdkSource(root).contentHash, source.contentHash)
+    assert.throws(() => writeSdkProvenance(root, source), /Vstupy SDK se během balení změnily/)
+    assert.equal(existsSync(join(root, 'dist-sdk/PROVENANCE.json')), false)
   })
 })
 

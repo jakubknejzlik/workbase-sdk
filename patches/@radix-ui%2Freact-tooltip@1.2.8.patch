@@ -1,0 +1,28 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -359,7 +359,9 @@
+       if (context.trigger) {
+         const handleScroll = (event) => {
+           const target = event.target;
+-          if (target?.contains(context.trigger)) onClose();
++          // Preserve the keyboard tooltip while the browser reveals its focused trigger.
++          const keyboardFocused = document.activeElement === context.trigger && context.trigger.matches(":focus-visible");
++          if (target?.contains(context.trigger) && !keyboardFocused) onClose();
+         };
+         window.addEventListener("scroll", handleScroll, { capture: true });
+         return () => window.removeEventListener("scroll", handleScroll, { capture: true });
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -312,7 +312,9 @@
+       if (context.trigger) {
+         const handleScroll = (event) => {
+           const target = event.target;
+-          if (target?.contains(context.trigger)) onClose();
++          // Preserve the keyboard tooltip while the browser reveals its focused trigger.
++          const keyboardFocused = document.activeElement === context.trigger && context.trigger.matches(":focus-visible");
++          if (target?.contains(context.trigger) && !keyboardFocused) onClose();
+         };
+         window.addEventListener("scroll", handleScroll, { capture: true });
+         return () => window.removeEventListener("scroll", handleScroll, { capture: true });

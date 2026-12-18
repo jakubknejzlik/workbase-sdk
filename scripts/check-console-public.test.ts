@@ -166,3 +166,14 @@ it('checks exact Alata metadata/integrity and rejects mutations, renamed fonts a
     expect(() => scan(directory)).toThrow('unreviewed binary asset')
   } finally { cleanupTempDir(directory) }
 })
+it('terminology allows only exact SheetJS numeric format opcodes in built xlsx chunks', () => {
+  const chunk = 'packages/frontend-console/dist/assets/xlsx-example.js'
+  expect(inspectSource(chunk, 'const opcodes = { 95: "WORKSPACE", 285: "SAVE.WORKSPACE", 186: "GET.WORKSPACE" }')).toEqual([])
+  for (const [file, source] of [
+    ['packages/frontend-console/src/page.tsx', 'const opcodes = { 95: "WORKSPACE" }'],
+    [chunk, 'const copy = { label: "WORKSPACE" }'],
+    [chunk, 'const opcodes = { 94: "WORKSPACE" }'],
+    [chunk, 'const copy = "WORKSPACE"'],
+    ['packages/frontend-console/dist/assets/index.js', 'const opcodes = { 95: "WORKSPACE" }'],
+  ]) expect(inspectSource(file, source).some(finding => finding.code === 'terminology_forbidden')).toBe(true)
+})

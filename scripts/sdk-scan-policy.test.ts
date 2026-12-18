@@ -78,3 +78,37 @@ it('accepts only the exact upstream Alata at its source and packed identities', 
   }
   expect(() => assertBytes('packages/core/src/unrelated.bin', Buffer.from([0, 1, 2, 3]), reviewed)).toThrow('binary/encoded asset')
 })
+it('pins immutable SheetJS bundle bytes at reviewed asset identities', async context => {
+  const { existsSync, readdirSync } = await import('node:fs')
+  const dir = 'packages/frontend-console/dist/assets'
+  if (!existsSync(dir)) return context.skip('Console build is required; archive scanning remains mandatory after the build.')
+  const name = readdirSync(dir).find(name => /^xlsx-.*\.js$/.test(name))
+  if (!name) return context.skip('Console build has no SheetJS chunk yet.')
+  const bytes = readFileSync(`${dir}/${name}`)
+  const { assertBytes, withPolicyDataReviews } = await import('./lib/sdk-export-scan')
+  const reviewed = withPolicyDataReviews(policy)
+  for (const path of [`${dir}/${name}`, `packages/plugins/console/assets/assets/${name}`]) {
+    expect(() => assertBytes(path, bytes, reviewed)).not.toThrow()
+    expect(() => assertBytes(path, Buffer.concat([bytes, Buffer.from('\n')]), reviewed)).toThrow('integrity')
+  }
+  expect(() => assertBytes('packages/core/src/unrelated.js', bytes, reviewed)).toThrow()
+})
+
+
+it('reviews only the exact tooltip patch filename at all three identities', async () => {
+  const { assertBytes, withPolicyDataReviews } = await import('./lib/sdk-export-scan')
+  const reviewed = withPolicyDataReviews(policy)
+  const patch = 'patches/@radix-ui%2Freact-tooltip@1.2.8.patch'
+  for (const path of ['bun.lock', 'package.json', patch]) {
+    expect(() => assertBytes(path, readFileSync(resolve(import.meta.dirname, '..', path)), reviewed), path).not.toThrow()
+  }
+  const testPath = 'scripts/sdk-scan-policy.test.ts'
+  expect(() => assertBytes(testPath, readFileSync(resolve(import.meta.dirname, '..', testPath)), reviewed)).not.toThrow()
+  const unreviewed = ['patches/@x%2Fy', '1.0.0.patch'].join('@')
+  for (const path of ['bun.lock', 'package.json', unreviewed]) {
+    expect(() => assertBytes(path, Buffer.from(JSON.stringify(unreviewed)), reviewed), path).toThrow('unapproved email')
+  }
+  for (const name of [patch.replace('1.2.8', '1.2.9'), patch.replace('tooltip', 'other')]) {
+    expect(() => assertBytes(name, Buffer.from(''), reviewed), name).toThrow('unapproved email')
+  }
+})
