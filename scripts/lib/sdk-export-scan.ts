@@ -131,7 +131,7 @@ function assertText(path: string, text: string, policy: ScanPolicy, depth = 0, s
   const hostLines = hostText.split('\n'), ipLines = withoutSvgNumbers(text).split('\n')
   for (const [index, line] of text.split('\n').entries()) {
     if (customerTerms.test(line) && !policy.terms.some(review => matchesLine(review, path, line, index))) throw new Error(`customer/owner content: ${path}`)
-    const emailText = line.replaceAll('patches/sonner@2.0.7.patch', '').replaceAll('patches/@radix-ui%2Freact-select@2.2.6.patch', '').replaceAll('patches/wrangler@4.126.0.patch', '').replaceAll('patches/@radix-ui/react-select@2.2.6.patch', '')
+    const emailText = line.replaceAll('patches/sonner@2.0.7.patch', '').replaceAll('patches/@radix-ui%2Freact-select@2.2.6.patch', '').replaceAll('patches/@radix-ui%2Freact-tooltip@1.2.8.patch', '').replaceAll('patches/wrangler@4.126.0.patch', '').replaceAll('patches/@radix-ui/react-select@2.2.6.patch', '').replaceAll('patches/@radix-ui/react-tooltip@1.2.8.patch', '')
     for (const candidate of emailCandidates(emailText)) if (!allowedEmail.test(candidate) && !policy.emails?.some(review => review.value === candidate && matchesLine(review, path, line, index))) throw new Error(`unapproved email: ${path}: ${candidate}`)
     // IDs are forbidden everywhere, not only recognized configuration formats.
     for (const match of line.matchAll(hash)) if (match[0] !== '0'.repeat(32) && !policy.ids.some(review => review.value === match[0] && matchesLine(review, path, line, index))) throw new Error(`32-hex identifier: ${path}`)
@@ -216,9 +216,21 @@ export function assertAlataIntegrity(bytes: Buffer): void {
     throw new Error('Unreviewed Alata font/ttf integrity')
   }
 }
+// Reviewed immutable SheetJS 0.20.3 builds from the official integrity-pinned
+// tarball. Whole-file identity covers its public format GUIDs, namespace URIs
+// and encoded format tables, just as the font review covers its binary metadata.
+const sheetJsChunks: Record<string, string> = {
+  'packages/frontend-console/dist/assets/xlsx-CKwrMZHi.js': 'f895dd67a19c78f7cfa4069482c2f9bd4c754167dc8f9b15f11988e5358ee1ba',
+  'packages/plugins/console/assets/assets/xlsx-CKwrMZHi.js': 'f895dd67a19c78f7cfa4069482c2f9bd4c754167dc8f9b15f11988e5358ee1ba',
+  'packages/ui/dist/xlsx-BSxXi4Js.js': '22eedc79a203a2d22de98f2fd332d5ed668d7a164b1b943df4ed95e233521640',
+}
 export function assertBytes(path: string, bytes: Buffer, policy: ScanPolicy, depth = 0): void {
   if (customerTerms.test(path) && !policy.nameDigests.includes(reviewDigest(path))) throw new Error(`customer/owner filename: ${path}`)
   if (depth === 0 && (path === alataSourcePath || path === alataPackedPath)) { assertAlataIntegrity(bytes); return }
+  if (depth === 0 && /^packages\/(?:frontend-console\/dist\/assets|ui\/dist|plugins\/console\/assets\/assets)\/xlsx-[\w-]+\.js$/.test(path)) {
+    if (sheetJsChunks[path] !== createHash('sha256').update(bytes).digest('hex')) throw new Error(`Unreviewed SheetJS chunk integrity: ${path}`)
+    return
+  }
   const text = bytes.toString('utf8')
   if (bytes.includes(0) || !Buffer.from(text).equals(bytes)) throw new Error(`binary/encoded asset requires explicit review: ${path}`)
   const namePolicy = { ...policy, terms: policy.nameDigests.includes(reviewDigest(path)) ? [{ pathDigest: reviewDigest(path), lineDigest: reviewDigest(path), lineNumber: 1, reason: 'Exact reviewed vendor filename' }] : [] }

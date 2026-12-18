@@ -64,6 +64,10 @@ jobs:
           path: ${{ runner.temp }}/list-v2-acceptance/
           retention-days: 14
           if-no-files-found: warn
+      - name: List import instrumented budget
+        run: bun run test:list-import-budget
+        env:
+          LIST_V2_OUTPUT: ${{ runner.temp }}/list-import-budget
       - run: bun run test:mcp
       - run: bash scripts/sdk-pack.sh
         env:

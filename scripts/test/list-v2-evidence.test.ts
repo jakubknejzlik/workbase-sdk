@@ -81,6 +81,7 @@ it('verifies root and A1/A2/A3a hashes in a relocated evidence tree', async () =
     writeFileSync(join(root, relativePath), bytes)
     manifest[relativePath] = { relativePath, path: `/old-producer/${relativePath}`, sha256: createHash('sha256').update(bytes).digest('hex') }
   }
+  manifest.spec = { sha256: createHash('sha256').update(readFileSync(resolve('packages/frontend-console/e2e/list-import-acceptance.spec.ts'))).digest('hex') }
   writeFileSync(join(root, 'manifest.json'), JSON.stringify(manifest))
   expect(checkListV2Evidence(root)).toEqual({ captures: 4, matched: 4 })
 })
@@ -90,5 +91,28 @@ it.each(['missing', 'mismatch', 'traversal', 'empty'] as const)('fails visibly f
   const relativePath = mode === 'traversal' ? '../outside.png' : 'capture.png'
   if (mode === 'mismatch') writeFileSync(join(root, relativePath), 'changed bytes')
   writeFileSync(join(root, 'manifest.json'), JSON.stringify({ checks: { acceptance: { status: 'failed' } }, ...(mode === 'empty' ? {} : { A1: { capture: { relativePath, sha256: 'a'.repeat(64) } } }) }))
+  expect(() => checkListV2Evidence(root)).toThrow(/List v2 evidence incomplete/)
+})
+
+it('standard acceptance explicitly excludes reference and instrumented cases', () => {
+  const actual = run(`import config from './packages/frontend-console/playwright.list-v2.config.ts';
+    console.log(JSON.stringify({ reference: config.grepInvert.test('@reference'), instrumented: config.grepInvert.test('@instrumented'), ordinary: config.grepInvert.test('C2a B01') }));`, environment())
+  expect(actual).toEqual({ reference: true, instrumented: true, ordinary: false })
+})
+
+
+it.each(['wrong-source', 'malformed', 'extra-field', 'unknown-metadata'] as const)('rejects %s hash metadata without exempting capture validation', async mode => {
+  const { checkListV2Evidence } = await import('../check-list-v2-evidence')
+  const { createHash } = await import('node:crypto')
+  const { writeFileSync } = await import('node:fs')
+  const bytes = Buffer.from('synthetic capture')
+  writeFileSync(join(root, 'capture.png'), bytes)
+  const sourceHash = createHash('sha256').update(readFileSync(resolve('packages/frontend-console/e2e/list-import-acceptance.spec.ts'))).digest('hex')
+  const spec = mode === 'wrong-source' ? { sha256: 'a'.repeat(64) }
+    : mode === 'malformed' ? { sha256: 'invalid' }
+    : mode === 'extra-field' ? { sha256: sourceHash, relativePath: 'capture.png' } : undefined
+  const manifest = { captures: { one: { relativePath: 'capture.png', sha256: createHash('sha256').update(bytes).digest('hex') } },
+    ...(spec ? { spec } : { unrelated: { sha256: sourceHash } }) }
+  writeFileSync(join(root, 'manifest.json'), JSON.stringify(manifest))
   expect(() => checkListV2Evidence(root)).toThrow(/List v2 evidence incomplete/)
 })
