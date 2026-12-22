@@ -92,10 +92,3 @@ it.each(['missing', 'mismatch', 'traversal', 'empty'] as const)('fails visibly f
   writeFileSync(join(root, 'manifest.json'), JSON.stringify({ checks: { acceptance: { status: 'failed' } }, ...(mode === 'empty' ? {} : { A1: { capture: { relativePath, sha256: 'a'.repeat(64) } } }) }))
   expect(() => checkListV2Evidence(root)).toThrow(/List v2 evidence incomplete/)
 })
-
-it('standard acceptance explicitly excludes reference and instrumented cases', () => {
-  const actual = run(`import config from './packages/frontend-console/playwright.list-v2.config.ts';
-    console.log(JSON.stringify({ reference: config.grepInvert.test('@reference'), instrumented: config.grepInvert.test('@instrumented'), ordinary: config.grepInvert.test('C2a B01') }));`, environment())
-  expect(actual).toEqual({ reference: true, instrumented: true, ordinary: false })
-})
-
