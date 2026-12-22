@@ -83,11 +83,7 @@
     "a044b4c585e44a10b2746d78c0ddcc4f0cd476164feac28f580146bca1590ba3",
     "75f444149ee659bdde224a38b91814a1b1ffc636b430418ae2b63375e5c2e2e4",
     "9d31ffc6110af2fdded231d324522e1b4db1e5e422c2fbe72985135fa6a16453",
-    "432a0577e33ebbd1d57c7025b5e062657fb0af6dbb402f40ca7a48428754dc57",
-    "c331e8f4d9215bb913dd8b4fd8895fce7adf7ea8cb040d111228467eb0530447",
-    "2e4425110d582d232f6c960b263377fdceffcfaaf622f8daf1ed0ddfb2ddb51d",
-    "59c2c13aea71efa401467fe1119605a5653b30e04f6fb5b10494868c81571c71",
-    "a6cc445bd3c91a6caffaf38071545d19b80b86f75e2a1b36fd498b6b77d5aa36"
+    "432a0577e33ebbd1d57c7025b5e062657fb0af6dbb402f40ca7a48428754dc57"
   ],
   "terms": [
     {
@@ -725,42 +721,6 @@
       "lineDigest": "f5b88636a5e5a9b7d63a335662b5f5f4ad9cc2e939bfb1b0189ddb76fa4072a2",
       "lineNumber": 98,
       "reason": "Public npm dependency used to copy the existing SDK runtime into offline bridge fixtures; dependency attribution, not private owner content."
-    },
-    {
-      "pathDigest": "9e4dbca95e35575af9a723089becf12fe50cca28880ae6617894632560d12dcf",
-      "lineDigest": "2d31530dcb9f9772e6595d38c75a8bea1d85e3a8cb644853423d3868042a8b9d",
-      "lineNumber": 28,
-      "reason": "Shared list export component re-export or synthetic unit test import; preserved vendor provenance."
-    },
-    {
-      "pathDigest": "8e4f7b1e6441147320f6debed024e76084999361e35272f40bb8f4dbbd365c41",
-      "lineDigest": "ee00bf649df7107e00a8f677f191d79097a0bd00fe5ddce1d06591d3af782713",
-      "lineNumber": 4,
-      "reason": "Shared list export component re-export or synthetic unit test import; preserved vendor provenance."
-    },
-    {
-      "pathDigest": "8e4f7b1e6441147320f6debed024e76084999361e35272f40bb8f4dbbd365c41",
-      "lineDigest": "65d1e689aac2a962d346c808df7cd0e3bf9907eed2b41767d1203ce38a886748",
-      "lineNumber": 5,
-      "reason": "Shared list export component re-export or synthetic unit test import; preserved vendor provenance."
-    },
-    {
-      "pathDigest": "8e4f7b1e6441147320f6debed024e76084999361e35272f40bb8f4dbbd365c41",
-      "lineDigest": "e92747812db9acbcf9466527653c8c7ab8527ac661da672a1877b9a1136d183c",
-      "lineNumber": 6,
-      "reason": "Shared list export component re-export or synthetic unit test import; preserved vendor provenance."
-    },
-    {
-      "pathDigest": "8e4f7b1e6441147320f6debed024e76084999361e35272f40bb8f4dbbd365c41",
-      "lineDigest": "db360af3f958a5f152d9c7bb89d796800a4738e238f651bccbfd8e803695700d",
-      "lineNumber": 7,
-      "reason": "Shared list export component re-export or synthetic unit test import; preserved vendor provenance."
-    },
-    {
-      "pathDigest": "8e4f7b1e6441147320f6debed024e76084999361e35272f40bb8f4dbbd365c41",
-      "lineDigest": "28c1a0ca49264ddabf03aeb4a4e9a1455a1c33692e5841781ee698c214bd804a",
-      "lineNumber": 8,
-      "reason": "Shared list export component re-export or synthetic unit test import; preserved vendor provenance."
     }
   ],
   "ids": [
@@ -776,7 +736,7 @@
       "value": "00000000000000000000000000000029",
       "reason": "Synthetic local-only database identifier in neutral runtime/template fixtures; not an account ID.",
       "line": "      kv_namespaces: [{ binding: 'AUDIT_KV', id: '00000000000000000000000000000029' }],",
-      "lineNumber": 18
+      "lineNumber": 17
     },
     {
       "path": "packages/mcp/test/data/fixture.ts",
