@@ -9,7 +9,7 @@ import { capabilities } from '../../../core/src/capabilities'
 import { coreConsoleContribution } from '../../../core/src/console-contribution'
 import { validateCalendarViews } from '../../../core/src/calendar-display'
 import { validateFormDisplay } from '../../../core/src/form-display'
-import { validateDetailDisplay } from '../../../core/src/detail-display'
+import { validateDetailDisplay, validateDetailPrimaryAction } from '../../../core/src/detail-display'
 import { validatePageActions } from './page-actions'
 import { consolePageActions, consolePresentation } from '../../../core/src/console-presentation'
 import { consoleAuthorization } from '../../../core/src/console-authorization'
@@ -57,7 +57,7 @@ export function validateConsole(config: InstanceConfig, context?: ConsoleValidat
     validateFormDisplay(entity, config.entities[entity], part.entities![entity])
     if (part.entities![entity].list) normalizeListConfig(config, entity, part.entities![entity].list)
     const detail = part.entities![entity].detail
-    if (detail !== undefined) validateDetailDisplay(config, entity, detail)
+    if (detail !== undefined) { validateDetailDisplay(config, entity, detail); validateDetailPrimaryAction(config, entity, detail, context?.commands) }
   }
 }
 

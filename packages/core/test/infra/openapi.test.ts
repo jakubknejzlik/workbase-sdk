@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, cp, readFile, writeFile, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -231,9 +231,10 @@ it('checks private vocabulary over the committed fixture with loadPrivateTerms',
 })
 it('CLI detects missing, stale and edited-field drift; check never writes; --write repairs', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'workbase-openapi-'))
-  // Keep package resolution inside the worktree when importing copied config modules.
-  const temp = resolve('packages/core/test/fixtures', directory.split('/').at(-1)!)
+  // Keep disposable fixture copies in TMPDIR; retain workspace package resolution.
+  const temp = directory
   try {
+    await symlink(resolve('node_modules'), join(temp, 'node_modules'), 'dir')
     await cp(root, temp, { recursive: true })
     const args = ['--config', join(temp, 'config.ts')]
     const original = await readFile(join(temp, 'openapi.json'), 'utf8')
@@ -246,7 +247,7 @@ it('CLI detects missing, stale and edited-field drift; check never writes; --wri
     expect(await runOpenApiCli([...args, '--write'])).toBe(0)
     expect(await runOpenApiCli(args)).toBe(0)
     await expect(runOpenApiCli(['--live', 'https://example.test', '--write'])).rejects.toThrow('Usage')
-  } finally { await rm(temp, { recursive: true, force: true }); await rm(directory, { recursive: true, force: true }) }
+  } finally { await rm(directory, { recursive: true, force: true }) }
 })
 it('the literal loader fixture has the same worker/account public schema and policy as the runtime fixture', async () => {
   const { config, configHash } = await loadConfig(join(root, 'config.ts'))

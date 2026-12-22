@@ -20,6 +20,7 @@ const cell = z.discriminatedUnion('kind', [
 export const listInputSchema = z.strictObject({
   columns: z.array(z.union([identifier, z.strictObject({ field: identifier, label: label.optional(), secondary: identifier.optional(), cell: cell.optional(), defaultVisible: z.boolean().optional() })])).optional(),
   relatedColumns: z.record(identifier, z.strictObject({ via: identifier, field: identifier })).optional(),
+  export: z.boolean().optional(),
   compact: z.boolean().optional(), mobileCards: z.boolean().optional(),
   defaultSort: z.strictObject({ key: identifier, direction: z.enum(['asc', 'desc']) }).optional(),
   pageSize: z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(50), z.literal(100)]).optional(),

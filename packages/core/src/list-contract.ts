@@ -11,6 +11,8 @@ export interface ListFilter { kind: ListFilterKind; label?: string; placement: L
 export interface ListConfig {
   columns?: ListColumn[]
   relatedColumns?: Record<string, { via: string; field: string }>
+  /** Enable authorized CSV/XLSX exports; omitted means false. */
+  export?: boolean
   compact?: boolean; mobileCards?: boolean
   defaultSort?: { key: string; direction: 'asc' | 'desc' }
   pageSize?: 10 | 20 | 30 | 50 | 100

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import type { InstanceConfig } from './config'
+import type { CommandRegistry } from './commands'
+import { primaryRowCommand } from './detail-primary-action'
 import { detailSectionsSchema, validateDetailLayout } from './detail-layout'
 
 const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/)
@@ -10,6 +12,7 @@ const item = z.union([identifier, z.strictObject({
 /** Labels/composite values use the entity's SR-61 ts-query expression, never a browser composer. */
 export const detailDisplaySchema = z.strictObject({
   inlineEdit: z.boolean().optional(),
+  primaryAction: z.strictObject({ command: z.string().min(1) }).optional(),
   lists: z.record(identifier, z.strictObject({ entity: identifier, label: z.string().min(1),
     bind: z.strictObject({ field: identifier, record: z.literal('id') }), columns: z.array(identifier).min(1).optional(), create: z.boolean().optional(),
   })).optional(),
@@ -56,4 +59,15 @@ export function validateDetailDisplay(config: Pick<InstanceConfig, 'entities'>, 
     const target = config.entities[entity.relations[relation]?.entity]
     if (!target || [...hint.columns, ...hint.defaultSort ? [hint.defaultSort.key] : []].some(field => !['id', 'organization_id', 'created_at', 'updated_at', 'version'].includes(field) && !Object.hasOwn(target.fields, field))) throw new Error(`Invalid UI detail relation: ${name}.${relation}`)
   }
+}
+
+/** Validate after registry composition, before HTTP mounting; plugin contributions use this boundary too. */
+export function validateDetailPrimaryAction(config: Pick<InstanceConfig, 'commands'>, entity: string, detail: { primaryAction?: { command: string } }, commands?: CommandRegistry) {
+  const name = detail.primaryAction?.command
+  if (!name) return
+  const command = commands?.get(name)
+  if (!command || !config.commands.includes(name)) throw new Error(`Unknown UI detail primary action command: ${entity}.${name}`)
+  let eligible: string | undefined
+  if (!('system' in command.permission)) eligible = primaryRowCommand({ ...command, permission: command.permission, inputSchema: z.toJSONSchema(command.input, { io: 'input' }) }, entity)
+  if (!eligible) throw new Error(`Ineligible UI detail primary action: ${entity}.${name}; requires an existing row command with exactly one scalar reference and no delete in permission, additionalPermissions or ui.replacesCrud`)
 }

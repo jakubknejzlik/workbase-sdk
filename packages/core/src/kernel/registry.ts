@@ -1,3 +1,4 @@
+import { validateDetailPrimaryAction } from '../detail-display'
 import { assertSchemaLockBound } from '../schema/revision'
 import { workerAccessCommands } from '../worker-access-actions'
 import { bindActionPolicy } from '../record-actions'
@@ -87,6 +88,7 @@ export class KernelRegistry {
     if (config.effectiveAccess) { this.config.effectiveAccess = config.effectiveAccess; validatePolicies(this.config) }
     const generatedCommands = [...userLinkCommands(this.config), ...workerAccessCommands(this.config, env)]
     const validationContext = Object.freeze({ commands: createCommandRegistry([...commands, ...generatedCommands]) })
+    for (const [entity, hints] of Object.entries(this.config.ui?.entities ?? {})) if (hints.detail) validateDetailPrimaryAction(this.config, entity, hints.detail, validationContext.commands)
     this.providers.get('console')?.[0]?.validateConsole?.(this.config, validationContext)
     for (const command of generatedCommands) {
       commands.push(command)

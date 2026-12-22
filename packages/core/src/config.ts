@@ -6,6 +6,7 @@ import { coreEnums, type CoreRole } from './query/enum-values'
 import { z } from 'zod'
 import { calendarViewsSchema, validateCalendarViews } from './calendar-display'
 import { Q, Fn as LibraryFn, Cond, type ISequelizable, type ISerializable } from '@jakub.knejzlik/ts-query'
+import { reservedEntities } from './system-entities'
 import { DISPLAY_VALUE, isExpression, validateComputedExpressions, expressionError } from './query/expressions'
 import { validateLabelExpressions } from './query/labels'
 import type { WorkbasePlugin } from './kernel/plugin'
@@ -127,7 +128,7 @@ type ParsedInput = z.input<typeof schema>
 type InputUI = NonNullable<ParsedInput['ui']>
 export type InstanceInput = Omit<ParsedInput, 'ui'> & { ui?: Omit<InputUI, 'entities'> & { entities: Record<string, Omit<InputUI['entities'][string], 'list'> & { list?: ListInput }> } }
 export type Operation = 'read' | 'create' | 'update' | 'delete'
-export const reservedEntities = new Set(['users', 'organizations', 'memberships', 'sessions', 'invitations', 'email_outbox', 'audit_outbox', 'security_log', 'idempotency_keys', 'instance_meta', 'webhook_deliveries', 'audit_events', 'd1_migrations', 'identities', 'access_tokens', 'user', 'session', 'account', 'verification', 'rateLimit', 'identity_link_grants', '_plugin_migrations'])
+export { reservedEntities } from './system-entities'
 type InstanceDefinitionInput = Omit<ShorthandInput, 'roles' | 'entities' | 'permissions' | 'baseline'> & { roles?: string[]; entities?: ShorthandInput['entities']; permissions?: ShorthandInput['permissions'] }
 export function defineInstance(input: InstanceDefinitionInput): InstanceConfig {
   const config = input as InstanceConfig
