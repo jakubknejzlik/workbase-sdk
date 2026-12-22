@@ -150,6 +150,26 @@ Per-arm/cell counts (pass / fail / HTTP 500 / excluded) are printed in the job l
 and in `summary.json`; failing runs keep `worker.log`, process events and traces
 as the `proxy-investigation-*` artifact (UserWorker-side output for AC4).
 
+#### Run 50114842340 (inconclusive)
+
+Job `proxy-investigation` on PR #405 head `d93e16d4383ce0aaa2edf121adbcb300b75dbd23`;
+`summary.json` names commit `8ad40004cd45c01d828a46acdef74c4d590e75ff`. 10 runs per
+arm/cell, no retries.
+
+| Arm / cell | pass | fail | HTTP 500 | excluded |
+| --- | --- | --- | --- | --- |
+| A en/1280 (wrangler dev) | 10 | 0 | 0 | 0 |
+| A cs/1280 (wrangler dev) | 10 | 0 | 0 | 0 |
+| B en/1280 (direct Miniflare) | 0 | 0 | 0 | 10 |
+| B cs/1280 (direct Miniflare) | 0 | 0 | 0 | 10 |
+
+Arm A did not reproduce the 500, so there is no UserWorker-side error. All 20 B runs
+were excluded: the runtime never started (`MiniflareCoreError [ERR_VALIDATION]`,
+miniflare 5.20260907.0-alpha) because worker options were passed at top level instead
+of inside `workers: [...]`. The run is inconclusive. Fix: worker options moved into
+`workers: [...]` in `direct-miniflare.ts`; `proxy-investigation.ts` now exits non-zero
+when an arm/cell has 0 counted runs. Results on the new head are quoted from its CI log.
+
 Results (to be quoted from the CI job log on the exact PR head; run link added
 after the job completes):
 

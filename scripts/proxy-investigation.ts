@@ -52,3 +52,10 @@ for (const arm of arms) for (const cell of cells) {
 writeFileSync(join(output, 'summary.json'), JSON.stringify({ commit, runsPerCell: runs, counts, results }, null, 2) + '\n')
 console.log(`\n#404 summary (commit ${commit}, ${runs} runs per arm/cell, no retries)`)
 console.table(counts)
+
+// Guard: an arm/cell without a single counted run is inconclusive, not a result.
+const empty = Object.entries(counts).filter(([, c]) => c.pass + c.fail === 0).map(([k]) => k)
+if (empty.length) {
+  console.error(`#404 inconclusive: 0 counted runs for ${empty.join(', ')} (all excluded by qualification)`)
+  process.exit(1)
+}

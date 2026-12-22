@@ -17,9 +17,13 @@ const outdir = resolve(dirname(configPath), 'bundle')
 execFileSync('bun', ['x', '--no-install', 'wrangler', 'deploy', '--dry-run', '--config', configPath, '--outdir', outdir], { stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })
 const { workerOptions } = unstable_getMiniflareWorkerOptions(configPath)
 const miniflare = new Miniflare({
-  ...(workerOptions as object),
-  name: config.name, modules: true, scriptPath: resolve(outdir, 'index.js'),
-  modulesRoot: outdir, host: '127.0.0.1', port: Number(port), defaultPersistRoot: resolve(persist, 'v3'),
+  // Miniflare 5 takes per-worker options inside workers[]; only server options stay top-level.
+  workers: [{
+    ...(workerOptions as object),
+    name: config.name, modules: true, scriptPath: resolve(outdir, 'index.js'),
+    modulesRoot: outdir,
+  }],
+  host: '127.0.0.1', port: Number(port), defaultPersistRoot: resolve(persist, 'v3'),
 })
 await miniflare.ready
 console.log(`Direct Miniflare ready on 127.0.0.1:${port}`)
