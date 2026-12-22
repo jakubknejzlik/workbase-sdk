@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { Locale } from 'date-fns'
 export { cs, enUS } from 'date-fns/locale'
-export interface FieldUI { kind?: 'input' | 'textarea' | 'select' | 'boolean' | 'number' | 'date' | 'datetime' | 'time' | 'colour'; span?: 'half' | 'full'; section?: string; hidden?: boolean }
+export interface FieldUI { kind?: 'input' | 'textarea' | 'select' | 'boolean' | 'number' | 'date' | 'datetime' | 'time' | 'colour'; span?: 'half' | 'full'; section?: string; collapsed?: boolean; hidden?: boolean }
 export interface RegistrySchema { type?: string | string[]; properties?: Record<string, any>; required?: string[]; 'x-ui'?: { fieldOrder?: string[] }; [key: string]: any }
 export const fieldSpec = (raw: any): any => {
   const spec = raw.anyOf?.find((item: any) => item.type !== 'null') ?? raw

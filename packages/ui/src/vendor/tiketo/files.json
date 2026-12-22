@@ -727,5 +727,41 @@
       "added": 15,
       "removed": 108
     }
+  },
+  "components/data-table/DataTableExportButton.tsx": {
+    "source": "packages/ui/src/components/data-table/DataTableExportButton.tsx",
+    "kind": "host-adapter",
+    "sourceSha256": "61e0f848a11e776f08aed4ee4e894332fed8d3b5c0a5852b58989f3e78d799b7",
+    "diff": {
+      "added": 46,
+      "removed": 64
+    }
+  },
+  "components/data-table/export/exportCsv.ts": {
+    "source": "packages/ui/src/components/data-table/export/exportCsv.ts",
+    "kind": "host-adapter",
+    "sourceSha256": "2dbb3af48e9063209fdb5c68bc898292205425a66d0724abd91c84d73523f119",
+    "diff": {
+      "added": 2,
+      "removed": 2
+    }
+  },
+  "components/data-table/export/exportUtils.ts": {
+    "source": "packages/ui/src/components/data-table/export/exportUtils.ts",
+    "kind": "host-adapter",
+    "sourceSha256": "aa0dbba3701018d10fde18611bccf273d277f3b87f28bc25e7f2a1702bb3b030",
+    "diff": {
+      "added": 7,
+      "removed": 13
+    }
+  },
+  "components/data-table/export/exportXlsx.ts": {
+    "source": "packages/ui/src/components/data-table/export/exportXlsx.ts",
+    "kind": "host-adapter",
+    "sourceSha256": "191c3168cf92408d8d3f3f9ea6359d86b3af1beb91d98ce967b169bacd5d7b18",
+    "diff": {
+      "added": 5,
+      "removed": 3
+    }
   }
 }

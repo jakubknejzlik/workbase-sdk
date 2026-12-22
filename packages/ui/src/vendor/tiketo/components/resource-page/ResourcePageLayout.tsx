@@ -24,9 +24,9 @@ export function ResourcePageLayout({
 }: ResourcePageLayoutProps) {
   return (
     <div className="space-y-4 min-w-0">
-      <div className="flex flex-wrap justify-between items-center gap-2 min-h-10">
+      <div data-resource-header="" className="flex flex-wrap justify-between items-center gap-2 min-h-10">
         <h1 tabIndex={-1} className="text-2xl font-bold min-w-0 [overflow-wrap:anywhere]">{title}</h1>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div data-resource-actions="" className="flex min-w-0 flex-wrap items-center gap-2">
           {headerActions}
           {actionLabel && onAction && (
             actionDisabled && actionDisabledTooltip ? (
