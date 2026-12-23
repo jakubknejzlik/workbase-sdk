@@ -438,3 +438,16 @@ it('U09 write starts keep >=200ms spacing even when row bookkeeping consumes tim
   expect(starts).toHaveLength(12)
   for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(200)
 })
+it('U09 any 1000 ms window holds at most 5 starts with a 50 ms reserve (reads, refresh and writes)', async () => {
+  let time = 0
+  const starts: number[] = []
+  const { controller } = make('name\n' + Array.from({ length: 14 }, (_, i) => `win-${i}`).join('\n'), 'create', {
+    now: () => time, wait: async ms => { time += ms },
+    write: async path => { starts.push(time); return { id: path.split('/').at(-1) ?? 'id' } },
+  })
+  await controller.prepare()
+  await controller.confirm(false)
+  expect(starts).toHaveLength(14)
+  // 200 ms spacing alone would allow 6 starts exactly 1000 ms apart.
+  for (let i = 5; i < starts.length; i++) expect(starts[i] - starts[i - 5]).toBeGreaterThanOrEqual(1050)
+})
