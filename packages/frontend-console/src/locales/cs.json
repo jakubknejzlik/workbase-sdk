@@ -720,5 +720,7 @@
   "listMessageBody": "Text zprávy",
   "listReviewMessage": "Zkontrolovat návrh",
   "listMessagePreviewOnly": "Pouze náhled. Žádná zpráva se neodesílá.",
-  "listView": "Zobrazení"
+  "listView": "Zobrazení",
+  "listExportFailed": "Export se nezdařil. Zkuste to znovu.",
+  "listExportLimit": "Export překračuje povolený počet řádků. Upřesněte filtry."
 }

@@ -697,5 +697,7 @@
   "listMessageBody": "Message",
   "listReviewMessage": "Review draft",
   "listMessagePreviewOnly": "Preview only. No message is sent.",
-  "listView": "View"
+  "listView": "View",
+  "listExportFailed": "Export failed. Please try again.",
+  "listExportLimit": "Export exceeds the row limit. Narrow the filters."
 }

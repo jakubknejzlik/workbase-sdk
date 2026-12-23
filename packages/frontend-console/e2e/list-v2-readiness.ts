@@ -22,6 +22,13 @@ export async function sdkStylesheetReady(page: Page) {
     `SDK stylesheet readiness: stylesheet response must succeed: ${JSON.stringify(statuses)}`).toBe(true)
   await expect.poll(() => page.evaluate(urls => {
     const element = document.querySelector('[data-slot="list-page"]')
+    if (!element) {
+      const detail = document.querySelector('[data-slot="detail-page"]')
+      if (!detail || !urls.every(url => Array.from(document.styleSheets).some(sheet => sheet.href === url))) return false
+      // SDK DetailPage uses min-w-0 and py-4; horizontal inset is owned by the page shell (R4 38feb2f).
+      const style = getComputedStyle(detail)
+      return style.minWidth === '0px' && style.paddingTop === '16px' && style.paddingBottom === '16px'
+    }
     if (!element || !urls.every(url => Array.from(document.styleSheets).some(sheet => sheet.href === url))) return false
     // The SDK list container uses min-w-0 and overflow-hidden. UA styles do not.
     const style = getComputedStyle(element)
