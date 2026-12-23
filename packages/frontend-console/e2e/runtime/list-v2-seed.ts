@@ -10,7 +10,7 @@ try {
   await bootstrap(proxy.env.DB, config)
   await proxy.env.DB.exec("INSERT INTO organizations VALUES ('org-a','Synthetic access workspace')")
   const now = seedTime
-  for (const [id, role, name] of [['admin', 'admin', 'Owner Example'], ['staff', 'staff', 'Staff Example'], ['linked', 'staff', 'Linked Example'], ['export-reader', 'export_reader', 'Reader Example']]) {
+  for (const [id, role, name] of [['admin', 'admin', 'Owner Example'], ['staff', 'staff', 'Staff Example'], ['linked', 'staff', 'Linked Example']]) {
     await proxy.env.DB.prepare("INSERT INTO users (id,organization_id,email,name,role,created_at,updated_at) VALUES (?,'org-a',?,?,?,?,?)").bind(id, `${id}@example.test`, name, role, now, now).run()
     await proxy.env.DB.prepare('INSERT INTO "user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES (?,?,?,1,?,?)').bind(id, name, `${id}@example.test`, now, now).run()
     await proxy.env.DB.prepare('INSERT INTO identity_profiles (user_id,first_name,last_name,updated_at) VALUES (?,?,?,?)').bind(id, name.split(' ')[0], name.split(' ')[1], now).run()

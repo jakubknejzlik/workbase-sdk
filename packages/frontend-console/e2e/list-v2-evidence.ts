@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, readdirSync } from
 import { tmpdir } from 'node:os'
 import { resolve, join, relative } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
-import { cleanConsoleDirectory } from './runtime/list-build'
 export const scratchRoot = tmpdir()
 export const output = resolve(process.env.LIST_V2_OUTPUT ?? mkdtempSync(join(scratchRoot, 'list-v2-acceptance-')))
 const repository = resolve(import.meta.dirname, '../../..')
@@ -21,11 +20,11 @@ export function record(section: string, key: string, value: unknown) {
   manifest[section] = { ...manifest[section], [key]: value }
   writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n')
 }
-export function provenance(browserVersion: string, buildDirectory = cleanConsoleDirectory) {
+export function provenance(browserVersion: string) {
   record('provenance', 'run', {
     commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim(),
     workingTreeDiffSha256: hash(execFileSync('git', ['diff', 'HEAD'], { cwd: repository })),
-    buildDirectory, buildSha256: assetHash(buildDirectory), browserVersion,
+    buildSha256: assetHash(join(repository, 'packages/frontend-console/dist')), browserVersion,
     referenceZipSha256: 'f95b87d93e814b41f1d8856b1063b9bb1b23237cb9147a2145dd7194e167a2f0',
     fixtureSha256: assetHash(join(repository, 'packages/frontend-console/e2e/runtime')),
     locale: 'en', generatedRoute: '/o/org-a/e/worker',
