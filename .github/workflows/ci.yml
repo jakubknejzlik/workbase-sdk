@@ -13,9 +13,11 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    # Green run 45249397779 took 77.8 min; cancelled runs 45268109310/45268054669
-    # were ×1.42–1.61 slower with no test failures. 150 min covers ~×1.9.
-    timeout-minutes: 150
+    # Run 51395348480 attempt 1 hit the former 150 min limit with no test failure:
+    # setup..invariants ~1m14s, test 27m39s, List v2 acceptance 42m43s, List import
+    # budget 4m08s, test:mcp 72m40s, sdk-pack.sh cancelled after 1m44s (150m12s total).
+    # Remaining steps need a few minutes; 210 min leaves ~×1.3 headroom.
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
