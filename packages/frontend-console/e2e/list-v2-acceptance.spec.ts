@@ -2339,6 +2339,8 @@ test.describe('Export multi-page runtime', () => {
     await page.getByRole('button', { name: copy.listExport, exact: true }).click()
     await expect(page.getByRole('menuitem', { name: /only selection|jen výběr/ })).toHaveCount(0)
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: copy.listExport, exact: true })).toBeFocused()
     const first = page.getByRole('checkbox', { name: copy.listSelectRow.replace('{{id}}', `multi-${count}-001`), exact: true })
     await first.focus(); await page.keyboard.press('Space'); await expect(first).toBeChecked()
     const pageBox = page.getByRole('checkbox', { name: copy.listSelectPage, exact: true })
