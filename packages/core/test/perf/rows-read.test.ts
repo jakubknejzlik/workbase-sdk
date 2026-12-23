@@ -6,7 +6,9 @@ import { resolveActor, requireScope } from '../../src/authorization'
 import type { Scope } from '../../src/types'
 import { executeQuery, type QueryLog } from '../../src/query/executor'
 import { setup, insertDomain, runtime } from '@workbasehq/test-support/helpers'
-import { SIZES, measure, assertWithinBudget, type Operation } from './rows-read-budget'
+import { dispatchWebhooks } from '../../src/relay'
+import { relayMetrics } from '../../src/ops'
+import { SIZES, measure, assertWithinBudget, countingDb, type Operation } from './rows-read-budget'
 
 // Rows-read regression guard. D1 bills `meta.rows_read` (rows scanned), not rows returned,
 // so every operation is measured as the sum over all its statements. Run: `bun run test:perf`.
@@ -22,6 +24,10 @@ async function seed(jobs: number) {
   await env.DB.prepare('DELETE FROM clients WHERE organization_id=?').bind('org-a').run()
   const clients = Array.from({ length: 10 }, (_, i) => env.DB.prepare("INSERT INTO clients(id,organization_id,name,created_at,updated_at) VALUES (?,'org-a',?,datetime('now'),datetime('now'))").bind(`perf-client-${i}`, `Client ${i}`))
   await env.DB.batch(clients)
+  // Delivered webhook history grows with usage; the scheduled poll must not scan it.
+  await env.DB.prepare('DELETE FROM webhook_deliveries').run()
+  const hist = Array.from({ length: jobs }, (_, i) => env.DB.prepare("INSERT INTO webhook_deliveries(event_id,organization_id,payload,state,next_attempt_at) VALUES (?,'org-a','{}','delivered','2020-01-01T00:00:00.000Z')").bind(`perf-evt-${i}`))
+  for (let i = 0; i < hist.length; i += 50) await env.DB.batch(hist.slice(i, i + 50))
   const rows = Array.from({ length: jobs }, (_, i) => env.DB.prepare("INSERT INTO jobs(id,organization_id,title,client_id,priority,status,created_at,updated_at) VALUES (?,'org-a',?,?,?,?,datetime('now'),datetime('now'))")
     .bind(`perf-job-${String(i).padStart(6, '0')}`, i % 7 ? `Other ${i}` : `Match ${i}`, `perf-client-${i % 10}`, i % 3 ? 'low' : 'high', i % 5 ? 'draft' : 'done'))
   for (let i = 0; i < rows.length; i += 50) await env.DB.batch(rows.slice(i, i + 50))
@@ -34,6 +40,13 @@ const operations: Record<Operation, () => Promise<QueryLog>> = {
   'list-search': () => run({ entity: 'jobs', select: ['id'], limit: 20, search: { text: 'match', fields: ['title'] } }),
   'list-total': () => run({ entity: 'jobs', select: ['id'], limit: 20, includeTotal: true }),
   'dashboard-count-by-status': () => run({ entity: 'jobs', select: ['id'], limit: 1, includeTotal: true, where: { status: { eq: 'done' } } }),
+  // Scheduled work: the only D1 reads outside request handlers are the */5 relay (dispatchWebhooks + relayMetrics).
+  'scheduled-relay-poll': async () => {
+    const { db, read } = countingDb(env.DB)
+    await dispatchWebhooks({ ...runtime(), DB: db } as never); await relayMetrics({ ...runtime(), DB: db } as never)
+    const { rowsRead, statements } = read()
+    return { rowsRead, statementCount: statements, resultRows: 0, errorCode: null } as QueryLog
+  },
 }
 
 for (const size of SIZES) describe(`${size} rows`, () => {
@@ -52,17 +65,19 @@ it('trips the budget on a deliberate regression (unindexed scan, constant result
   const scan = await run({ entity: 'jobs', select: ['id'], limit: 20, search: { text: 'zzz-no-match-but-scans', fields: ['title'] } })
   expect(scan.resultRows).toBe(0)
   expect(() => assertWithinBudget('list-first-page', SIZES[1], scan)).toThrow(/rows-read budget/)
+  console.info(`perf-regression-tripped ${JSON.stringify({ name: 'unindexed-scan', rowsRead: scan.rowsRead, resultRows: scan.resultRows, budget: 'list-first-page' })}`)
 })
 it('trips the budget on repeated reads (statement multiplier, constant result size)', async () => {
   await seed(SIZES[0])
   const once = await operations['list-first-page']()
   const repeated: QueryLog = { ...once, rowsRead: (once.rowsRead ?? 0) * 10, statementCount: once.statementCount * 10 }
   expect(() => assertWithinBudget('list-first-page', SIZES[0], repeated)).toThrow(/rows-read budget/)
+  console.info(`perf-regression-tripped ${JSON.stringify({ name: 'repeated-reads', rowsRead: repeated.rowsRead, statements: repeated.statementCount, budget: 'list-first-page' })}`)
 })
 it('fails closed when D1 reports no rows_read', () => {
   expect(() => assertWithinBudget('list-first-page', SIZES[0], { rowsRead: null } as QueryLog)).toThrow(/rows_read/)
 })
-it.each(['list-first-page', 'list-relation-labels', 'list-filtered'] as const)('%s rows read do not grow with table size', async name => {
+it.each(['list-first-page', 'list-relation-labels', 'list-filtered', 'scheduled-relay-poll'] as const)('%s rows read do not grow with table size', async name => {
   const reads: number[] = []
   for (const size of SIZES) { await seed(size); reads.push((await operations[name]()).rowsRead ?? Infinity) }
   expect(reads[1], `rows_read ${reads.join(' -> ')}`).toBeLessThanOrEqual(reads[0] * 1.5 + 10)

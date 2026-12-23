@@ -64,6 +64,21 @@ jobs:
           path: ${{ runner.temp }}/list-v2-acceptance/
           retention-days: 14
           if-no-files-found: warn
+      - name: D1 rows-read perf check (per-operation metrics + deliberate regressions)
+        run: |
+          set -o pipefail
+          WORKBASE_PERF_REPORT=1 bun run test:perf 2>&1 | tee "$RUNNER_TEMP/perf.log"
+          bun scripts/perf-report.ts "$RUNNER_TEMP/perf-report.json" < "$RUNNER_TEMP/perf.log"
+      - name: Upload D1 rows-read report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: d1-rows-read-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/perf-report.json
+            ${{ runner.temp }}/perf.log
+          retention-days: 14
+          if-no-files-found: warn
       - run: bun run test:mcp
       - run: bash scripts/sdk-pack.sh
         env:
