@@ -32,7 +32,9 @@ export default async function setup(fixture = { worker: 'worker.ts', seed: 'seed
       cleanupTempDir(directory)
     }
     try {
-      child = spawn('bun', ['x', '--no-install', 'wrangler', 'dev', '--local', '--config', configPath, '--persist-to', persist, '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0'], { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...diagnostics.environment, WRANGLER_REGISTRY_PATH: resolve(directory, 'registry'), CLOUDFLARE_SEND_METRICS: 'false', WRANGLER_SEND_METRICS: 'false' } })
+      // #404: W29_ARM=miniflare serves the same fixture via Miniflare directly (no dev proxy).
+      const direct = process.env.W29_ARM === 'miniflare'
+      child = spawn('bun', direct ? [resolve(import.meta.dirname, 'direct-miniflare.ts'), configPath, persist, String(port)] : ['x', '--no-install', 'wrangler', 'dev', '--local', '--config', configPath, '--persist-to', persist, '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0'], { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...diagnostics.environment, WRANGLER_REGISTRY_PATH: resolve(directory, 'registry'), CLOUDFLARE_SEND_METRICS: 'false', WRANGLER_SEND_METRICS: 'false' } })
       diagnostics.observe(child)
       for (let attempt = 0; attempt < 200; attempt++) {
         if (child.exitCode !== null) throw new Error(`Neutral Worker exited; ${directory}/worker.log`)
