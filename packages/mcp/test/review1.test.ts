@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -24,7 +24,7 @@ import { registerTempDir, cleanupTempDir } from '../../../scripts/lib/test-temp-
 
 const roots: string[] = []
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); for (const root of roots.splice(0)) cleanupTempDir(root) })
-const scratch = async () => { const root = registerTempDir(await mkdtemp(join(tmpdir(), 'review1-'))); roots.push(root); return root }
+const scratch = async () => { const root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'review1-')))); roots.push(root); return root }
 const config = (plugins: WorkbasePlugin[] = []) => {
   const current = defineConfig({ id: 'replay_fixture', interactive: false, languages: ['en'], roles: ['admin', 'staff'], organizationOwnerRole: 'admin', entities: {}, plugins,
     access: defineAccess({ predicates: {}, entities: Object.fromEntries(accessEntities.map(entity => [entity, { admin: 'deny', staff: 'deny' }])),

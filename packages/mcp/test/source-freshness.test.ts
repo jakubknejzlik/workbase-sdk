@@ -9,7 +9,7 @@ import { copyHistoricalInstances } from './fixtures.ts'
 
 let scratch: string, root: string, store: Store
 beforeEach(async () => {
-  scratch = await fs.mkdtemp(join(tmpdir(), 'source-freshness-'))
+  scratch = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'source-freshness-')))
   await copyHistoricalInstances(scratch)
   root = join(scratch, 'examples/sample')
   await fs.writeFile(join(root, 'package.json'), '{"type":"module"}')

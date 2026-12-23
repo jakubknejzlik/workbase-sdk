@@ -296,6 +296,9 @@ serving/provisioning that directory. This follows ADR 0008 and supersedes #45's
 shared prebuilt scaffold delivery. The host imports `AuthShell`, `Shell` and
 `createAuthI18n` from `/react`, the generated routes/catalogs from `.workbase-ui`,
 and the public `@workbasehq/plugins/console/ui/styles.css` external stylesheet.
+On `/invitation`, the host must evaluate a static import of
+`@workbasehq/plugins/console/ui/react` before rendering any console-styled content,
+even when the stylesheet is imported first (see the host boundary below).
 No producer UI workspace is imported. Keep explicit server `BUILD_SHA`/`BUILD_AT`
 bindings consistent with this emitted metadata; the Worker reads it from the deployed assets.
 Provisioning requires valid `build-meta.json` and checks its SHA against both the
@@ -359,3 +362,32 @@ The V3 `ListView` in this package has a separate binding/client model and does n
 reuse that generated list. Its saved-view controls and an adapter to the shared
 validated `ListSearch` pipeline remain an open integration point; this change
 exports the storage protocol and wires cleanup, without changing V3 list routing.
+
+
+## Default visual foundation
+
+The public React entry loads the shared V3 stylesheet automatically. A newly
+scaffolded standalone console needs no host CSS import or theme configuration.
+Existing imports of `@workbasehq/plugins/console/ui/styles.css` remain compatible.
+The non-React contract, checker and CLI do not load CSS.
+
+On `/invitation`, dynamically importing `AuthShell` after rendering console-styled
+markup (including SSR markup) is unsupported because font requests could carry
+the invitation URL as their Referer before the React entry evaluates.
+
+Shared light/dark roles are exported as
+`@workbasehq/plugins/console/ui/tokens.css`. Alata Regular and its OFL licence
+are bundled at `console/assets/assets/Alata-Regular.ttf` and
+`console/assets/licenses/alata/OFL.txt` in the plugins package; the browser makes no remote font request. See the package
+NOTICE for provenance. Optional host overrides can set inherited `--wb-*`
+properties; the SDK uses low-specificity owned hooks and does not reset host or
+slot elements. Use the host's existing dark class to select dark roles.
+
+`AuthShell` sets a document marker while mounted, activating a zero-specificity
+CSS default of `margin: 0` on the body. The last shell to unmount removes the
+marker and deactivates that default. Host CSS and inline margins take precedence;
+`AuthShell` never saves or writes inline margins. Embedded components do not
+activate this lifecycle.
+`AuthShell` synchronizes the document `lang` with the active SDK language,
+including persisted preferences and language changes. The template HTML's
+initial language is only a fallback before the runtime mounts.

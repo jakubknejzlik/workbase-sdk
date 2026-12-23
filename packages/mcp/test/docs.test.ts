@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -11,7 +11,7 @@ import { Store } from '../src/storage.ts'
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'mcp-docs-')); roots.push(root)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'mcp-docs-'))); roots.push(root)
   await mkdir(join(root, 'docs'))
   for (const name of ['getting-started.md', 'mcp-composition.md', 'migration-0.4.0.md', 'onboarding.md']) {
     await writeFile(join(root, 'docs', name), await readFile(resolve('docs/sdk', name)))
@@ -44,7 +44,7 @@ it('hashes raw UTF8 and CRLF bytes rather than normalized text', async () => {
 })
 it.each(['file', 'directory'])('rejects a %s symlink escaping the packaged docs root', async mode => {
   const { root, docs } = await fixture()
-  const outside = await mkdtemp(join(tmpdir(), 'mcp-docs-outside-')); roots.push(outside)
+  const outside = await realpath(await mkdtemp(join(tmpdir(), 'mcp-docs-outside-'))); roots.push(outside)
   const marker = '# Synthetic outside marker\nAlex Example\nalex@example.test\n'
   await writeFile(join(outside, 'getting-started.md'), marker)
   if (mode === 'file') {

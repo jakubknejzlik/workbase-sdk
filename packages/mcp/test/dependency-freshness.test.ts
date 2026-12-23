@@ -11,7 +11,7 @@ import { copyHistoricalInstances } from './fixtures.ts'
 let fixture: string, root: string, id: string, store: Store, workflow: Workflow
 const proposal = () => join(root, 'proposals', `${id}.json`)
 beforeAll(async () => {
-  fixture = registerTempDir(await fs.mkdtemp(join(tmpdir(), 'wb-dependencies-fixture-')))
+  fixture = registerTempDir(await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'wb-dependencies-fixture-'))))
   await copyHistoricalInstances(fixture)
   const dir = join(fixture, 'examples/sample')
   await fs.writeFile(join(dir, 'package.json'), '{"type":"module"}')
@@ -25,7 +25,7 @@ beforeAll(async () => {
 })
 afterAll(async () => { cleanupTempDir(fixture) })
 beforeEach(async () => {
-  root = registerTempDir(await fs.mkdtemp(join(tmpdir(), 'wb-dependencies-')))
+  root = registerTempDir(await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'wb-dependencies-'))))
   await fs.cp(join(fixture, 'examples/sample'), root, { recursive: true, verbatimSymlinks: true })
   store = new Store(root); await store.init(); workflow = new Workflow(store)
 })

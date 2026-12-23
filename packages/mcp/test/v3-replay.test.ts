@@ -1,5 +1,5 @@
 import { registerTempDir, cleanupTempDir } from '../../../scripts/lib/test-temp-dir.mjs'
-import { appendFile, mkdtemp, readFile, symlink } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, realpath, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -18,7 +18,7 @@ const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) cleanupTempDir(root) })
 
 it.each(['node', 'bun'])('validates a proposal on a V3 instance created through bootstrap_instance under %s', async runtime => {
-  const root = registerTempDir(await mkdtemp(join(tmpdir(), 'mcp-v3-replay-')))
+  const root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'mcp-v3-replay-'))))
   roots.push(root)
   const { server, store } = await createServer({ root })
   const client = new Client({ name: 'v3-replay-test', version: '1' })
