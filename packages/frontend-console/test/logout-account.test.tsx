@@ -72,8 +72,8 @@ async function mount() {
   await screen.findByText('Row A')
   const user = userEvent.setup()
   const hideCode = async () => {
-    await user.click(screen.getByRole('button', { name: 'View' }))
-    await user.click(within(screen.getByRole('dialog', { name: 'View' })).getByRole('checkbox', { name: 'Code' }))
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Code' }))
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('columnheader', { name: /Code/ })).toBeNull()
     expect(JSON.parse(localStorage.getItem(listPreferencesKey(scope(session.actor), 'entries'))!).visible).toEqual(['name'])

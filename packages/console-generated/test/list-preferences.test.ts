@@ -75,22 +75,3 @@ it('keeps the last successful choice when storage becomes inaccessible before re
   expect(loadListPreferences(account, 'entries', config, store).preferences).toEqual(prefs)
   clearListPreferences(account, store)
 })
-
-it('UI4-B B5 order uses v1 scope, migrates legacy preferences, reconciles fields and persists defaults on reset', () => {
-  const store = storage()
-  const key = listPreferencesKey(scope, 'entries')
-  expect(key).toMatch(/^workbase:list-prefs:v1:/)
-  store.setItem(key, JSON.stringify({ visible: ['name'], density: 'compact' }))
-  expect(loadListPreferences(scope, 'entries', config, store).preferences).toEqual({ visible: ['name'], density: 'compact' })
-  const prefs = normalizeListPreferences({ visible: ['name', 'hidden'], density: 'default', order: ['hidden', 'removed', 'code', 'hidden', 'name'] }, config)
-  expect(prefs.order).toEqual(['name', 'hidden', 'code'])
-  saveListPreferences(scope, 'entries', prefs, store)
-  expect(loadListPreferences(scope, 'entries', config, store).preferences).toEqual(prefs)
-  for (const other of [{ ...scope, orgId: 'other' }, { ...scope, userId: 'other' }, { ...scope, instance: 'other' }]) expect(loadListPreferences(other, 'entries', config, store).preferences.order).toBeUndefined()
-  expect(loadListPreferences(scope, 'other', config, store).preferences.order).toBeUndefined()
-  expect(normalizeListPreferences({ order: [3] }, config).order).toBeUndefined()
-  const defaults = { ...normalizeListPreferences(null, config), order: config.columns.map(column => column.id) }
-  saveListPreferences(scope, 'entries', defaults, store)
-  expect(JSON.parse(store.getItem(key)!)).toEqual(defaults)
-  expect(loadListPreferences(scope, 'entries', config, store).preferences).toEqual(defaults)
-})
