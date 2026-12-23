@@ -4,18 +4,19 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { assertPortsFree } from '../harness-ports'
+import { cleanConsoleDirectory } from './list-build'
 export const port = Number(process.env.W29_PORT ?? 19429)
 export const origin = `http://127.0.0.1:${port}`
-export default async function setup(fixture = { worker: 'worker.ts', seed: 'seed.ts' }) {
+export default async function setup(fixture = { worker: 'worker.ts', seed: 'seed.ts' }, assetsDirectory = cleanConsoleDirectory) {
   await assertPortsFree([port])
-  const directory = registerTempDir(mkdtempSync(join(tmpdir(), 'w29-runtime-')))
+  const directory = registerTempDir(mkdtempSync(join(process.env.WORKBASE_TEST_RUNTIME_ROOT ?? tmpdir(), 'w29-runtime-')))
   try {
     const configPath = resolve(directory, 'wrangler.json')
     const root = resolve(import.meta.dirname, '../../../..')
     writeFileSync(configPath, JSON.stringify({ name: 'w29-neutral-console', main: resolve(import.meta.dirname, fixture.worker), compatibility_date: '2026-08-01', compatibility_flags: ['nodejs_compat'],
       d1_databases: [{ binding: 'DB', database_name: 'w29-neutral', database_id: '00000000-0000-0000-0000-000000000029' }],
       kv_namespaces: [{ binding: 'AUDIT_KV', id: '00000000000000000000000000000029' }],
-      assets: { directory: resolve(root, 'packages/frontend-console/dist'), binding: 'ASSETS', html_handling: 'none', not_found_handling: 'none', run_worker_first: true },
+      assets: { directory: assetsDirectory, binding: 'ASSETS', html_handling: 'none', not_found_handling: 'none', run_worker_first: true },
       vars: { STAGE: 'local', DEV_LOCAL_IDENTITY: 'true', AUTH_BASE_URL: origin, BETTER_AUTH_SECRET: 'w29-neutral-synthetic-local-secret-at-least-32' },
     }))
     const persist = resolve(directory, 'state')

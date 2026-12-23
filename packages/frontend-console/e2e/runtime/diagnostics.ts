@@ -8,6 +8,15 @@ import { retainTempDir } from '../../../../scripts/lib/test-temp-dir.mjs'
 const { redact } = createRequire(import.meta.url)('./diagnostics-redact.cjs') as { redact: (value: string) => string }
 function currentTest(): TestInfo | undefined { try { return test.info() } catch { return undefined } }
 
+interface QueryCapture { requestedAt: string; receivedAt: string; url: string; status: number; contentType: string; body: string }
+let captureQuery: ((capture: QueryCapture) => void) | undefined
+/** Capture only: does not retry, consume the assertion's response, or change its result. */
+export async function captureNonJSONQuery(response: { url(): string; status(): number; headers(): Record<string, string>; text(): Promise<string> }, requestedAt: string) {
+  const contentType = response.headers()['content-type'] ?? ''
+  if (new URL(response.url()).pathname !== '/query' || /(?:application\/json|\+json)/i.test(contentType)) return
+  captureQuery?.({ requestedAt, receivedAt: new Date().toISOString(), url: response.url(), status: response.status(), contentType, body: await response.text() })
+}
+
 export function runtimeDiagnostics(directory: string, root: string, port: number) {
   const startedAt = new Date().toISOString()
   const firstTest = currentTest()
@@ -19,6 +28,8 @@ export function runtimeDiagnostics(directory: string, root: string, port: number
   let retained = false
   let stderrTail = ''
   let outputDirectory: string | undefined
+  const queryCaptures: QueryCapture[] = []
+  const stderrChunks: Array<{ at: string; value: string }> = []
   const events = () => {
     try { return readFileSync(join(directory, 'process-events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) as Array<Record<string, unknown>> }
     catch { return [] }
@@ -56,8 +67,20 @@ export function runtimeDiagnostics(directory: string, root: string, port: number
       processEvents: nativeEvents, wrapperExit: { code: child?.exitCode, signal: child?.signalCode },
       startedAt, stoppingAt, stoppedAt, unexpected, stderrTail,
     }, null, 2) + '\n')
-    for (const file of [ ...(keep ? ['worker.log'] : []), 'process-events.jsonl', ...workerd.map(item => `workerd-${item.pid}-stderr.log`) ]) if (existsSync(join(directory, file))) copyFileSync(join(directory, file), join(outputDirectory, file))
+    for (const [index, query] of queryCaptures.entries()) {
+      const from = Date.parse(query.requestedAt) - 5000, to = Date.parse(query.receivedAt) + 5000
+      const native = existsSync(join(directory, 'native-stderr.jsonl')) ? readFileSync(join(directory, 'native-stderr.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as { at: string; pid: number; value: string }) : []
+      const inWindow = (entry: { at: string }) => Date.parse(entry.at) >= from && Date.parse(entry.at) <= to
+      writeFileSync(join(outputDirectory, `non-json-query-${index + 1}.json`), JSON.stringify({ ...query,
+        window: { from: new Date(from).toISOString(), to: new Date(to).toISOString(), observedUntil: stoppedAt ?? new Date().toISOString() },
+        wrapperStderr: stderrChunks.filter(inWindow), nativeStderr: native.filter(inWindow),
+        nativeStderrNote: native.filter(inWindow).length ? undefined : 'No native stderr emitted in this window; absence is not evidence of a native crash.',
+        processEvents: nativeEvents.filter(event => typeof event.at === 'string' && inWindow({ at: event.at })),
+      }, null, 2) + '\n')
+    }
+    for (const file of [ ...(keep ? ['worker.log'] : []), 'native-stderr.jsonl', 'process-events.jsonl', ...workerd.map(item => `workerd-${item.pid}-stderr.log`) ]) if (existsSync(join(directory, file))) copyFileSync(join(directory, file), join(outputDirectory, file))
   }
+  captureQuery = query => { queryCaptures.push(query); persist() }
   const timer = setInterval(() => {
     sample()
     if (!stoppingAt && events().some(event => event.kind === 'workerd-exit' && !event.expectedStop)) { unexpected = true; persist() }
@@ -70,7 +93,7 @@ export function runtimeDiagnostics(directory: string, root: string, port: number
       for (const [stream, name] of [[child.stdout, 'stdout'], [child.stderr, 'stderr']] as const) stream?.on('data', chunk => {
         const value = redact(chunk.toString())
         appendFileSync(join(directory, 'worker.log'), value)
-        if (name === 'stderr') stderrTail = (stderrTail + value).slice(-16384)
+        if (name === 'stderr') { stderrTail = (stderrTail + value).slice(-16384); stderrChunks.push({ at: new Date().toISOString(), value }) }
         if (!stoppingAt && /Network connection lost|request disconnected|workerd.*(?:crash|disconnect)/i.test(value)) { unexpected = true; persist() }
       })
       child.once('exit', () => { if (!stoppingAt) { unexpected = true; persist() } })
@@ -94,6 +117,7 @@ export function runtimeDiagnostics(directory: string, root: string, port: number
     },
     finish(force = false) {
       clearInterval(timer)
+      captureQuery = undefined
       stoppedAt = new Date().toISOString()
       const info = currentTest()
       persist(Boolean(force || retained || unexpected || (info && info.status !== 'passed')))

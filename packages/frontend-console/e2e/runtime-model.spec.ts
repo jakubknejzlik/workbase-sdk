@@ -23,7 +23,7 @@ test('unfamiliar instance CRUD, live entity addition, dashboard, audit and revok
   try {
     await page.goto('/o/org-a/e/specimens')
     await expect(page.getByRole('heading', { level: 1, name: 'Specimens' })).toBeVisible()
-    await page.getByRole('button', { name: /Add.*specimens/i }).click()
+    await page.getByRole('heading', { level: 1, name: 'Specimens', exact: true }).locator('..').getByRole('button', { name: 'Add record', exact: true }).click()
     const create = page.getByRole('dialog')
     await expect(create.getByLabel('Secret', { exact: true })).toHaveValue('')
     await create.getByLabel('Name', { exact: true }).fill('Neutral specimen')
@@ -73,7 +73,8 @@ test('unfamiliar instance CRUD, live entity addition, dashboard, audit and revok
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
       window.dispatchEvent(new Event('visibilitychange'))
     })
-    await expect(page.getByRole('button', { name: /Add.*specimens/i })).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: 'Specimens', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Specimens', exact: true }).locator('..').getByRole('button', { name: 'Add record', exact: true })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Containers', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Check sample', exact: true })).toHaveCount(0)
     await page.getByRole('link', { name: 'Updated specimen', exact: true }).first().click()
