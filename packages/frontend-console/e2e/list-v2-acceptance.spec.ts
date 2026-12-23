@@ -2022,6 +2022,14 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 39
   await page.setViewportSize({ width, height: 900 })
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
   await gotoSDK(page, '/o/org-a/e/team/south')
+  // Settle the detail page first: late relation/roster /query results grow the cards above the captions and shift them.
+  const cards = page.locator('.c2-relations')
+  await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.c9_roster, exact: true }) })).toHaveCount(1)
+  await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.relation_workers_team, exact: true }) })).toHaveCount(1)
+  await expect(page.locator('.c2-relations [aria-busy="true"]')).toHaveCount(0)
+  for (const badge of await cards.locator('h2 + [data-slot="badge"], h2 ~ [data-slot="badge"]').all()) await expect(badge).toHaveText(/^\d+\+?$/)
+  for (const copy of [en, cs]) await expect(cards.getByText(copy.loading, { exact: true })).toHaveCount(0)
+  await page.evaluate(async () => { await document.fonts.ready })
   for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
     const heading = page.getByRole('heading', { level: 2, name: caption, exact: true })
     await expect(heading).toBeVisible()
