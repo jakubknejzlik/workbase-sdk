@@ -19,12 +19,18 @@ export function useFocusContainment<T extends HTMLElement>(forwardedRef?: Ref<T>
   useLayoutEffect(() => {
     if (!node) return
     layers.push(node)
+    let outsidePointer = false
+    const pointer = (event: PointerEvent) => {
+      if (activeLayer() === node) outsidePointer = !node.contains(event.target as Node)
+    }
     const contain = (event: FocusEvent) => {
-      if (activeLayer() !== node || node.contains(event.target as Node)) return
+      if (activeLayer() !== node || node.contains(event.target as Node) || outsidePointer) return
       ;(controls(node)[0] ?? node).focus()
     }
+    // Nonmodal menus must let a clicked outside control receive native focus.
+    if (node.getAttribute('role') === 'menu') document.addEventListener('pointerdown', pointer, true)
     document.addEventListener('focusin', contain)
-    return () => { document.removeEventListener('focusin', contain); const index = layers.indexOf(node); if (index >= 0) layers.splice(index, 1) }
+    return () => { document.removeEventListener('pointerdown', pointer, true); document.removeEventListener('focusin', contain); const index = layers.indexOf(node); if (index >= 0) layers.splice(index, 1) }
   }, [node])
   const onKeyDown: HTMLAttributes<T>['onKeyDown'] = event => {
     if (event.key !== 'Tab' || activeLayer() !== local.current) return

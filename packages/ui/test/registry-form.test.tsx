@@ -365,3 +365,103 @@ it('A5/A7 repeated section labels retain both existing runs when an earlier run 
   expect(screen.getByLabelText('tail')).toBe(tail)
   expect(document.activeElement).toBe(input)
 })
+
+it('C5 section starts reset half-field placement without reparenting fields', () => {
+  const schema = { type: 'object', properties: {
+    first: { type: 'string', 'x-ui': { span: 'half', section: 'One' } },
+    next: { type: 'string', 'x-ui': { span: 'half', section: 'Two' } },
+    pair: { type: 'string', 'x-ui': { span: 'half', section: 'Two' } },
+    full: { type: 'string', 'x-ui': { span: 'full', section: 'Two' } },
+    default: { type: 'string' },
+  } }
+  const result = render(<RegistryForm schema={schema} label={name => name} submitLabel="Save" invalidLabel="Invalid" onSubmit={() => {}} />)
+  const fields = [...result.container.querySelectorAll('[data-write-field]')]
+  expect(fields.map(node => node.getAttribute('data-form-span'))).toEqual(['half', 'half', 'half', 'full', 'full'])
+  expect(fields.map(node => node.hasAttribute('data-form-row-start'))).toEqual([true, true, false, false, true])
+  expect(new Set(fields.map(node => node.parentElement)).size).toBe(1)
+  expect([...result.container.querySelectorAll('[data-form-section]')].map(node => node.textContent)).toEqual(['One', 'Two'])
+})
+it('C5 schema descriptions stay plain text and coexist with validation descriptions', async () => {
+  const help = '<img src=x onerror=alert(1)> Help & guidance'
+  const result = render(<RegistryForm schema={{ type: 'object', properties: { name: { type: 'string', minLength: 1, description: help }, other: { type: 'string', description: { html: 'unsafe' } } }, required: ['name'] }} label={name => name} submitLabel="Save" invalidLabel="Invalid" onSubmit={() => {}} />)
+  const control = screen.getByLabelText('name')
+  const description = screen.getByText(help)
+  expect(description.tagName).toBe('P'); expect(description.querySelector('img')).toBeNull()
+  expect(control.getAttribute('aria-describedby')).toBe(description.id)
+  expect(result.container.querySelectorAll('.registry-form-help')).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const error = await screen.findByRole('alert')
+  expect(control.getAttribute('aria-describedby')?.split(' ')).toEqual([description.id, error.id])
+})
+it('C5 custom relation help uses the existing fieldset description without replacing the picker', () => {
+  render(<RegistryForm schema={{ type: 'object', properties: { target: { type: 'string', description: 'Choose an existing record' } } }} label={name => name} submitLabel="Save" invalidLabel="Invalid" onSubmit={() => {}} relation={() => <input aria-label="Target picker" />} />)
+  const picker = screen.getByLabelText('Target picker')
+  expect(picker.closest('fieldset')?.getAttribute('aria-describedby')).toBe(screen.getByText('Choose an existing record').id)
+})
+
+const disclosureField = { type: 'string', minLength: 1, 'x-ui': { section: 'Details', collapsed: true } }
+const disclosureProps = { label: (name: string) => name, submitLabel: 'Save', invalidLabel: 'Invalid', onSubmit: () => {} }
+it('C7 disclosure keeps the mounted input, controller value and sibling parent across keyboard toggles', async () => {
+  const user = userEvent.setup()
+  render(<RegistryForm {...disclosureProps} schema={{ type: 'object', properties: { note: disclosureField } }} />)
+  const input = screen.getByLabelText('note') as HTMLInputElement
+  const parent = input.closest('fieldset')!.parentElement
+  const toggle = screen.getByRole('button', { name: 'Details' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(input.closest('fieldset')!.hidden).toBe(true)
+  expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBe(input.closest('fieldset'))
+  toggle.focus(); await user.keyboard('{Enter}')
+  await user.type(input, 'retained')
+  await user.click(toggle); await user.keyboard(' ')
+  expect(screen.getByLabelText('note')).toBe(input)
+  expect(input.value).toBe('retained')
+  expect(input.closest('fieldset')!.parentElement).toBe(parent)
+  expect(input.closest('fieldset')!.hidden).toBe(false)
+})
+it('C7 validation reveals and focuses a collapsed required input', async () => {
+  render(<RegistryForm {...disclosureProps} schema={{ type: 'object', properties: { note: disclosureField }, required: ['note'] }} />)
+  const input = screen.getByLabelText('note')
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Details' }).getAttribute('aria-expanded')).toBe('true'))
+  expect(screen.getByRole('alert').textContent).toBe('Invalid')
+  expect(document.activeElement).toBe(input)
+})
+it('C7 server field errors reveal mounted fields without exposing excluded fields or empty sections', async () => {
+  const schema = { type: 'object', properties: { note: disclosureField, secret: { ...disclosureField, 'x-ui': { section: 'Private', collapsed: true, hidden: true } } } }
+  const view = render(<RegistryForm {...disclosureProps} schema={schema} />)
+  const input = screen.getByLabelText('note')
+  view.rerender(<RegistryForm {...disclosureProps} schema={schema} serverErrors={{ note: 'Closed error', secret: 'Never disclose' }} />)
+  await waitFor(() => expect(document.activeElement).toBe(input))
+  expect(input.closest('fieldset')!.hidden).toBe(false)
+  expect(screen.getByRole('alert').textContent).toBe('Closed error')
+  expect(screen.queryByRole('button', { name: 'Private' })).toBeNull()
+  expect(screen.queryByLabelText('secret')).toBeNull()
+})
+it('C7 late grant into a collapsed section retains existing input DOM, value and toggle state', async () => {
+  const full = { type: 'object', 'x-ui': { fieldOrder: ['earlier', 'note', 'outside'] }, properties: { earlier: disclosureField, note: disclosureField, outside: { type: 'string' } } }
+  const view = render(<RegistryForm {...disclosureProps} schema={{ ...full, properties: { note: disclosureField, outside: full.properties.outside } }} values={{ note: 'seed' }} />)
+  const input = screen.getByLabelText('note') as HTMLInputElement
+  const outside = screen.getByLabelText('outside'); outside.focus()
+  view.rerender(<RegistryForm {...disclosureProps} schema={full} values={{ note: 'seed' }} />)
+  expect(screen.getByLabelText('note')).toBe(input)
+  expect(input.value).toBe('seed')
+  expect(document.activeElement).toBe(outside)
+  expect(input.closest('fieldset')!.hidden).toBe(true)
+  expect(screen.getByLabelText('earlier').closest('fieldset')!.hidden).toBe(true)
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Details' }))
+  expect(input.closest('fieldset')!.hidden).toBe(false)
+  expect(screen.getByLabelText('earlier').closest('fieldset')!.hidden).toBe(false)
+})
+it('C7 explicitly expanded sections can collapse and a repeated submit reveals existing errors again', async () => {
+  const user = userEvent.setup()
+  render(<RegistryForm {...disclosureProps} schema={{ type: 'object', properties: { note: { ...disclosureField, 'x-ui': { section: 'Details', collapsed: false } } }, required: ['note'] }} />)
+  const toggle = screen.getByRole('button', { name: 'Details' })
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'))
+    expect(document.activeElement).toBe(screen.getByLabelText('note'))
+  }
+})

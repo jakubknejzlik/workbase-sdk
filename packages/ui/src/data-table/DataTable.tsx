@@ -10,13 +10,14 @@ import { CursorPagination, type PaginationLabels } from './cursor-pagination'
 import { Button } from '../components/ui/button'
 import { AlertCircle } from 'lucide-react'
 export interface DataTableState { search: string; sort: { key: string; direction: 'asc' | 'desc' } | null; limit: number }
-export interface ServerColumn<T> { id: string; label: string; align?: 'left' | 'right' | 'center'; keepOnNarrow?: boolean; wrap?: boolean; sortable?: boolean; filter?: ReactNode; cell: (row: T) => ReactNode }
+export interface ServerColumn<T> { id: string; label: string; header?: ReactNode; align?: 'left' | 'right' | 'center'; keepOnNarrow?: boolean; wrap?: boolean; sortable?: boolean; filter?: ReactNode; cell: (row: T) => ReactNode }
 interface ServerMeta<T> { compact?: boolean; widthClass?: string; serverColumn: ServerColumn<T>; labelId: string; sortLabel: string }
 /** Stable React render types retain focused headers and open mutation sessions across query updates. */
 function ServerFilter({ column }: { column: { filterOptions?: { renderFilter?: () => ReactNode } } }) { return column.filterOptions?.renderFilter?.() }
 function ServerHeader<T>(context: HeaderContext<T, unknown>) {
   const meta = context.column.columnDef.meta as ServerMeta<T>
   const column = meta.serverColumn
+  if (column.header) return <><span id={meta.labelId} className="sr-only">{column.label}</span>{column.header}</>
   const definition = mapColumn({ id: column.id, title: column.wrap ? <span className="whitespace-normal break-words">{column.label}</span> : column.label, type: column.id === '_actions' ? 'actions' : column.align === 'right' ? 'number' : column.align === 'center' ? 'date' : 'string', filterable: !!column.filter, filterOptions: { renderFilter: () => column.filter } }, {
     labelId: meta.labelId, sortLabel: () => meta.sortLabel, enableFilters: true, FilterDropdown: ServerFilter,
   })
@@ -44,6 +45,8 @@ export function DataTable<T extends { id?: unknown }>({ rows, columns, state, on
   const [controlsOpen, setControlsOpen] = useState(false)
   const [searchPending, setSearchPending] = useState(false)
   const stale = isFetching || searchPending || pendingSearch || !!staleLabel
+  // Reserve the selection control inside the previous identity-only width budget.
+  const selectionIdentityOnly = columns.length === 3 && columns[0]?.id === '_selection' && columns.some(column => column.id === '_actions')
   const definitions: ColumnDef<T, unknown>[] = columns.map((column, index) => {
     const actions = column.id === '_actions'
     return { id: column.id, accessorFn: () => undefined,
@@ -52,7 +55,7 @@ export function DataTable<T extends { id?: unknown }>({ rows, columns, state, on
       // Explicit col widths let the browser derive the scrolling minimum from
       // the configured, visible columns instead of a column-count breakpoint.
       // List v2 density changes row spacing; wrapping remains a column choice.
-      meta: { align: column.align, compact: compact && !listV2, fixedWidth: actions, widthClass: scrollOnNarrow ? actions ? 'w-18' : column.id === '_access' ? 'w-48' : index === 0 ? 'w-56' : 'w-40' : undefined, serverColumn: column, labelId: `${labelPrefix}-${column.id}`, sortLabel: labels.sort(column.label) },
+      meta: { align: column.align, compact: compact && !listV2, fixedWidth: actions, widthClass: scrollOnNarrow ? actions ? 'w-18' : column.id === '_selection' ? 'w-10' : column.id === '_access' ? 'w-48' : (index === 0 || index === 1 && columns[0]?.id === '_selection') ? selectionIdentityOnly ? 'w-46' : 'w-56' : 'w-40' : undefined, serverColumn: column, labelId: `${labelPrefix}-${column.id}`, sortLabel: labels.sort(column.label) },
       header: ServerHeader, cell: ServerCell,
     }
   })
