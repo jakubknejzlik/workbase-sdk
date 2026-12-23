@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import i18next from 'i18next'
 import en from '../src/locales/en.json'
+import cs from '../src/locales/cs.json'
 import { GeneratedActions, GeneratedRowActions } from '../../console-generated/src/write-screens'
 import { GeneratedReadPage } from '../../console-generated/src/screens'
 import { ReferenceAuthority } from '../../console-generated/src/reference-authority'
@@ -43,8 +44,9 @@ function fixture(layout: Layout = 'default') {
   const caps = { resources: { 'invitations.read': true, 'members.read': true }, revision: 1, commands: ['entries/remove_access', 'entries/link_account'], entities: Object.fromEntries(Object.entries(model.entities).map(([name, entity]) => [name, { operations: ['read'], readable: Object.keys(entity.fields), writable: [] }])) } as Capabilities
   return { model, caps }
 }
-async function mount(options: { recordActions?: boolean; accessRead?: boolean; list?: boolean; layout?: Layout; status?: Record<string, unknown>; error?: number; loading?: boolean; available?: boolean; transport?: boolean; manage?: boolean; commands?: string[]; searchLinkAccount?: boolean; membersRead?: boolean } = {}) {
+async function mount(options: { language?: 'en' | 'cs'; editable?: boolean; recordActions?: boolean; accessRead?: boolean; list?: boolean; layout?: Layout; status?: Record<string, unknown>; error?: number; loading?: boolean; available?: boolean; transport?: boolean; manage?: boolean; commands?: string[]; searchLinkAccount?: boolean; membersRead?: boolean } = {}) {
   const { model, caps } = fixture(options.layout)
+  if (options.editable) { caps.entities.entries.operations.push('update'); caps.entities.entries.readable.push('version'); caps.entities.entries.writable = ['name'] }
   if (options.accessRead !== undefined) caps.resources!['invitations.read'] = options.accessRead
   if (options.searchLinkAccount !== undefined) caps.resources!['members.search_link_account'] = options.searchLinkAccount
   if (options.membersRead !== undefined) caps.resources!['members.read'] = options.membersRead
@@ -53,14 +55,14 @@ async function mount(options: { recordActions?: boolean; accessRead?: boolean; l
   if (options.commands) caps.commands = options.commands
   if (options.recordActions) caps.entities.entries.operations.push('delete')
   const i18n = i18next.createInstance()
-  await i18n.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: { ...en, field_user: 'Raw User', relation_user_account: 'Raw User account', relation_alias: 'Raw account alias', field_reviewer: 'Reviewer', relation_reviewer_account: 'Reviewer account', field_name: 'Name' } } } })
+  await i18n.use(initReactI18next).init({ lng: options.language ?? 'en', resources: { [options.language ?? 'en']: { translation: { ...(options.language === 'cs' ? cs : en), field_user: 'Raw User', relation_user_account: 'Raw User account', relation_alias: 'Raw account alias', field_reviewer: 'Reviewer', relation_reviewer_account: 'Reviewer account', field_name: 'Name' } } } })
   const write = vi.fn(async (_path: string, _method: string, _body?: unknown, _key?: string) => {
     if (_path.endsWith('/members?eligible=link_account&target_entity=entries&target_row=entry')) return { data: [{ user_id: 'account', display_name: 'Workspace member' }] }
     if (options.loading) return new Promise<never>(() => {})
     if (options.error) throw { status: options.error }
     return options.status ?? { state: 'no_account', can_invite: false, can_cancel: false, inconsistency: null }
   })
-  const request = vi.fn(async (query: ReadQuery) => ({ data: query.entity === 'entries' ? [{ id: 'entry', name: 'Neutral entry', user: 'account', reviewer: 'reviewer', user_account: { id: 'account', name: 'Raw account' }, alias: { id: 'account', name: 'Raw account' }, reviewer_account: { id: 'reviewer', name: 'Review person' } }] : [{ id: 'reviewer', name: 'Review person' }], next_cursor: null }))
+  const request = vi.fn(async (query: ReadQuery) => ({ data: query.entity === 'entries' ? [{ id: 'entry', version: 1, name: 'Neutral entry', user: 'account', reviewer: 'reviewer', user_account: { id: 'account', name: 'Raw account' }, alias: { id: 'account', name: 'Raw account' }, reviewer_account: { id: 'reviewer', name: 'Review person' } }] : [{ id: 'reviewer', name: 'Review person' }], next_cursor: null }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<I18nextProvider i18n={i18n}><QueryClientProvider client={client}><GeneratedReadPage model={model} caps={caps} orgId="org" entity="entries" id={options.list ? undefined : "entry"} rowActions={(row, disabled) => <GeneratedRowActions model={model} caps={caps} orgId="org" entity="entries" request={request} write={write} row={row} disabled={disabled} />} request={request} write={options.transport === false ? undefined : write} actions={row => <GeneratedActions model={model} caps={caps} orgId="org" entity="entries" request={request} write={write} row={row} />} /></QueryClientProvider></I18nextProvider>)
   if (!options.list) await screen.findByRole('heading', { name: 'Neutral entry' })
@@ -81,6 +83,31 @@ it.each(['default', 'fields', 'groups', 'separate'] as const)('one access card s
   expect(root.labels ?? []).not.toContain('user')
   expect(root.include).not.toHaveProperty('user_account')
   expect(root.include).not.toHaveProperty('alias')
+})
+it.each(['en', 'cs'] as const)('compact access card keeps heading, labeled host and row menu in %s detail and real edit', async language => {
+  const t = language === 'cs' ? cs : en
+  await mount({ language, editable: true })
+  const assertCard = async (scope: ReturnType<typeof within>) => {
+    const heading = await scope.findByText(t.rowAccess, { selector: '[data-slot="card-title"]' })
+    const card = heading.closest('[data-application-access]') as HTMLElement
+    expect(Array.from(card.children).map(child => child.getAttribute('data-slot'))).toEqual(['card-header', 'card-content'])
+    expect(card.classList.contains('gap-1')).toBe(true)
+    expect(card.classList.contains('py-2')).toBe(true)
+    const host = card.querySelector(`[aria-label="${t.rowAccess}"]`) as HTMLElement
+    expect(host.closest('[data-slot="card-content"]')).toBe(card.lastElementChild)
+    const trigger = within(host).getByRole('button', { name: new RegExp(t.rowAccessActions) })
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
+    expect(trigger).toHaveProperty('disabled', false)
+    await userEvent.setup().click(trigger)
+    expect(screen.getByRole('menu')).toBeTruthy()
+    await userEvent.setup().keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).toBeNull()
+  }
+  await assertCard(within(document.body))
+  await userEvent.setup().click(screen.getByRole('button', { name: t.edit }))
+  const dialog = await screen.findByRole('dialog')
+  await assertCard(within(dialog))
+  expect(screen.getByRole('dialog')).toBe(dialog)
 })
 it('detail suppression preserves generic edit projection and authorization metadata', () => {
   const { model, caps } = fixture()
@@ -314,10 +341,24 @@ it.each(['comfortable', 'compact'])('315 A1 %s list cells, access control and al
   document.head.append(style)
   try {
     // A1 keeps the measured 12px / 17.76px typography in both densities.
+    const typography = Array.from(style.sheet!.cssRules).find(rule => 'style' in rule && (rule as CSSStyleRule).style.getPropertyValue('font-size') === 'var(--wb-text-list)') as CSSStyleRule
+    expect(typography).toBeTruthy()
+    expect(typography.style.getPropertyValue('line-height')).toBe('var(--wb-line-list)')
+    // jsdom does not resolve CSS custom properties. Materialize the typography
+    // from the shipped tokens while retaining the exact measured-style assertions.
+    const tokens = readFileSync(`${import.meta.dirname}/../../plugins/console/ui/src/tokens.css`, 'utf8')
+    const tokenValues = new Map(Array.from(tokens.matchAll(/(--wb-[\w-]+):\s*([^;]+);/g), match => [match[1], match[2].trim()]))
+    for (const property of ['font-size', 'line-height']) {
+      const token = /^var\((--wb-[\w-]+)\)$/.exec(typography.style.getPropertyValue(property))![1]
+      expect(tokenValues.has(token)).toBe(true)
+      typography.style.setProperty(property, tokenValues.get(token)!)
+    }
+    // Exercise the rendered shared rule for cells, access and both header paths.
     const headers = screen.getAllByRole('columnheader')
     expect(headers.some(header => header.querySelector('button'))).toBe(true)
     expect(headers.some(header => !header.querySelector('button'))).toBe(true)
     for (const element of [table, ...screen.getAllByRole('cell'), access, ...headers, ...headers.flatMap(header => Array.from(header.querySelectorAll('button')))]) {
+      expect(element.matches(typography.selectorText)).toBe(true)
       expect(getComputedStyle(element)).toMatchObject({ fontSize: '12px', lineHeight: '17.76px' })
     }
   } finally { style.remove() }

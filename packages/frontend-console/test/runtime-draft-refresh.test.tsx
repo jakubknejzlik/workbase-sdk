@@ -17,6 +17,7 @@ import { fetchCapabilities } from '../src/api/queries'
 import { buildReload } from '../src/build-reload'
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
+  useRouter: () => ({ latestLocation: { pathname: '/o/org/e/entries' } }),
   useLocation: () => ({ search: {}, state: {}, pathname: '/o/org/e/entries', searchStr: '' }), useNavigate: () => navigate,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))

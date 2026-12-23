@@ -19,14 +19,14 @@ const past: Invitation = { ...pending, id: 'past', email: 'past@example.test', r
 const allGrants = { 'members.read': true, 'members.update': true, 'members.remove': true, 'invitations.read': true, 'invitations.create': true, 'invitations.revoke': true }
 async function mount(options: { history?: boolean; language?: 'en' | 'cs'; grants?: Record<string, boolean>; rows?: MembersView['data']; historyRows?: Invitation[]; roles?: MembersView['role_options']; defaultRole?: string; deferred?: boolean; seedOtherFailure?: boolean } = {}) {
   const language = options.language ?? 'en', t = language === 'cs' ? cs : en
-  const world = { grants: options.grants ?? { ...allGrants }, membersStatus: 200, historyStatus: 200 }
+  const world = { actor: 'admin', grants: options.grants ?? { ...allGrants }, membersStatus: 200, historyStatus: 200 }
   let release: (() => void) | undefined
   const gate = options.deferred ? new Promise<void>(resolve => { release = resolve }) : undefined
   const caps = () => ({ revision: 1, organization: { role: 'admin' }, entities: {}, resources: world.grants })
   const requests: { path: string; method: string; org: string | undefined }[] = []
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     requests.push({ path, method: init?.method ?? 'GET', org: (init?.headers as Record<string, string>)?.['X-Organization-Id'] })
-    if (path === '/me?scope=organization') return Response.json({ user: { id: 'admin' }, role: 'admin', memberships: [{ organization_id: 'org', name: 'Synthetic' }] })
+    if (path === '/me?scope=organization') return Response.json({ user: { id: world.actor }, role: 'admin', memberships: [{ organization_id: 'org', name: 'Synthetic' }] })
     if (path === '/o/org/capabilities') return Response.json(caps())
     if (path === '/o/org/console-model') return Response.json({ contractVersion: 2, console: null, model: { instance: 'test', revision: 1, locale: language, timeZone: 'UTC', limits: {}, entities: {}, commands: [], workflows: [] }, capabilities: caps() })
     if (path === '/orgs/org/members?include=pending') {
@@ -167,4 +167,94 @@ it('keeps last-administrator protection and separate member/invitation row IDs',
   expect(leave.getAttribute('aria-disabled')).toBe('true')
   expect(screen.getByText(test.t.memberLastAdmin)).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+const headers = () => screen.getAllByRole('columnheader').map(header => header.textContent!.trim()).filter(Boolean)
+const openDisplay = async (test: Awaited<ReturnType<typeof mount>>) => { await test.user.click(screen.getByRole('button', { name: test.t.listDisplay })); return screen.findByRole('dialog', { name: test.t.listDisplayHeading }) }
+it.each(['en', 'cs'] as const)('%s members display menu hides, reorders, toggles density and resets without requests; Actions stays last', async language => {
+  const test = await mount({ language }); await screen.findByText(member.display_name)
+  const table = () => screen.getByRole('table'), count = test.requests.length
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails, test.t.actions])
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+  const menu = await openDisplay(test)
+  expect(within(menu).queryByRole('checkbox', { name: test.t.memberUser })).toBeNull()
+  expect(within(menu).queryByRole('checkbox', { name: test.t.actions })).toBeNull()
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayMoveDown.replace('{{column}}', test.t.status) }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.role, test.t.status, test.t.memberDetails, test.t.actions])
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.memberDetails }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.role, test.t.status, test.t.actions])
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.listDisplayCompact }))
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).not.toBe('compact')
+  expect(table()).toBeTruthy(); expect(document.querySelectorAll('[data-row-id]')).toHaveLength(2)
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayReset }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails, test.t.actions])
+  expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+  expect(test.requests).toHaveLength(count)
+})
+it('invitation history display menu has no Actions column and loses choices on a collection 403', async () => {
+  const test = await mount({ history: true }); await screen.findByText(past.email)
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails])
+  const menu = await openDisplay(test)
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.role }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.status, test.t.memberDetails])
+  test.world.historyStatus = 403
+  await act(async () => { await test.client.refetchQueries({ queryKey: [...identityKey('org', 'admin'), 'invitations'] }) })
+  await waitFor(() => expect(screen.queryByRole('button', { name: test.t.listDisplay })).toBeNull())
+  expect(screen.queryByText(past.email)).toBeNull()
+})
+it('members display menu disappears on live capability loss and does not restore earlier choices', async () => {
+  const test = await mount(); await screen.findByText(member.display_name)
+  const menu = await openDisplay(test)
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.role }))
+  test.world.grants = { ...allGrants, 'members.read': false }
+  await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
+  await waitFor(() => expect(screen.queryByRole('button', { name: test.t.listDisplay })).toBeNull())
+  expect(screen.queryByText(member.display_name)).toBeNull()
+  test.world.grants = { ...allGrants }
+  await act(async () => { await test.client.refetchQueries({ queryKey: ['capabilities', 'org'] }) })
+  await screen.findByText(member.display_name)
+  expect(headers()).toContain(test.t.role)
+})
+it('members display choices reset on actor change and are not restored when the actor returns', async () => {
+  const test = await mount(); await screen.findByText(member.display_name)
+  const defaults = [test.t.memberUser, test.t.status, test.t.role, test.t.memberDetails, test.t.actions]
+  const menu = await openDisplay(test)
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayMoveDown.replace('{{column}}', test.t.status) }))
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.memberDetails }))
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.listDisplayCompact }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.role, test.t.status, test.t.actions])
+  const collection = () => test.requests.filter(request => request.path.startsWith('/orgs/')).length, before = collection()
+  for (const actor of ['other', 'admin']) {
+    test.world.actor = actor
+    await act(async () => { await test.client.refetchQueries({ queryKey: ['organization', 'org'] }) })
+    await waitFor(() => expect(headers()).toEqual(defaults))
+    expect(document.querySelector('[data-list-density]')?.getAttribute('data-list-density')).toBe('compact')
+  }
+  expect(collection()).toBe(before)
+})
+
+
+it.each([false, true])('fixed rows stay visible and non-editable in members/history=%s while optional columns move and toggle', async history => {
+  const test = await mount({ history }); await screen.findByText(history ? past.email : member.display_name)
+  const count = test.requests.length
+  const menu = await openDisplay(test)
+  const fixedLabels = history ? [test.t.memberUser] : [test.t.memberUser, test.t.actions]
+  expect([...menu.querySelectorAll('[data-fixed]')].map(row => row.querySelector('span > span:not([aria-hidden])')?.textContent)).toEqual(fixedLabels)
+  for (const label of fixedLabels) {
+    const row = within(menu).getByText(label).closest('[data-fixed]')!
+    expect(row).toBeTruthy()
+    expect(within(row as HTMLElement).queryByRole('checkbox')).toBeNull()
+    const buttons = within(row as HTMLElement).getAllByRole('button')
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) {
+      expect(button).toHaveProperty('disabled', true)
+      await test.user.click(button)
+    }
+  }
+  if (history) expect(within(menu).queryByText(test.t.actions)).toBeNull()
+  await test.user.click(within(menu).getByRole('button', { name: test.t.listDisplayMoveDown.replace('{{column}}', test.t.status) }))
+  await test.user.click(within(menu).getByRole('checkbox', { name: test.t.memberDetails }))
+  expect(headers()).toEqual([test.t.memberUser, test.t.role, test.t.status, ...(!history ? [test.t.actions] : [])])
+  expect([...menu.querySelectorAll('[data-fixed]')].map(row => row.querySelector('span > span:not([aria-hidden])')?.textContent)).toEqual(fixedLabels)
+  expect(test.requests).toHaveLength(count)
 })
