@@ -17,6 +17,7 @@ import { fetchCapabilities } from '../src/api/queries'
 import { buildReload } from '../src/build-reload'
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
+  useRouter: () => ({ latestLocation: { pathname: '/o/org/e/entries' } }),
   useLocation: () => ({ search: {}, state: {}, pathname: '/o/org/e/entries', searchStr: '' }), useNavigate: () => navigate,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }))
@@ -104,15 +105,15 @@ it('revision refresh preserves the verified saved-view selection alongside a dir
   const test = await setup(undefined, () => {
     // Choosing is separate from applying: open the menu and select, but never confirm.
     fireEvent.click(viewsTrigger())
-    fireEvent.click(within(screen.getByRole('dialog', { name: en.savedViews })).getByRole('button', { name: 'Personal' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: en.listView })).getByRole('button', { name: 'Personal' }))
   })
   test.next(document(2))
   try {
     await act(async () => { await fetchCapabilities(test.client, 'org') })
     await waitFor(() => expect(test.client.getQueryData<ReturnType<typeof adaptConsoleModel>>(['console-model', 'org'])?.capabilities.revision).toBe(2))
     // The modal create draft dismissed the menu; reopening it shows the same (unapplied) choice, so the refresh neither lost nor applied it.
-    if (!screen.queryByRole('dialog', { name: en.savedViews, hidden: true })) fireEvent.click(viewsTrigger())
-    expect(within(screen.getByRole('dialog', { name: en.savedViews, hidden: true })).getByRole('button', { name: 'Personal', hidden: true }).getAttribute('aria-pressed')).toBe('true')
+    if (!screen.queryByRole('dialog', { name: en.listView, hidden: true })) fireEvent.click(viewsTrigger())
+    expect(within(screen.getByRole('dialog', { name: en.listView, hidden: true })).getByRole('button', { name: 'Personal', hidden: true }).getAttribute('aria-pressed')).toBe('true')
     expect(saved.id).toBeTruthy()
     expect(navigate).not.toHaveBeenCalled()
     expect(screen.getByRole('textbox', { name: 'Name' })).toBe(test.input)

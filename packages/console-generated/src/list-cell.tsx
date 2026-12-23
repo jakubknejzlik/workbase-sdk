@@ -1,9 +1,10 @@
+import { listCellText } from './list-cell-value'
 import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@workbasehq/ui/components/ui/button'
 import type { ListColumn, ListTone } from '../../core/src/list-contract'
 import type { Model, Capabilities } from './read'
-import { formatValue, recordLabel, shortRecordId } from './labels'
+import { recordLabel, shortRecordId } from './labels'
 import { useEntityTranslation } from './entity-translation'
 import { listLabelEntity, readableListField, readableListLabel } from './list-presentation'
 const tones: Record<ListTone, string> = {
@@ -28,7 +29,7 @@ export function GeneratedListCell({ model, entity, caps, row, column, orgId, pri
       if (target?.status !== 'ok' || target.entity !== listLabelEntity(model, entity, field) || !readableListLabel(model, entity, caps, field)) return t('unavailableRecord')
       const display = caps.entities[target.entity]?.displayField ?? model.entities[target.entity].displayField
       if (!display || target.row?.[display] == null) return t('unavailableRecord')
-      const label = recordLabel(model, target.entity, target.row, caps, i18n.language, t)
+      const label = listCellText(model, entity, caps, row, { ...column, field }, i18n.language, t, secondary)
       return !primary && !secondary ? <Link to="/o/$orgId/e/$entity/$id" params={{ orgId, entity: target.entity, id: String(target.row.id) }}>{label}</Link> : label
     }
     if (row[field] == null) return secondary ? null : '—'
@@ -42,7 +43,7 @@ export function GeneratedListCell({ model, entity, caps, row, column, orgId, pri
     if (field === (caps.entities[entity]?.displayField ?? definition.displayField)) return recordLabel(model, entity, row, caps, i18n.language, t)
     if (spec?.type === 'enum') return t(`value_${row[field]}`, { defaultValue: String(row[field]) })
     if (spec?.ui?.signedBy && readableListField(model, entity, caps, spec.ui.signedBy.field)) return signed(row, spec, row[field], i18n.language)
-    return formatValue(row[field], spec, i18n.language, t('yes'), t('no'), t('nullValue'), model.timeZone, secondary ? undefined : cell?.kind)
+    return listCellText(model, entity, caps, row, { ...column, field }, i18n.language, t, secondary)
   }
   const content = value(field)
   const secondary = column.secondary ? value(column.secondary, true) : null

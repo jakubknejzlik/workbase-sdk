@@ -8,7 +8,7 @@ import { editableManyRelations, memberships, syncMemberships } from './many-to-m
 import { ManyRelationField } from './many-relation-field'
 import type { ComponentProps, ReactNode } from 'react'
 import { createDataTableQueryKey } from '@workbasehq/ui'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReferenceAuthority } from './reference-authority'
 import { useNavigate } from '@tanstack/react-router'
@@ -18,12 +18,13 @@ import { SchemaFormDialog, DeleteActionDialog, Button, EntityPicker, RegistryFor
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@workbasehq/ui/components/ui/dropdown-menu'
 import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '@workbasehq/ui/components/ui/tooltip'
 import { recordLabel, formatFieldValue, readQuery, visibleEntities, type Capabilities, type Model, type ReadQuery, type Result } from './read'
-import { commandError, commandLabel, commandFormSchema, writeCodes as codes, commandDefinitions, commandRowField, listCommandActions, writableFields, writeSchema, inlineEditableField } from './write'
+import { detailPrimaryAction, commandError, commandLabel, commandFormSchema, writeCodes as codes, commandDefinitions, commandRowField, listCommandActions, writableFields, writeSchema, inlineEditableField } from './write'
 import { usePickerSearch } from './use-picker-search'
 import { selectedReferenceRow, useSelectedReferences } from './use-selected-references'
 import { breadcrumbRecordLabel, usePublishRecordBreadcrumb } from './breadcrumbs'
-export type WriteRequest = (path: string, method: string, body?: unknown, key?: string) => Promise<any>
-interface Context { readBlocked?: boolean; initialValues?: Record<string, string>; lockedValues?: Record<string, string>; onDenied?: () => void; model: Model; caps: Capabilities; orgId: string; entity: string; request: (query: ReadQuery) => Promise<Result>; write: WriteRequest }
+export type { WriteRequest, WriteMetadata } from './write-transport'
+import type { WriteRequest } from './write-transport'
+interface Context { readBlocked?: boolean; initialValues?: Record<string, string>; lockedValues?: Record<string, string>; onDenied?: (command?: string) => void; model: Model; caps: Capabilities; orgId: string; entity: string; request: (query: ReadQuery) => Promise<Result>; write: WriteRequest }
 interface WriteFailure { code?: string; status?: number; details?: { field?: unknown; path?: unknown; paths?: unknown } }
 function writeErrorKey(error: unknown) {
   const failure = error as WriteFailure | null
@@ -77,20 +78,40 @@ export function GeneratedActions(props: Context & { row?: Record<string, any> })
   const operations = caps.entities[entity].operations
   const createLabel = resourceCreateLabel(model, entity, i18n.language, t, caps)
   const createCommand = !row ? listCommandActions(model, entity, caps).create : undefined
+  const primary = row ? detailPrimaryAction(model, entity, caps) : undefined
   return <div className="wb-write-actions">
     {createCommand && <CreateCommandDialog {...props} command={createCommand} />}
     {(!row ? ['create'] : ['update']).filter(operation => operations.includes(operation) && (operation !== 'update' || caps.entities[entity].readable.includes('version'))).map(operation => <ResourceFormDialog entity={entity} outcome={row ? 'updated' : 'created'} schema={writeSchema(model, entity, caps, row ? 'edit' : 'create')} compact={!!row} key={operation} trigger={operation === 'create' ? createLabel : t('edit', { context: '' })} triggerIcon={row ? 'edit' : undefined} triggerVariant={row ? 'secondary' : undefined} title={t(operation === 'create' ? 'createEntity' : 'editEntity', { entity: operation === 'create' ? entityObjectName(entity, t) : t(`entitySingular_${entity}`) })} description={t(operation === 'create' ? 'createEntityDescription' : 'editEntityDescription', { entity: operation === 'create' ? entityObjectName(entity, t) : t(`entitySingular_${entity}`) })} cancelLabel={t('cancel')}>{controls => <EntityMutation {...props} row={row} controls={controls} />}</ResourceFormDialog>)}
-    {row ? commandDefinitions(model, entity, caps).filter(command => !!commandRowField(command, entity) && command.ui?.replacesCrud !== 'delete').map(command => {
-      const replacement = command.ui?.replacesCrud
-      const label = commandLabel(command, i18n.language, t)
-      return <ResourceFormDialog entity={command.permission.entity} outcome={command.name.endsWith('/create') ? 'created' : command.name.endsWith('/delete') ? 'deleted' : undefined} schema={commandFormSchema(command.inputSchema)} compact key={command.name}
-        trigger={label} triggerLabel={label}
-        triggerIcon={replacement === 'update' ? 'edit' : undefined} triggerVariant={replacement === 'update' ? 'secondary' : undefined}
-        title={label} description={t('commandDescription', { context: command.name.replace('/', '_') })} cancelLabel={t('cancel')}>{controls => <CommandMutation {...props} schema={command.inputSchema} name={command.name} values={{ [commandRowField(command, entity)!]: row.id }} controls={controls} />}</ResourceFormDialog>
-    }) : <HeaderCommands {...props} />}
+    {row ? [primary, ...commandDefinitions(model, entity, caps).filter(command => command.name !== primary?.name && !!commandRowField(command, entity) && command.ui?.replacesCrud !== 'delete')].filter((command): command is NonNullable<typeof command> => !!command).map(command =>
+      <DetailCommandDialog key={JSON.stringify([model.instance, props.orgId, entity, row.id, command.name])} {...props} row={row} command={command} primary={command.name === primary?.name} />
+    ) : <HeaderCommands {...props} />}
     {/* Keep the return-focus target connected and focusable during background reads. */}
     {row && <RecordActionMenu key={JSON.stringify([model.instance, props.orgId, entity, row.id])} {...props} row={row} destructiveOnly />}
   </div>
+}
+/** Promoted actions retain the shared dialog/transport and pin authority plus row identity at dispatch. */
+function DetailCommandDialog(input: Context & { row: Record<string, any>; command: NonNullable<Model['commands']>[number]; primary: boolean }) {
+  const latest = useRef(input); latest.current = input
+  const active = useRef(true)
+  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  const { command, primary, row, entity } = input
+  const { t, i18n } = useEntityTranslation(entity)
+  const rowField = commandRowField(command, entity)!
+  const write: WriteRequest = (...args) => {
+    const current = latest.current; const [path, method, body] = args
+    const allowed = detailPrimaryAction(current.model, current.entity, current.caps)
+    if (!active.current || current.readBlocked || !current.primary || allowed?.name !== command.name
+      || current.model.instance !== input.model.instance || current.orgId !== input.orgId || current.entity !== entity || current.row.id !== row.id
+      || commandRowField(allowed, entity) !== rowField || path !== `/commands/${command.name}` || method !== 'POST' || (!body || typeof body !== 'object' || (body as Record<string, unknown>)[rowField] !== row.id)) return Promise.reject({ code: 'action_unavailable' })
+    return current.write(...args)
+  }
+  const label = commandLabel(command, i18n.language, t)
+  return <ResourceFormDialog entity={command.permission.entity} outcome={command.name.endsWith('/create') ? 'created' : command.name.endsWith('/delete') ? 'deleted' : undefined} schema={commandFormSchema(command.inputSchema)} compact
+    trigger={label} triggerLabel={label} triggerIcon={!primary && command.ui?.replacesCrud === 'update' ? 'edit' : undefined}
+    triggerVariant={primary ? 'default' : command.ui?.replacesCrud === 'update' ? 'secondary' : undefined}
+    title={label} description={t('commandDescription', { context: command.name.replace('/', '_') })} cancelLabel={t('cancel')}>
+    {controls => <CommandMutation {...input} write={primary ? write : input.write} lockedValues={primary ? { ...input.lockedValues, [rowField]: row.id } : input.lockedValues} schema={command.inputSchema} name={command.name} values={{ [rowField]: row.id }} controls={controls} />}
+  </ResourceFormDialog>
 }
 export function GeneratedRowActions(input: Context & { row: Record<string, any>; disabled?: boolean }) {
   return <RecordActionMenu {...input} />
@@ -169,7 +190,7 @@ function EntityMutation(props: EntityMutationProps) {
   return <EntityMutationSession key={JSON.stringify([props.model.instance, actor, props.orgId, props.entity, props.row?.id])} {...props} />
 }
 function EntityMutationSession(props: EntityMutationProps) {
-  const { t, i18n } = useEntityTranslation(props.entity); const { model, caps, entity, row, controls, write: writeRequest, request, inline } = props; const refreshAll = useRefresh(); const authority = useReferenceAuthority(); const actor = authority?.actor
+  const { t, i18n, help } = useEntityTranslation(props.entity); const { model, caps, entity, row, controls, write: writeRequest, request, inline } = props; const refreshAll = useRefresh(); const authority = useReferenceAuthority(); const actor = authority?.actor
   const live = useRef({ blocked: true, active: true, canInviteAtCreate: false, caps, fields: [] as string[], membershipCommands: [] as string[] })
   useEffect(() => { live.current.active = true; return () => { live.current.active = false } }, [])
   const write: WriteRequest = (...args) => {
@@ -315,7 +336,7 @@ function EntityMutationSession(props: EntityMutationProps) {
     <div onChange={event => {
       const input = event.target as HTMLInputElement
       if (contactField && input.closest('[data-write-field]')?.getAttribute('data-write-field') === contactField) setContactEmail(input.value)
-    }}><RegistryForm inline={!!inline} seeds={seeds} onReadyChange={ready => { formReady.current = ready }} secondaryAction={inline && <Button data-inline-cancel type="button" variant="outline" disabled={mutation.isPending || reload.isPending} onClick={controls.close}>{t('cancel')}</Button>} optionLabel={value => t(`value_${value}`, { defaultValue: value })} key={generation} requireDirty={!!current} partial={!!current} schema={schema} lockedValues={props.lockedValues} values={{ ...props.initialValues, ...values, ...initial.data }} label={name => inline?.label ?? formLabel(model, entity, name, t)} submitLabel={inviteFailed ? t('rowInviteRetry') : inline ? t('save', { context: '' }) : t(current ? 'save' : 'create')} invalidLabel={t('invalidField')} pending={mutation.isPending || reload.isPending} disabled={readBlocked || conflict || versionError != null || !!savedRow && createAccess.blocked} serverErrors={translatedFieldErrors(mutation.error, schema, t)} onSubmit={data => {
+    }}><RegistryForm help={help} inline={!!inline} seeds={seeds} onReadyChange={ready => { formReady.current = ready }} secondaryAction={inline && <Button data-inline-cancel type="button" variant="outline" disabled={mutation.isPending || reload.isPending} onClick={controls.close}>{t('cancel')}</Button>} optionLabel={value => t(`value_${value}`, { defaultValue: value })} key={generation} requireDirty={!!current} partial={!!current} schema={schema} lockedValues={props.lockedValues} values={{ ...props.initialValues, ...values, ...initial.data }} label={name => inline?.label ?? formLabel(model, entity, name, t)} submitLabel={inviteFailed ? t('rowInviteRetry') : inline ? t('save', { context: '' }) : t(current ? 'save' : 'create')} invalidLabel={t('invalidField')} pending={mutation.isPending || reload.isPending} disabled={readBlocked || conflict || versionError != null || !!savedRow && createAccess.blocked} serverErrors={translatedFieldErrors(mutation.error, schema, t)} onSubmit={data => {
       if (canInviteAtCreate && inviteNow && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         invitationForm.setError('email', { type: 'validate', message: t('rowInviteEmailInvalid') }, { shouldFocus: true })
         return Promise.reject({ code: 'validation_failed' })
@@ -375,10 +396,11 @@ function CommandMutation({ schema, name, values, controls, row, ...props }: Cont
 /** Instance command forms share writes and refreshes. */
 export function useCommandMutation(props: Pick<Context, 'write' | 'onDenied' | 'readBlocked'>, name: string, controls: { close: () => void; submissionKey: string }) {
   const refresh = useRefresh()
-  return useMutation({ mutationFn: (data: Record<string, any>) => { if (props.readBlocked) throw { code: 'action_unavailable' }; return props.write(`/commands/${name}`, 'POST', { ...data, idempotencyKey: controls.submissionKey }) }, onSuccess: async () => { await refresh(); controls.close() }, onError: (error: WriteFailure) => { if (commandError(error).denied) props.onDenied?.() } })
+  return useMutation({ mutationFn: (data: Record<string, any>) => { if (props.readBlocked) throw { code: 'action_unavailable' }; return props.write(`/commands/${name}`, 'POST', { ...data, idempotencyKey: controls.submissionKey }) }, onSuccess: async () => { await refresh(); controls.close() }, onError: (error: WriteFailure) => { if (commandError(error).denied) props.onDenied?.(error.code === 'permission_denied' ? name : undefined) } })
 }
 export function RelationPicker(props: Context & { allowCreate?: boolean; target: string; field: string; label?: string; value: string; selectedRow?: Record<string, any>; onChange: (value: string) => void; error?: string }) {
   const { t, i18n } = useEntityTranslation(props.entity); const { model, caps, orgId, target, field, value, onChange, request } = props
+  const { help } = useEntityTranslation(target)
   const [wizard, setWizard] = useState(false)
   const choices = usePickerSearch(model, caps, orgId, target, request)
   const { allowed, search, rows, result } = choices
@@ -399,7 +421,7 @@ export function RelationPicker(props: Context & { allowCreate?: boolean; target:
   const options = rows.map(row => ({ id: row.id, label: name(row) }))
   return <><WriteError error={result.error ?? hydrated.error} /><EntityPicker label={props.label ?? t(`field_${field}`)} placeholder={t('chooseRelation', { context: field })} remote options={options} value={value} selectedLabel={allowed && selected ? name(selected) : ''} onChange={id => { hydrated.seed(rows.find(row => row.id === id)); onChange(id) }}
     onFocus={choices.focus} onSearch={choices.setSearch} onClose={() => { choices.close(); setWizard(false) }} loading={choices.loading} hasMore={choices.hasMore} loadMore={choices.loadMore} loadingLabel={t('loading')} moreLabel={t('loadMore')} clearLabel={t('clearRelation')} emptyLabel={t('noResults')} error={props.error}
-    wizard={wizardAllowed && (wizard ? <div><h3>{t('createRelated')}</h3><WriteError error={create.error} schema={schema} /><RegistryForm optionLabel={value => t(`value_${value}`, { defaultValue: value })} key={wizardKey} inline schema={schema} serverErrors={translatedFieldErrors(create.error, schema, t)} values={model.entities[target].displayField ? { [model.entities[target].displayField!]: search } : {}} label={name => formLabel(model, target, name, t)} submitLabel={t('createRelated')} invalidLabel={t('invalidField')} pending={create.isPending} onSubmit={data => create.mutateAsync(data)} /><Button type="button" variant="outline" disabled={create.isPending} onClick={() => setWizard(false)}>{t('cancelRelated')}</Button></div> : <Button type="button" variant="outline" onClick={() => { setWizardKey(crypto.randomUUID()); create.reset(); setWizard(true) }}>{t('createRelated')}</Button>)} />
+    wizard={wizardAllowed && (wizard ? <div><h3>{t('createRelated')}</h3><WriteError error={create.error} schema={schema} /><RegistryForm optionLabel={value => t(`value_${value}`, { defaultValue: value })} key={wizardKey} help={help} inline schema={schema} serverErrors={translatedFieldErrors(create.error, schema, t)} values={model.entities[target].displayField ? { [model.entities[target].displayField!]: search } : {}} label={name => formLabel(model, target, name, t)} submitLabel={t('createRelated')} invalidLabel={t('invalidField')} pending={create.isPending} onSubmit={data => create.mutateAsync(data)} /><Button type="button" variant="outline" disabled={create.isPending} onClick={() => setWizard(false)}>{t('cancelRelated')}</Button></div> : <Button type="button" variant="outline" onClick={() => { setWizardKey(crypto.randomUUID()); create.reset(); setWizard(true) }}>{t('createRelated')}</Button>)} />
   </>
 }
 
@@ -494,7 +516,7 @@ export function GeneratedRowInvitation(props: Context & { row: Record<string, an
 export function ApplicationAccessCard(props: AccessContext) {
   const { t } = useTranslation()
   if (!canReadApplicationAccess(props.caps)) return null
-  return <Card data-application-access=""><CardHeader><CardTitle>{t('rowAccess')}</CardTitle></CardHeader><CardContent><ApplicationAccess {...props} rowMenu /></CardContent></Card>
+  return <Card data-application-access="" className="gap-1 py-2"><CardHeader><CardTitle>{t('rowAccess')}</CardTitle></CardHeader><CardContent><ApplicationAccess {...props} rowMenu /></CardContent></Card>
 }
 function ApplicationAccess(props: AccessContext & { rowMenu?: boolean }) {
   const authority = useReferenceAuthority()
@@ -507,6 +529,19 @@ function ApplicationAccessBody(props: AccessContext & { rowMenu?: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const requested = useRef<string | undefined>(undefined)
+  const menu = useRef<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    if (!menuOpen) return
+    // Radix defers its outside-pointer listener until a timer. A menu that is
+    // already visible must also dismiss clicks during that registration gap.
+    const dismiss = (event: MouseEvent) => {
+      const target = event.target as Node
+      const opener = document.getElementById(menu.current?.getAttribute('aria-labelledby') ?? '')
+      if (!menu.current?.contains(target) && !opener?.contains(target)) setMenuOpen(false)
+    }
+    document.addEventListener('click', dismiss, true)
+    return () => document.removeEventListener('click', dismiss, true)
+  }, [menuOpen])
   const { enabled, status, multiple, valid, explicitOnly, actions, blocked } = useApplicationAccess(props)
   const { t } = useTranslation()
   const data = status.data
@@ -572,7 +607,7 @@ function ApplicationAccessBody(props: AccessContext & { rowMenu?: boolean }) {
         </Button>
       </DropdownMenuTrigger></TooltipTrigger><TooltipContent>{stateLabel}</TooltipContent></Tooltip></TooltipProvider>
         : <DropdownMenuTrigger asChild><Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" disabled={blocked} aria-label={t('rowInvitationActions')} onFocus={event => { trigger.current = event.currentTarget }} onClick={event => { trigger.current = event.currentTarget }}>⋯</Button></DropdownMenuTrigger>}
-      <DropdownMenuContent data-list-row-menu={props.rowMenu ? "" : undefined} align="end" onCloseAutoFocus={event => { if (requested.current) { event.preventDefault(); setSelected(requested.current); requested.current = undefined } }}>
+      <DropdownMenuContent ref={menu} data-list-row-menu={props.rowMenu ? "" : undefined} align="end" onCloseAutoFocus={event => { if (requested.current) { event.preventDefault(); setSelected(requested.current); requested.current = undefined } }}>
         {props.rowMenu && <><DropdownMenuLabel className="flex items-center gap-2"><span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />{stateLabel}</DropdownMenuLabel><DropdownMenuSeparator /></>}
         {overflow.map((action, index) => <div key={action}>{pendingMenu && action === 'cancel' && index > 0 && <DropdownMenuSeparator />}<DropdownMenuItem variant={action === 'cancel' ? 'destructive' : 'default'} className="pointer-coarse:min-h-11" onSelect={() => { requested.current = action }}>{label(action)}</DropdownMenuItem></div>)}
       </DropdownMenuContent>

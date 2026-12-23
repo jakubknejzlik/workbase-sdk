@@ -34,6 +34,8 @@ export function useListPreferences(scope: SavedViewsScope | undefined, entity: s
     compact: current.preferences.density === 'compact',
     toggle: (id: string, visible: boolean) => change({ ...current.preferences, visible: visible ? [...current.preferences.visible, id] : current.preferences.visible.filter(column => column !== id) }),
     setCompact: (compact: boolean) => change({ ...current.preferences, density: compact ? 'compact' : 'default' }),
-    reset: () => change(null),
+    order: current.preferences.order ?? config.columns.map(column => column.id),
+    setOrder: (order: string[]) => change({ ...current.preferences, order }),
+    reset: () => change({ ...normalizeListPreferences(null, config), order: config.columns.map(column => column.id) }),
   }
 }
