@@ -1,6 +1,6 @@
 import type { SavedViewsScope } from './saved-views'
 
-export interface ListPreferences { visible: string[]; density: 'default' | 'compact' }
+export interface ListPreferences { visible: string[]; density: 'default' | 'compact'; order?: string[] }
 export interface ListDisplayConfig { columns: { id: string; defaultVisible?: boolean }[]; primary?: string; compact: boolean }
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 type Account = Pick<SavedViewsScope, 'instance' | 'userId'>
@@ -19,7 +19,12 @@ export function listPreferencesKey(scope: SavedViewsScope, entity: string) {
 export function normalizeListPreferences(value: unknown, config: ListDisplayConfig): ListPreferences {
   const object = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
   const visible = Array.isArray(object.visible) && object.visible.every(id => typeof id === 'string') ? new Set(object.visible) : undefined
+  // v1 readers without order use the model order; reconcile new/removed fields and pin primary.
+  const ids = config.columns.map(column => column.id)
+  const order = Array.isArray(object.order) && object.order.every(id => typeof id === 'string')
+    ? [...new Set([...(config.primary ? [config.primary] : []), ...object.order, ...ids])].filter(id => ids.includes(id)) : undefined
   return {
+    ...(order ? { order } : {}),
     visible: config.columns.filter(column => column.id === config.primary || (visible ? visible.has(column.id) : column.defaultVisible !== false)).map(column => column.id),
     density: object.density === 'compact' || object.density === 'default' ? object.density : config.compact ? 'compact' : 'default',
   }
