@@ -66,7 +66,7 @@ it('uses fresh scoped identity to discard panel drafts and URL paging and switch
     expect(router.state.location.search.page).toBeUndefined()
     expect(queries.filter(query => query.actor === next).at(-1)?.offset).toBe(0)
     await user.click(viewsTrigger())
-    const menu = screen.getByRole('dialog', { name: en.listView })
+    const menu = screen.getByRole('dialog', { name: en.savedViews })
     expect(within(menu).getByRole('button', { name: `Private ${next}` })).toBeTruthy()
     expect(within(menu).queryByRole('button', { name: `Private ${next === 'A' ? 'B' : 'A'}` })).toBeNull()
     await user.keyboard('{Escape}')

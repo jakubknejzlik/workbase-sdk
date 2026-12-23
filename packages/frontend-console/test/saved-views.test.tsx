@@ -86,30 +86,29 @@ it.each(['en', 'cs'] as const)('%s distinguishes the applied Alpha from staged B
   const deleting = await openNaming(user, 'savedViewsDeleteThis', copy)
   expect(within(deleting).getByText(copy.savedViewsDeleteBody.replace('{{name}}', 'Alpha'))).toBeTruthy()
 })
-it.each(['en', 'cs'] as const)('%s View keeps its name and tooltip, opens both bodies by keyboard and restores focus', async language => {
+it.each(['en', 'cs'] as const)('%s icon keeps its name and tooltip, opens the unchanged menu by keyboard and restores focus', async language => {
   const copy = language === 'cs' ? cs : en
   const { user, router } = await mount(language)
-  const trigger = within(viewsRegion(copy)).getByRole('button', { name: copy.listView })
-  expect(trigger.title).toBe(copy.listView)
-  expect(trigger.textContent).toBe(copy.listView)
+  const trigger = within(viewsRegion(copy)).getByRole('button', { name: copy.savedViewsMenu })
+  expect(trigger.title).toBe(copy.savedViewsMenu)
+  expect(trigger.textContent).toBe('')
   expect(trigger.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
-  expect(screen.queryByRole('button', { name: copy.listDisplay })).toBeNull()
-  expect(screen.queryByRole('button', { name: copy.savedViewsMenu })).toBeNull()
+  expect(screen.getByRole('button', { name: copy.listDisplay })).not.toBe(trigger)
   for (const key of ['{Enter}', ' ']) {
     trigger.focus()
     await user.keyboard(key)
-    const menu = await screen.findByRole('dialog', { name: copy.listView })
-    expect(within(within(menu).getByRole('group', { name: copy.savedViewsHeading })).getAllByRole('button').map(button => button.textContent)).toEqual([copy.savedViewsSaveNew, copy.savedViewsClose, copy.savedViewsApplyView])
+    const menu = await screen.findByRole('dialog', { name: copy.savedViews })
+    expect(within(menu).getAllByRole('button').map(button => button.textContent)).toEqual([copy.savedViewsSaveNew, copy.savedViewsClose, copy.savedViewsApplyView])
     expect(within(menu).getByRole('button', { name: copy.savedViewsApplyView }).hasAttribute('disabled')).toBe(true)
     expect(within(menu).getByText(copy.savedViewsBrowserOnly)).toBeTruthy()
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: copy.listView })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: copy.savedViews })).toBeNull())
     expect(document.activeElement).toBe(trigger)
   }
   await navigate(router, { sort: 'created', direction: 'desc' })
-  expect(within(viewsRegion(copy)).getByRole('button', { name: copy.listView })).toBe(trigger)
+  expect(within(viewsRegion(copy)).getByRole('button', { name: copy.savedViewsMenu })).toBe(trigger)
   expect(within(trigger).getByRole('img', { name: copy.savedViewsUnsaved })).toBeTruthy()
-  expect(trigger.title).toBe(copy.listView)
+  expect(trigger.title).toBe(copy.savedViewsMenu)
 })
 it.each(['en', 'cs'] as const)('%s saves, applies at page one, renames, updates and deletes with accessible focus', async language => {
   const copy = language === 'cs' ? cs : en
@@ -152,7 +151,7 @@ it.each(['en', 'cs'] as const)('%s saves, applies at page one, renames, updates 
   const deleting = await openNaming(user, 'savedViewsDeleteThis', copy)
   await user.click(within(deleting).getByRole('button', { name: copy.savedViewsDelete }))
   expect(loadSavedViews(scope, 'entries').entries).toEqual([])
-  await waitFor(() => expect(viewsTrigger(copy).getAttribute('aria-label')).toBe(copy.listView))
+  await waitFor(() => expect(viewsTrigger(copy).getAttribute('aria-label')).toBe(copy.savedViewsMenu))
   expect(document.activeElement).toBe(viewsTrigger(copy))
 })
 it('revalidates saved settings against reduced capabilities and retains listStateDropped', async () => {
@@ -181,7 +180,7 @@ it('hides the feature without verified scope and resets mounted state on scope r
   expect(screen.queryByRole('textbox', { name: en.savedViewsName })).toBeNull()
   expect(store.setItem).not.toHaveBeenCalled()
   expect(viewsRegion().textContent).not.toContain('Unsubmitted')
-  expect(viewsTrigger().getAttribute('aria-label')).toBe(en.listView)
+  expect(viewsTrigger().getAttribute('aria-label')).toBe(en.savedViewsMenu)
 })
 it('never shows controls or reads a namespace for embedded lists', async () => {
   await mount('en', scope, true)
@@ -235,11 +234,7 @@ it('explicit cleanup invalidates open save callbacks before they can recreate st
   await act(async () => clearSavedViews(scope))
   expect(screen.queryByRole('textbox', { name: en.savedViewsName })).toBeNull()
   expect(store.setItem).not.toHaveBeenCalled()
-  expect(viewsTrigger().hasAttribute('disabled')).toBe(false) // Columns remain available after personal views are invalidated.
-  const columns = await openViewsMenu(user)
-  expect(within(columns).queryByRole('button', { name: en.savedViewsSaveNew })).toBeNull()
-  expect(within(columns).getAllByRole('checkbox').length).toBeGreaterThan(0)
-  expect(store.setItem).not.toHaveBeenCalled()
+  expect(viewsTrigger().hasAttribute('disabled')).toBe(true)
 })
 it('reports quota and name failures visibly without claiming success', async () => {
   const { user } = await mount()
@@ -349,7 +344,7 @@ it('keeps the outside Search destination focused after dismissing personal views
   await openViewsMenu(user)
   const search = screen.getByRole('searchbox', { name: en.search })
   await user.click(search)
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: en.listView })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: en.savedViews })).toBeNull())
   await waitFor(() => expect(document.activeElement).toBe(search))
   await user.keyboard('outside search')
   expect((search as HTMLInputElement).value).toBe('outside search')
@@ -362,13 +357,13 @@ it.each(['escape', 'close', 'apply', 'trigger'] as const)('restores personal vie
   }
   await openViewsMenu(user)
   await user.click(screen.getByRole('searchbox', { name: en.search }))
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: en.listView })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: en.savedViews })).toBeNull())
   const menu = await openViewsMenu(user)
   // Let the menu receive focus before toggling it closed (the review-trigger probe).
   await waitFor(() => expect(document.activeElement).toBe(within(menu).getAllByRole('button')[0]))
   if (action === 'escape') await user.keyboard('{Escape}')
   else if (action === 'trigger') await user.click(viewsTrigger().querySelector('svg')!)
   else await user.click(within(menu).getByRole('button', { name: action === 'close' ? en.savedViewsClose : en.savedViewsApplyView }))
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: en.listView })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: en.savedViews })).toBeNull())
   await waitFor(() => expect(document.activeElement).toBe(viewsTrigger()))
 })

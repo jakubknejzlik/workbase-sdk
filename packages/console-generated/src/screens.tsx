@@ -13,7 +13,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEntityTranslation } from './entity-translation'
-import { ListFilterIcon, Button, FormDialog, DataTableExportButton, DataTable, DataTableSearch, DataTableActiveFilters, DetailFields, DetailPage, ResourcePage, QueryBoundary, ListPageComposition, ListViewTabs, ListPageFooter } from '@workbasehq/ui'
+import { Button, FormDialog, DataTableExportButton, DataTable, DataTableSearch, DataTableActiveFilters, DetailFields, DetailPage, ResourcePage, QueryBoundary, ListPageComposition, ListViewTabs, ListPageFooter } from '@workbasehq/ui'
 import { recordLabel, formatValue, projection, readQuery, relationQuery, readableRelations, separateRelations, listSearchableFields, visibleEntities, type Capabilities, type Model, type ReadQuery, type Result, type Field } from './read'
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@workbasehq/ui/components/ui/card'
 import { Badge } from '@workbasehq/ui/components/ui/badge'
@@ -26,7 +26,8 @@ import { filterMapping } from './filter-kinds'
 import { FilterPanel } from './filter-panel'
 import { HeaderFilter, ToolbarFilter } from './header-filter'
 import { readableWhere, searchFromState, sortableFields } from './list-model'
-import { ListViewControls, SavedViewsControls } from './saved-views-controls'
+import { SavedViewsControls } from './saved-views-controls'
+import { DisplayMenu } from './display-menu'
 import { useListPreferences } from './use-list-preferences'
 import { restoreSavedView, savedFingerprint, type SavedViewsScope } from './saved-views'
 import { hasRowActions } from './write'
@@ -165,6 +166,8 @@ function ListPageBody({ discard, onDiscarded, savedViewsScope, model, caps, orgI
   const [exportError, setExportError] = useState<string>()
   const [searchPending, setSearchPending] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
+  // Session-local column order: separate from the persisted visibility and density.
+  const [columnOrder, setColumnOrder] = useState<string[]>([])
   const list = useGeneratedList({ model, caps, orgId, entity, request, contextList, discard, onDiscarded })
   // Selection belongs to the confirmed query and authority, never the current page.
   const { offset: _offset, cursor: _cursor, limit: _limit, ...selectionQuery } = list.document
@@ -221,7 +224,6 @@ function ListPageBody({ discard, onDiscarded, savedViewsScope, model, caps, orgI
   const search = listSearchableFields(model, entity, caps, contextList && list.state.presentation !== 'calendar' ? 'embedded' : list.state.presentation).length > 0 && <DataTableSearch value={list.state.search} onChange={search => list.onStateChange({ ...list.state, search }, 'search')} label={t('search')} clearLabel={t('clearSearch')} onPendingChange={setSearchPending} description={definition.list?.search && list.offsetPaging ? t('searchConfiguredFields', { fields: listSearchableFields(model, entity, caps, contextList && list.state.presentation !== 'calendar' ? 'embedded' : list.state.presentation).map(field => t(`field_${field}`)).join(', ') }) : t('searchAllColumns')} />
   const access = accessAllowed && !panelAccess && accessInput(list.state.rowAccess, rowAccess => list.onStateChange({ ...list.confirmedState, rowAccess }, 'filter'))
   const savedViews = !contextList && savedViewsScope && savedViewsScope.instance === model.instance && savedViewsScope.orgId === orgId && <SavedViewsControls scope={savedViewsScope} entity={entity} state={list.state} current={savedFingerprint(searchFromState(list.confirmedState))} initial={savedFingerprint(restoreSavedView({}, model, entity, caps).search)} fingerprint={search => savedFingerprint(restoreSavedView(search, model, entity, caps).search)} onApply={list.applySavedView} />
-  const savedViewProps = displayScope ? { scope: displayScope, entity, state: list.state, current: savedFingerprint(searchFromState(list.confirmedState)), initial: savedFingerprint(restoreSavedView({}, model, entity, caps).search), fingerprint: (search: unknown) => savedFingerprint(restoreSavedView(search, model, entity, caps).search), onApply: list.applySavedView } : undefined
   const tabs = views.length > 0 && <ListViewTabs label={t('listViews')} views={[...(!views.some(view => view.id === 'all') ? [{ id: 'all', label: 'viewAll' }] : []), ...views].map(view => ({ id: view.id, label: t(view.label), count: list.offsetPaging ? list.data?.viewTotals?.[view.id] : undefined }))} value={list.state.view ?? 'all'} onChange={view => list.onStateChange({ ...list.state, view }, 'view')} />
   const immediateFilters = list.filters.filter(filter => filter.placement === 'toolbar').map(descriptor => <ToolbarFilter key={descriptor.field} model={model} caps={caps} orgId={orgId} entity={entity} descriptor={descriptor} request={request} predicate={list.state.userFilters.find(filter => filter.field === descriptor.field)?.predicate} onChange={predicate => setFilter(descriptor.field, predicate)} />)
   const hasPanel = panelAccess || list.filters.some(filter => filter.placement === 'panel')
@@ -236,14 +238,15 @@ function ListPageBody({ discard, onDiscarded, savedViewsScope, model, caps, orgI
   const shown = displayPrefs.visible
   // The first column is the record link and stays; hiding only drops presentation, never a selected field, filter, sort or count.
   const displayable = list.offsetPaging ? tableColumns.filter(column => column.id !== primary && column.id !== '_actions') : []
-  // Reconcile the scoped preference with currently available columns; primary and Actions stay anchored.
-  const ordered = [...new Set([...displayPrefs.order, ...displayable.map(column => column.id)])].flatMap(id => displayable.find(column => column.id === id) ?? [])
+  // Reconcile the session preference with currently available columns; primary and Actions stay anchored.
+  const ordered = [...new Set([...columnOrder, ...displayable.map(column => column.id)])].flatMap(id => displayable.find(column => column.id === id) ?? [])
   const moveColumn = (id: string, direction: -1 | 1) => {
-    const index = ordered.findIndex(column => column.id === id), target = ordered[index + direction]
+    const visible = ordered.filter(column => shown(column.id))
+    const index = visible.findIndex(column => column.id === id), target = visible[index + direction]
     if (index < 0 || !target) return
     const order = ordered.map(column => column.id), from = order.indexOf(id), to = order.indexOf(target.id)
     order[from] = target.id; order[to] = id
-    displayPrefs.setOrder(order)
+    setColumnOrder(order)
   }
   const columns = list.offsetPaging ? [...tableColumns.filter(column => column.id === primary), ...ordered.filter(column => shown(column.id)), ...tableColumns.filter(column => column.id === '_actions')] : tableColumns
   const filteredEmpty = !!(list.state.search || chips.length)
@@ -317,8 +320,8 @@ function ListPageBody({ discard, onDiscarded, savedViewsScope, model, caps, orgI
     {list.notice && <p role="status" className="my-2 text-sm">{t(list.notice)}</p>}
     {error?.code === 'query_too_expensive' && list.undo && <PrimitiveButton variant="outline" onClick={list.undo}>{t('undoLastChange')}</PrimitiveButton>}
     {list.offsetPaging ? <ListPageComposition tabs={tabs} toolbar={<>
-      {search && <div className="list-v2-search">{search}</div>}{(immediateFilters.length > 0 || access || hasPanel) && <div className="list-v2-lookup-panel">{immediateFilters}{access}{hasPanel && <PrimitiveButton variant="outline" title={t('sortAndFilter')} aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}><ListFilterIcon className="size-4" aria-hidden="true" />{t('sortAndFilter')}</PrimitiveButton>}</div>}
-      <div className="list-v2-actions"><ListViewControls saved={savedViewProps} identity={JSON.stringify([savedViewsScope, entity])} display={displayable.length > 0 && list.state.presentation !== 'calendar' ? { columns: [...tableColumns.filter(column => column.id === primary).map(column => ({ id: column.id, label: column.label, visible: true, fixed: true })), ...ordered.map(column => ({ id: column.id, label: column.label, visible: shown(column.id) })), ...tableColumns.filter(column => column.id === '_actions').map(column => ({ id: column.id, label: column.label, visible: true, fixed: true }))], compact: displayPrefs.compact, labels: { trigger: t('listDisplay'), heading: t('listDisplayHeading'), hint: t('listDisplayHint'), compact: t('listDisplayCompact'), reset: t('listDisplayReset'), moveUp: column => t('listDisplayMoveUp', { column }), moveDown: column => t('listDisplayMoveDown', { column }) }, onMove: moveColumn, onToggle: displayPrefs.toggle, onCompact: displayPrefs.setCompact, onReset: displayPrefs.reset } : undefined} />{exportButton}{presentation}</div>
+      {search && <div className="list-v2-search">{search}</div>}{(immediateFilters.length > 0 || access || hasPanel) && <div className="list-v2-lookup-panel">{immediateFilters}{access}{hasPanel && <PrimitiveButton variant="outline" title={t('sortAndFilter')} aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}>{t('sortAndFilter')}</PrimitiveButton>}</div>}
+      <div className="list-v2-actions">{savedViews}{displayable.length > 0 && list.state.presentation !== 'calendar' && <DisplayMenu columns={ordered.map(column => ({ id: column.id, label: column.label, visible: shown(column.id) }))} compact={displayPrefs.compact} labels={{ trigger: t('listDisplay'), heading: t('listDisplayHeading'), hint: t('listDisplayHint'), compact: t('listDisplayCompact'), reset: t('listDisplayReset'), moveUp: column => t('listDisplayMoveUp', { column }), moveDown: column => t('listDisplayMoveDown', { column }) }} onMove={moveColumn} onToggle={displayPrefs.toggle} onCompact={displayPrefs.setCompact} onReset={() => { displayPrefs.reset(); setColumnOrder([]) }} />}{exportButton}{presentation}</div>
     </>} panel={filterOpen && hasPanel ? panel : undefined} chips={activeChips} footer={<ListPageFooter total={list.data?.total} page={list.page} limit={list.document.limit} pageSize={list.state.limit} maxOffset={model.limits.maxOffset ?? 10_000} busy={list.result.isFetching || searchPending} onPage={list.onPage} onPageSize={limit => list.onStateChange({ ...list.state, limit }, 'limit')} labels={{ loading: t('loading'), previous: t('previousPage'), next: t('nextPage'), pageSize: t('rowsPerPage'), pageSizeOption: size => t('paginationSize', { count: size }), range: (start, end, total) => t('listRangeTotal', { start: new Intl.NumberFormat(i18n.language).format(start), end: new Intl.NumberFormat(i18n.language).format(end), total: new Intl.NumberFormat(i18n.language).format(total) }) }} />}>{content}</ListPageComposition> : <>{savedViews}{tabs}{presentation}{immediateFilters}{panel}{activeChips}{content}</>}
 
   </Page>
