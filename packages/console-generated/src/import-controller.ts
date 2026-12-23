@@ -213,6 +213,8 @@ export class ImportController {
         this.abort = new AbortController()
         const timeout = setTimeout(() => this.abort?.abort(), 30_000)
         try {
+          // Re-stamp after row bookkeeping/emit so the 200 ms spacing is measured to the actual fetch start.
+          this.lastStart = (this.host.now ?? Date.now)()
           const response = await this.host.write(plan.path, plan.method, plan.body, plan.createKey, { signal: this.abort.signal, correlationId: row.correlation })
           this.guard()
           attempt.outcome = 'succeeded'; attempt.httpStatus = operation === 'create' ? 201 : 200

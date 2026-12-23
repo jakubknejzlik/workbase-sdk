@@ -425,3 +425,16 @@ it.each(['organization', 'generation'])('C9e isolated authority guard discards a
   expect(controller.rows).toEqual([]); expect(controller.planHash).toBeUndefined(); expect(controller.fileByteHash).toBeUndefined()
   expect(() => controller.csv(code => code)).toThrowError(new ImportError('authority'))
 })
+it('U09 write starts keep >=200ms spacing even when row bookkeeping consumes time after the slot grant', async () => {
+  let time = 0, sending = 0
+  const starts: number[] = []
+  const { controller } = make('name\n' + Array.from({ length: 12 }, (_, i) => `lag-${i}`).join('\n'), 'create', {
+    now: () => time, wait: async ms => { time += ms },
+    changed: () => { if (controller.rows.some(row => row.state === 'sending') && sending++ % 2 === 0) time += 40 },
+    write: async path => { starts.push(time); return { id: path.split('/').at(-1) ?? 'id' } },
+  })
+  await controller.prepare()
+  await controller.confirm(false)
+  expect(starts).toHaveLength(12)
+  for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(200)
+})
