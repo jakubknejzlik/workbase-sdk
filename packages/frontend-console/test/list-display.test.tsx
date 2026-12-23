@@ -34,7 +34,7 @@ async function mount(language: 'en' | 'cs' = 'en', search?: Record<string, unkno
   await screen.findByText('Current')
   return { request, user: userEvent.setup() }
 }
-const headers = () => screen.getAllByRole('columnheader').map(header => header.textContent!.trim()).filter(Boolean)
+const headers = () => screen.getAllByRole('columnheader').filter(header => !header.querySelector('input[type=checkbox]')).map(header => header.textContent!.trim()).filter(Boolean)
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(screen.getByRole('button', { name: en.listDisplay })); return screen.findByRole('dialog', { name: en.listDisplayHeading }) }
 
 it('honors defaultVisible, toggles without refetching or touching rows/counts/total, and keeps the first column', async () => {
@@ -109,7 +109,7 @@ it('moves visible columns in both directions, skips hidden columns and restores 
   expect(within(menu).queryByRole('button', { name: /Move.*Name/ })).toBeNull()
   await user.click(button('Down', 'Status'))
   expect(headers()).toEqual(['Name', 'Due', 'Status', 'Amount'])
-  expect(within(screen.getAllByRole('row')[1]).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Current', 'Nov 17, 2026', 'Active', '1,234,567.5'])
+  expect(within(screen.getAllByRole('row')[1]).getAllByRole('cell').filter(cell => !cell.querySelector('input[type=checkbox]')).map(cell => cell.textContent)).toEqual(['Current', 'Nov 17, 2026', 'Active', '1,234,567.5'])
   expect(document.activeElement).toBe(button('Down', 'Status'))
   // A hidden column between these two must not absorb the move.
   await user.click(button('Up', 'Status'))

@@ -1,18 +1,25 @@
-import { listColumnAlignment } from './list-presentation'
+import { GeneratedImport } from './import-dialog'
+import type { ImportAuthority } from './import-controller'
+import { listCellText } from './list-cell-value'
+import { fetchListExport, ExportLimitError } from './list-export'
+import { readableListField, listColumnAlignment } from './list-presentation'
 import { GeneratedListCell } from './list-cell'
 import { GeneratedDetailIdentity } from './detail-identity'
 import { accountLinkField, accountLinkRelation } from './account-link'
 import { EntityCalendar } from './calendar'
 import { availableCalendar } from './calendar-model'
 import { relationEmptyKey } from './many-to-many'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEntityTranslation } from './entity-translation'
-import { Button, DataTable, DataTableSearch, DataTableActiveFilters, DetailFields, DetailPage, ResourcePage, QueryBoundary, ListPageComposition, ListViewTabs, ListPageFooter } from '@workbasehq/ui'
+import { Button, FormDialog, DataTableExportButton, DataTable, DataTableSearch, DataTableActiveFilters, DetailFields, DetailPage, ResourcePage, QueryBoundary, ListPageComposition, ListViewTabs, ListPageFooter } from '@workbasehq/ui'
 import { recordLabel, formatValue, projection, readQuery, relationQuery, readableRelations, separateRelations, listSearchableFields, visibleEntities, type Capabilities, type Model, type ReadQuery, type Result, type Field } from './read'
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@workbasehq/ui/components/ui/card'
 import { Badge } from '@workbasehq/ui/components/ui/badge'
+import { Input } from '@workbasehq/ui/components/ui/input'
+import { Textarea } from '@workbasehq/ui/components/ui/textarea'
+import { Label } from '@workbasehq/ui/components/ui/label'
 import { Button as PrimitiveButton } from '@workbasehq/ui/components/ui/button'
 import { useGeneratedList, useRelationLabels } from './useGeneratedList'
 import { filterMapping } from './filter-kinds'
@@ -42,7 +49,7 @@ export function signedValue(row: Record<string, any>, field: Field, value: React
   const delta = row[field.ui.signedBy.field] === field.ui.signedBy.negativeValue ? -Math.abs(amount) : amount
   return <span className={delta < 0 ? 'text-red-700 tabular-nums font-medium' : 'text-green-700 tabular-nums font-medium'}>{new Intl.NumberFormat(locale, { signDisplay: 'always' }).format(delta)}</span>
 }
-interface ReadPageProps { unavailable?: ReactNode; savedViewsScope?: SavedViewsScope; calendarCreate?: (values: Record<string, string>) => void; write?: WriteRequest; onDenied?: () => void; contextList?: ReadQuery['contextList']; title?: string; embeddedCreate?: (entity: string, values: Record<string, string>) => ReactNode; model: Model; caps: Capabilities; orgId: string; entity: string; id?: string; request: (input: ReadQuery) => Promise<Result>; primaryAction?: { label: string; onAction: () => void }; actions?: (row?: Record<string, any>, blocked?: boolean) => ReactNode; rowActions?: (row: Record<string, any>, disabled: boolean) => ReactNode }
+interface ReadPageProps { readBlocked?: boolean; importAuthority?: ImportAuthority; unavailable?: ReactNode; savedViewsScope?: SavedViewsScope; calendarCreate?: (values: Record<string, string>) => void; write?: WriteRequest; onDenied?: () => void; contextList?: ReadQuery['contextList']; title?: string; embeddedCreate?: (entity: string, values: Record<string, string>) => ReactNode; model: Model; caps: Capabilities; orgId: string; entity: string; id?: string; request: (input: ReadQuery) => Promise<Result>; primaryAction?: { label: string; onAction: () => void }; actions?: (row?: Record<string, any>, blocked?: boolean) => ReactNode; rowActions?: (row: Record<string, any>, disabled: boolean) => ReactNode }
 export function GeneratedReadPage(props: ReadPageProps) {
   const authority = useReferenceAuthority()
   // An unknown host actor has no verified namespace for identity-bearing reads.
@@ -152,14 +159,25 @@ function GeneratedListPage(props: ReadPageProps) {
   if (moved || scope.previous || authority && actor === undefined) return null
   return <ListPageBody key={scope.generation} {...props} discard={scope.discard} onDiscarded={() => setScope(old => old.discard ? { ...old, discard: false } : old)} />
 }
-function ListPageBody({ discard, onDiscarded, savedViewsScope, model, caps, orgId, entity, request, actions, rowActions, primaryAction, contextList, title, calendarCreate, write, onDenied }: ReadPageProps & { discard: boolean; onDiscarded: () => void }) {
+function ListPageBody({ discard, onDiscarded, savedViewsScope, model, caps, orgId, entity, request, actions, rowActions, primaryAction, contextList, title, calendarCreate, write, onDenied, readBlocked, importAuthority }: ReadPageProps & { discard: boolean; onDiscarded: () => void }) {
   const { t, i18n } = useEntityTranslation(entity); const navigate = useNavigate()
   const definition = model.entities[entity]
+  const importClient = useQueryClient()
+  const [exportError, setExportError] = useState<string>()
   const [searchPending, setSearchPending] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
   // Session-local column order: separate from the persisted visibility and density.
   const [columnOrder, setColumnOrder] = useState<string[]>([])
   const list = useGeneratedList({ model, caps, orgId, entity, request, contextList, discard, onDiscarded })
+  // Selection belongs to the confirmed query and authority, never the current page.
+  const { offset: _offset, cursor: _cursor, limit: _limit, ...selectionQuery } = list.document
+  const selectionScope = JSON.stringify([model.instance, model.revision, orgId, entity, caps, selectionQuery])
+  const [selectionState, setSelectionState] = useState<{ scope: string; all: boolean; ids: Set<string> }>({ scope: selectionScope, all: false, ids: new Set() })
+  const [preview, setPreview] = useState<{ scope: string; rows: Record<string, any>[] }>()
+  const previewActive = useRef<AbortController | null>(null)
+  const previewTrigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => () => { previewActive.current?.abort(); previewActive.current = null }, [selectionScope])
+  if (selectionState.scope !== selectionScope) { setSelectionState({ scope: selectionScope, all: false, ids: new Set() }); setPreview(undefined) }
   const readable = projection(model, entity, caps)
   const display = caps.entities[entity]?.displayField ?? definition.displayField
   const configured = definition.list?.columns?.map(column => column.field) ?? definition.listColumns
@@ -245,22 +263,65 @@ function ListPageBody({ discard, onDiscarded, savedViewsScope, model, caps, orgI
     <p className="mb-[22px] max-w-[390px] text-xs leading-[1.7] text-muted-foreground">{t(filteredEmpty ? 'listEmptyFilteredDescription' : emptyPage ? 'listS3EmptyPageHelp' : emptyCollection && emptyAction ? 'listS3CreateHelp' : 'listS3EmptyViewHelp')}</p>
     {clearEmptyFilters ? <PrimitiveButton type="button" variant="outline" onClick={clearEmptyFilters}>{t('clearSearchFilters')}</PrimitiveButton> : emptyAction && <PrimitiveButton type="button" onClick={emptyAction.onAction}>{emptyAction.label}</PrimitiveButton>}
   </div>
+  const selected = selectionState.scope === selectionScope ? selectionState : { scope: selectionScope, all: false, ids: new Set<string>() }
+  const selectionCount = selected.all ? Math.max(0, (list.data?.total ?? 0) - selected.ids.size) : selected.ids.size
+  const isSelected = (id: string) => selected.all !== selected.ids.has(id)
+  const selectionBusy = !!error || list.stale || list.result.isFetching || searchPending || !list.data
+  const toggleSelection = (ids: string[], checked: boolean) => {
+    previewActive.current?.abort(); setPreview(undefined)
+    const next = new Set(selected.ids)
+    ids.forEach(id => { if (checked !== selected.all) next.add(id); else next.delete(id) })
+    setSelectionState({ ...selected, ids: next })
+  }
+  const selectionCheckbox = (ids: string[], label: string) => {
+    const count = ids.filter(isSelected).length
+    return <input type="checkbox" aria-label={label} aria-checked={count > 0 && count < ids.length ? 'mixed' : count > 0} checked={ids.length > 0 && count === ids.length} ref={node => { if (node) node.indeterminate = count > 0 && count < ids.length }} disabled={selectionBusy || !ids.length} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onChange={event => toggleSelection(ids, event.target.checked)} />
+  }
+  const selectionColumns = list.offsetPaging && caps.entities[entity]?.readable.includes('id') ? [{ id: '_selection', label: t('listSelectPage'), header: selectionCheckbox(rows.map(row => String(row.id)), t('listSelectPage')), cell: (row: Record<string, any>) => selectionCheckbox([String(row.id)], t('listSelectRow', { id: row.id })) }, ...columns] : columns
+  const selectedData = async (signal: AbortSignal) => (await fetchListExport(list.document, request, model.limits.maxOffset ?? 10_000, signal)).filter(row => isSelected(String(row.id)))
+  const selectionBar = selectionCount > 0 && <div role="region" aria-label={t('listSelection')} className="flex flex-wrap items-center gap-3 py-2">
+    <span>{t('listSelectedCount', { count: selectionCount })}</span>
+    <PrimitiveButton disabled={selectionBusy} onClick={() => { previewActive.current?.abort(); setPreview(undefined); setSelectionState({ scope: selectionScope, all: true, ids: new Set() }) }}>{t('listSelectAll', { count: list.data?.total ?? 0 })}</PrimitiveButton>
+    <PrimitiveButton onClick={() => { setSelectionState({ scope: selectionScope, all: false, ids: new Set() }); setPreview(undefined); previewActive.current?.abort() }}>{t('listClearSelection')}</PrimitiveButton>
+    <PrimitiveButton ref={previewTrigger} disabled={selectionBusy} onClick={async () => {
+      previewActive.current?.abort()
+      const controller = new AbortController(); previewActive.current = controller
+      try { const recipients = await selectedData(controller.signal); controller.signal.throwIfAborted(); setPreview({ scope: selectionScope, rows: recipients }) }
+      catch { if (!controller.signal.aborted) setExportError('listExportFailed') }
+    }}>{t('listPrepareMessage')}</PrimitiveButton>
+  </div>
+  const exportFields = [...new Set(['id', ...columns.map(column => column.id)])].filter(field => field === 'id' ? caps.entities[entity]?.readable.includes('id') : listFields.includes(field) && readableListField(model, entity, caps, field))
+  const exportScope = JSON.stringify([model.instance, model.revision, orgId, entity, caps, list.document, i18n.language, exportFields, selected.all, [...selected.ids]])
+  const exportButton = definition.list?.export === true && caps.entities[entity]?.operations.includes('read') && caps.entities[entity]?.readable.includes('id') ? <DataTableExportButton key={exportScope} scope={exportScope}
+    disabled={!!error || list.result.isFetching || searchPending || !list.data}
+    selection={selectionCount ? { count: selectionCount, label: t('listExportSelection', { count: selectionCount }), getData: selectedData } : undefined}
+    summary={{ title: t('listExportTitle'), description: t('listExportDescription', { count: list.data?.total ?? 0, entity: t(`entity_${entity}`) }) }}
+    exportFilename={entity} labels={{ export: t('listExport'), exporting: t('listExporting'), xlsx: t('listExportXlsx'), csv: t('listExportCsv') }}
+    exportColumns={exportFields.map(field => {
+      const column = definition.list?.columns?.find(column => column.field === field) ?? { field }
+      return { id: field, accessorKey: field, type: 'string' as const, title: tableColumns.find(column => column.id === field)?.label ?? t(`field_${field}`), exportValue: (_raw: unknown, row: Record<string, unknown>) => field === 'id' ? String(row.id) : listCellText(model, entity, caps, row, column, i18n.language, t) }
+    })}
+    getExportData={signal => { setExportError(undefined); return fetchListExport(list.document, request, model.limits.maxOffset ?? 10_000, signal) }}
+    onError={error => setExportError(error instanceof ExportLimitError ? 'listExportLimit' : 'listExportFailed')} /> : null
   const content = list.state.presentation === 'calendar' ? <>
       <EntityCalendar model={model} entity={entity} caps={caps} orgId={orgId} state={list.state} data={list.data} pending={list.result.isFetching} error={error ? t(queryCodes.includes(error.code as any) ? `query_${error.code}` : 'requestFailed') : undefined} onChange={state => list.onStateChange(state, 'view')} onCreate={calendarCreate} onPage={list.onPage} previous={list.page > 0} />
-    </> : <div className="caption-bottom"><DataTable fixedDensity={tableColumns.some(column => column.id === '_access')} listV2={list.offsetPaging} hideFooter={list.offsetPaging} scrollOnNarrow={list.offsetPaging} compact={displayPrefs.compact} mobileCards={definition.list?.mobileCards} rows={rows} columns={columns} state={list.state} onStateChange={list.onStateChange} page={list.page} range={list.range} onPage={list.onPage} nextCursor={error ? null : list.data?.next_cursor} isFetching={list.result.isFetching} onRetry={() => { void list.result.refetch() }} error={error ? new Error(t(queryCodes.includes(error.code as any) ? `query_${error.code}` : 'requestFailed')) : null}
+    </> : <div className="caption-bottom"><DataTable fixedDensity={tableColumns.some(column => column.id === '_access')} listV2={list.offsetPaging} hideFooter={list.offsetPaging} scrollOnNarrow={list.offsetPaging} compact={displayPrefs.compact} mobileCards={definition.list?.mobileCards} rows={rows} columns={selectionColumns} state={list.state} onStateChange={list.onStateChange} page={list.page} range={list.range} onPage={list.onPage} nextCursor={error ? null : list.data?.next_cursor} isFetching={list.result.isFetching} onRetry={() => { void list.result.refetch() }} error={error ? new Error(t(queryCodes.includes(error.code as any) ? `query_${error.code}` : 'requestFailed')) : null}
       label={t(`entity_${entity}`)} labels={{ error: t('requestFailed'), errorDescription: t('listRequestFailedDescription'), retry: t('listRetry'), search: t('search'), clearSearch: t('clearSearch'), noResults: list.result.isPending ? t('loading') : t('noResults'), emptyDescription: t(list.state.search || chips.length ? 'listEmptyFilteredDescription' : 'listEmptyViewDescription'), scrollRegion: t('listScrollRegion'), scrollHint: t('listScrollHint'), previous: t('previousPage'), next: t('nextPage'), previousText: t('paginationPrevious'), nextText: t('paginationNext'), pageSizeOption: size => t('paginationSize', { count: size }), pageSize: t('rowsPerPage'), sort: column => t('sortColumn', { column }), sortAndFilter: t('sortAndFilter'), sortStates: { asc: t('sortAscending'), desc: t('sortDescending'), none: t('sortNone') }, range: (start, end) => t('listRange', { start: new Intl.NumberFormat(i18n.language).format(start), end: new Intl.NumberFormat(i18n.language).format(end) }) }}
       staleLabel={list.stale ? t('listRowsStale') : undefined}
       emptyContent={emptyContent} clearFilters={t('clearSearchFilters')} onClearFilters={clearEmptyFilters}
       searchAvailable={false} pendingSearch={searchPending}
       searchDescription={t('searchAllColumns')}
       onRowClick={row => { void navigate({ to: '/o/$orgId/e/$entity/$id', params: { orgId, entity, id: String(row.id) } }) }} /></div>
-  return <Page count={contextList && list.result.isSuccess ? `${rows.length}${list.data?.next_cursor ? '+' : ''}` : undefined} title={title ?? t('pageTitle', { defaultValue: t(`entity_${entity}`), fallbackLng: false })} actionLabel={primaryAction?.label} onAction={primaryAction?.onAction} actions={<>{!list.offsetPaging && <>{search}{access}</>}{actions?.()}</>}>
+  return <Page count={contextList && list.result.isSuccess ? `${rows.length}${list.data?.next_cursor ? '+' : ''}` : undefined} title={title ?? t('pageTitle', { defaultValue: t(`entity_${entity}`), fallbackLng: false })} actionLabel={primaryAction?.label} onAction={primaryAction?.onAction} actions={<>{!list.offsetPaging && <>{search}{access}</>}{!contextList && list.state.presentation !== 'calendar' && write && importAuthority && <GeneratedImport model={model} caps={caps} entity={entity} orgId={orgId} blocked={readBlocked} authority={importAuthority} request={request} write={write} onDenied={onDenied} settled={() => importClient.invalidateQueries({ predicate: query => query.queryKey[0] === 'data-table' && query.queryKey[1] === list.queryKey[1] })} />}{actions?.()}</>}>
     {listSearchableFields(model, entity, caps, contextList && list.state.presentation !== 'calendar' ? 'embedded' : list.state.presentation).join() === 'id' && <p className="text-sm text-muted-foreground">{t('searchById')}</p>}
+    {selectionBar}
+    {preview?.scope === selectionScope && <MessageSelectionPreview restoreFocus={() => previewTrigger.current?.focus({ preventScroll: true })} rows={preview.rows} onClose={() => setPreview(undefined)} />}
+    {exportError && <p role="alert" className="my-2 text-sm">{t(exportError)}</p>}
     {list.notice && <p role="status" className="my-2 text-sm">{t(list.notice)}</p>}
     {error?.code === 'query_too_expensive' && list.undo && <PrimitiveButton variant="outline" onClick={list.undo}>{t('undoLastChange')}</PrimitiveButton>}
     {list.offsetPaging ? <ListPageComposition tabs={tabs} toolbar={<>
       {search && <div className="list-v2-search">{search}</div>}{(immediateFilters.length > 0 || access || hasPanel) && <div className="list-v2-lookup-panel">{immediateFilters}{access}{hasPanel && <PrimitiveButton variant="outline" title={t('sortAndFilter')} aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}>{t('sortAndFilter')}</PrimitiveButton>}</div>}
-      <div className="list-v2-actions">{savedViews}{displayable.length > 0 && list.state.presentation !== 'calendar' && <DisplayMenu columns={ordered.map(column => ({ id: column.id, label: column.label, visible: shown(column.id) }))} compact={displayPrefs.compact} labels={{ trigger: t('listDisplay'), heading: t('listDisplayHeading'), hint: t('listDisplayHint'), compact: t('listDisplayCompact'), reset: t('listDisplayReset'), moveUp: column => t('listDisplayMoveUp', { column }), moveDown: column => t('listDisplayMoveDown', { column }) }} onMove={moveColumn} onToggle={displayPrefs.toggle} onCompact={displayPrefs.setCompact} onReset={() => { displayPrefs.reset(); setColumnOrder([]) }} />}{presentation}</div>
+      <div className="list-v2-actions">{savedViews}{displayable.length > 0 && list.state.presentation !== 'calendar' && <DisplayMenu columns={ordered.map(column => ({ id: column.id, label: column.label, visible: shown(column.id) }))} compact={displayPrefs.compact} labels={{ trigger: t('listDisplay'), heading: t('listDisplayHeading'), hint: t('listDisplayHint'), compact: t('listDisplayCompact'), reset: t('listDisplayReset'), moveUp: column => t('listDisplayMoveUp', { column }), moveDown: column => t('listDisplayMoveDown', { column }) }} onMove={moveColumn} onToggle={displayPrefs.toggle} onCompact={displayPrefs.setCompact} onReset={() => { displayPrefs.reset(); setColumnOrder([]) }} />}{exportButton}{presentation}</div>
     </>} panel={filterOpen && hasPanel ? panel : undefined} chips={activeChips} footer={<ListPageFooter total={list.data?.total} page={list.page} limit={list.document.limit} pageSize={list.state.limit} maxOffset={model.limits.maxOffset ?? 10_000} busy={list.result.isFetching || searchPending} onPage={list.onPage} onPageSize={limit => list.onStateChange({ ...list.state, limit }, 'limit')} labels={{ loading: t('loading'), previous: t('previousPage'), next: t('nextPage'), pageSize: t('rowsPerPage'), pageSizeOption: size => t('paginationSize', { count: size }), range: (start, end, total) => t('listRangeTotal', { start: new Intl.NumberFormat(i18n.language).format(start), end: new Intl.NumberFormat(i18n.language).format(end), total: new Intl.NumberFormat(i18n.language).format(total) }) }} />}>{content}</ListPageComposition> : <>{savedViews}{tabs}{presentation}{immediateFilters}{panel}{activeChips}{content}</>}
 
   </Page>
@@ -330,4 +391,28 @@ export function ContextList({ model, caps, orgId, entity, id, name, request, cre
 }
 function EmbeddedListCard({ title, actions, children, count }: { title: string; actions?: ReactNode; children?: ReactNode; count?: string; actionLabel?: string; onAction?: () => void }) {
   return <Card className="c2-relations min-w-0" data-context-list=""><CardHeader><CardTitle className="flex flex-wrap items-center gap-2"><h2>{title}</h2>{count !== undefined && <Badge variant="secondary">{count}</Badge>}</CardTitle><div className="flex flex-wrap items-center gap-2">{actions}</div></CardHeader><CardContent className="min-w-0">{children}</CardContent></Card>
+}
+
+/** Local-only draft. Recipients came exclusively from the existing authorized query. */
+function MessageSelectionPreview({ rows, onClose, restoreFocus }: { rows: Record<string, any>[]; onClose: () => void; restoreFocus: () => void }) {
+  const { t } = useEntityTranslation('')
+  const [title, setTitle] = useState(''), [body, setBody] = useState(''), [review, setReview] = useState(false)
+  const titleId = useId(), bodyId = useId()
+  return <FormDialog open onOpenChange={open => { if (!open) onClose() }} title={t('listPrepareMessage')} description={t('listMessagePreviewOnly')}
+    showCloseButton={false} onCloseAutoFocus={event => { event.preventDefault(); restoreFocus() }}>
+    <div className="space-y-4">
+      <section className="space-y-2">
+        <p>{t('listSelectedCount', { count: rows.length })}</p>
+        <ul aria-label={t('listRecipients')} className="max-h-24 overflow-auto rounded-md border p-2 text-sm">{rows.map(row => <li className="break-all" key={row.id}>{String(row.id)}</li>)}</ul>
+      </section>
+      {review ? <><h3 className="break-words">{title}</h3><p className="whitespace-pre-wrap break-words">{body}</p></> : <>
+        <div className="space-y-2"><Label htmlFor={titleId}>{t('listMessageTitle')}</Label><Input id={titleId} value={title} onChange={event => setTitle(event.target.value)} maxLength={100} /></div>
+        <div className="space-y-2"><Label htmlFor={bodyId}>{t('listMessageBody')}</Label><Textarea id={bodyId} className="max-h-40 resize-none overflow-auto" value={body} onChange={event => setBody(event.target.value)} /></div>
+      </>}
+      <div data-slot="mutation-footer" className="flex justify-end gap-2">
+        <PrimitiveButton type="button" variant="outline" onClick={onClose}>{t('close')}</PrimitiveButton>
+        {!review && <PrimitiveButton type="button" disabled={!title.trim() || !body.trim()} onClick={() => setReview(true)}>{t('listReviewMessage')}</PrimitiveButton>}
+      </div>
+    </div>
+  </FormDialog>
 }

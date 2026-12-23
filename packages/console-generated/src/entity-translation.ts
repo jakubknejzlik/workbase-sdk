@@ -7,5 +7,10 @@ export function useEntityTranslation(entity: string) {
     const name = key.startsWith('entitySingular_') ? key.slice('entitySingular_'.length).replaceAll('_', ' ') : undefined
     return translation.t(key, { ...(name ? { defaultValue: translation.t(`entity_${key.slice('entitySingular_'.length)}`, { defaultValue: name.charAt(0).toUpperCase() + name.slice(1) }) } : {}), context: entity, ...options })
   }) as typeof translation.t
-  return { ...translation, t }
+  const help = (name: string): string | undefined => {
+    const key = `fieldHelp_${name}`
+    const options = { context: entity, lng: translation.i18n.language, fallbackLng: false as const }
+    return translation.i18n.exists(key, options) ? t(key, options) || undefined : undefined
+  }
+  return { ...translation, t, help }
 }
