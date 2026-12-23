@@ -2027,7 +2027,11 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 39
   await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.c9_roster, exact: true }) })).toHaveCount(1)
   await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.relation_workers_team, exact: true }) })).toHaveCount(1)
   await expect(page.locator('.c2-relations [aria-busy="true"]')).toHaveCount(0)
-  for (const badge of await cards.locator('h2 + [data-slot="badge"], h2 ~ [data-slot="badge"]').all()) await expect(badge).toHaveText(/^\d+\+?$/)
+  const badges = cards.locator('h2 + [data-slot="badge"], h2 ~ [data-slot="badge"]')
+  // The Workers relation card always renders a count badge ('…' while pending), so the badge set is never empty.
+  await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.relation_workers_team, exact: true }) }).locator('h2 ~ [data-slot="badge"]')).toHaveText(/^\d+\+?$/)
+  expect(await badges.count()).toBeGreaterThan(0)
+  for (const badge of await badges.all()) await expect(badge).toHaveText(/^\d+\+?$/)
   for (const copy of [en, cs]) await expect(cards.getByText(copy.loading, { exact: true })).toHaveCount(0)
   await page.evaluate(async () => { await document.fonts.ready })
   for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
