@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -15,7 +15,7 @@ const roots: string[] = []
 afterEach(() => { vi.restoreAllMocks(); for (const root of roots.splice(0)) cleanupTempDir(root) })
 it.each([false, true].flatMap(v3 => ['validate', 'preview_migration', 'apply_to_disposable'].map(tool => ({ v3, tool }))))('verify2: real rebuild refusal survives $tool (V3=$v3)', async ({ v3, tool }) => {
   const bundle = rebuildFixture(v3)
-  const root = registerTempDir(await mkdtemp(join(tmpdir(), 'rebuild-block-'))); roots.push(root)
+  const root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'rebuild-block-')))); roots.push(root)
   const dir = join(root, 'examples/probe')
   await mkdir(join(dir, 'migrations'), { recursive: true })
   await symlink(resolve('node_modules'), join(root, 'node_modules'))

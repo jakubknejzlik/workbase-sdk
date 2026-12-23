@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { KernelRegistry } from '@workbasehq/core/kernel/registry'
@@ -40,7 +40,7 @@ async function changeProposal(edit: (p: any) => void) { const p = await proposal
 function submit(extra = {}) { return workflow.call('submit_change', { instance: 'sample', proposalId: id, expectedBaseSha: baseSha, ...extra }) }
 
 beforeAll(async () => {
-  fixture = registerTempDir(await mkdtemp(join(tmpdir(), 'wb-submit-fixture-')))
+  fixture = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'wb-submit-fixture-'))))
   await symlink(resolve('node_modules'), join(fixture, 'node_modules'))
   await writeFile(join(fixture, 'package.json'), '{"type":"module"}')
   await copyHistoricalInstances(fixture)
@@ -57,7 +57,7 @@ beforeAll(async () => {
 })
 afterAll(async () => { cleanupTempDir(fixture) })
 beforeEach(async () => {
-  root = registerTempDir(await mkdtemp(join(tmpdir(), 'wb-submit-')))
+  root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'wb-submit-'))))
   await cp(fixture, root, { recursive: true, verbatimSymlinks: true })
   store = new Store(dir(), new Set(['sample'])); await store.init()
   calls = []; forbidden = []; bodies = []; prs = []; checks = []; onRequest = undefined; onCredential = undefined
@@ -495,7 +495,7 @@ const labelCases: Record<string, CompositionCase> = {
 }
 let compositionFixture: string
 beforeAll(async () => {
-  compositionFixture = registerTempDir(await mkdtemp(join(tmpdir(), 'wb-submit-composition-fixture-')))
+  compositionFixture = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'wb-submit-composition-fixture-'))))
   await bootstrapInstance(compositionFixture, { id: 'sample', target: 'cloudflare-github' })
   // Include the scaffold's explicit UI peers, as in the presentation tests.
   for (const directory of ['node_modules', 'packages/plugins/node_modules', 'packages/frontend-console/node_modules']) {

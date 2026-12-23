@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -19,7 +19,7 @@ const changes: CompositionChange[] = [
   { kind: 'set_interactive', interactive: true },
 ]
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'mcp-composition-')); roots.push(root)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'mcp-composition-'))); roots.push(root)
   const { server, store, workflow } = await createServer({ root })
   expect(await workflow.call('bootstrap_instance', { id: 'composition_fixture', target: 'cloudflare-github' })).toMatchObject({ ok: true })
   await symlink(resolve('node_modules'), join(root, 'node_modules'))

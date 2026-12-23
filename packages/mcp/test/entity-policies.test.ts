@@ -1,6 +1,6 @@
 import { registerTempDir, cleanupTempDir } from '../../../scripts/lib/test-temp-dir.mjs'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -24,7 +24,7 @@ let root: string
 let application: Awaited<ReturnType<typeof createServer>>
 let client: Client
 beforeEach(async () => {
-  root = registerTempDir(await mkdtemp(join(tmpdir(), 'mcp-entity-policies-')))
+  root = registerTempDir(await realpath(await mkdtemp(join(tmpdir(), 'mcp-entity-policies-'))))
   await mkdir(join(root, 'migrations'))
   await symlink(resolve('node_modules'), join(root, 'node_modules'))
   await writeFile(join(root, 'package.json'), '{"type":"module"}\n')

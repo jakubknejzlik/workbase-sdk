@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -14,7 +14,7 @@ const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 const constraint = { kind: 'unique', name: 'worker_name_unique', fields: ['name', 'code'] }
 async function fixture(duplicates = false, refEquality = false) {
-  const root = await mkdtemp(join(tmpdir(), 'mcp-constraints-')); roots.push(root)
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'mcp-constraints-'))); roots.push(root)
   const { server, workflow, store } = await createServer({ root })
   expect(await workflow.call('bootstrap_instance', { id: 'constraint_fixture', target: 'cloudflare-github' })).toMatchObject({ ok: true })
   await symlink(resolve('node_modules'), join(root, 'node_modules'))
@@ -327,7 +327,7 @@ it.each([
   } finally { await server.close() }
 })
 it('documents every constraint kind and its public error in the propose_change description', async () => {
-  const { server } = await createServer({ root: await mkdtemp(join(tmpdir(), 'mcp-constraints-')).then(root => (roots.push(root), root)) })
+  const { server } = await createServer({ root: await realpath(await mkdtemp(join(tmpdir(), 'mcp-constraints-'))).then(root => (roots.push(root), root)) })
   const client = new Client({ name: 'constraint-docs', version: '1' }); const [a, b] = InMemoryTransport.createLinkedPair()
   try {
     await server.connect(b); await client.connect(a)

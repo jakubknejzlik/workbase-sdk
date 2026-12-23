@@ -2,7 +2,7 @@ import '../../../scripts/local-network-only.cjs'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer as netServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -36,7 +36,7 @@ const changes: CompositionChange[] = [
   { kind: 'set_interactive', interactive: true },
 ]
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'composition-functional-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'composition-functional-')))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const { server, store, workflow } = await createServer({ root })
   cleanups.push(() => server.close())
