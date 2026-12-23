@@ -24,14 +24,23 @@ with table size; proportional ones are capped at a multiple of the table. The su
 trips for a regression with constant visible results (full scan, repeated reads) and fails closed when D1
 reports no `rows_read`. It also runs in the normal `vitest run`.
 
-Background polling/scheduled work is not part of the fixture; add any such read path as an operation
-(or run it through `executeQuery`) so it is measured the same way.
+Background/scheduled reads: the only D1 reads outside request handlers are the `*/5 * * * *` relay
+(`scheduledRelay` in `packages/core/src/relay.ts`: `dispatchWebhooks`, audit relay, `relayMetrics` in
+`packages/core/src/ops.ts`, `outboxStats` in `packages/core/src/audit.ts`) and workflow runs
+(`packages/core/src/workflow-runtime.ts`, started from the same cron). The fixture measures
+`scheduled-relay-poll` (webhook dispatch + relay metrics, with delivered history growing with fixture size)
+through a counting D1 wrapper. `grep -rn "scheduled\|setInterval\|alarm(" packages/*/src` found no other
+polling. Workflow-run reads are keyed by run id and are not yet in the fixture.
+
+CI (`SDK CI` → *D1 rows-read perf check*) prints the report, asserts the deliberate regressions trip the
+budget (`perf-regression-tripped` lines) and uploads `d1-rows-read-*` (`perf-report.json`, `perf.log`).
 
 ## Baseline
 
 Fill from `WORKBASE_PERF_REPORT=1 bun run test:perf` (to be recorded from the first CI/staging run; the
 author sandbox cannot start the Workers test pool, so the initial budgets are conservative analytic
-ceilings, not measured values):
+ceilings. They must be replaced by budgets derived from the first CI `perf-report.json` artifact; the PR
+quotes the measured numbers and run URL):
 
 | Operation | rows_read @100 | rows_read @1000 | returned | statements |
 | --- | --- | --- | --- | --- |
@@ -44,15 +53,18 @@ Production configuration is out of scope for this change. To enable:
 1. Cloudflare dashboard → Workers & Pages → D1 → *database* → Metrics: *Rows read* (per database; use one
    database per environment so staging and production are separate). Investigate link:
    `https://dash.cloudflare.com/?to=/:account/workers/d1/databases/<database_id>/metrics`.
-2. Notifications → Add → *Usage-based billing* / D1 usage notification per environment, plus a GraphQL
+2. Query script: `CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… bun scripts/d1-rows-read.ts 7`
+   (`scripts/d1-rows-read.ts`, GraphQL `d1AnalyticsAdaptiveGroups`) prints daily rows read per `databaseId`
+   with the ratio to the trailing median and a `warn`/`page` level.
+3. Notifications → Add → *Usage-based billing* / D1 usage notification per environment, plus a GraphQL
    Analytics check (`d1AnalyticsAdaptiveGroups`, `sum { rowsRead }`, dimension `databaseId`) comparing the
    daily total to the trailing 7-day median.
-3. Thresholds (starting point, adjust from the baseline): warn at 1.5× the trailing 7-day median daily rows
+4. Thresholds (starting point, adjust from the baseline): warn at 1.5× the trailing 7-day median daily rows
    read, page at 3×, or any single hour above 5× its median.
-4. Responder: the Workbase SDK maintainer on call (repository owner). First step on a signal: filter the
+5. Responder: the Workbase SDK maintainer on call (repository owner). First step on a signal: filter the
    `query` log events by `rowsRead` / `resultRows` to find the operation, then `EXPLAIN QUERY PLAN`.
-5. Verify in staging by running the perf suite's regression scenario against the staging D1 and confirming
-   the metric and notification fire. This verification has **not** been performed here (no staging access).
+6. Verify in staging by running the perf suite's regression scenario against the staging D1 and confirming
+   the metric and notification fire. Not performed in this PR (no Cloudflare access): the operator verifies the hosted signal in the authorized test environment after merge and records it on the issue.
 
 ## Index changes
 
