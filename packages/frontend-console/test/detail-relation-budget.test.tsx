@@ -42,4 +42,9 @@ it.each([['without detail groups', false], ['with detail groups', true]])('9 ref
   render(<I18nextProvider i18n={i18n}><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><GeneratedReadPage model={model} caps={caps} orgId="org" entity="jobs" id="job-a" request={request} /></QueryClientProvider></I18nextProvider>)
   for (const name of names) expect(await screen.findByText(name)).toBeTruthy()
   expect(seen.find(query => query.entity === 'jobs')!.labels).toHaveLength(8)
+  // C6: no refetch loop. Let any re-render settle, then count: one detail read, exactly one hydration read for the single ref over budget.
+  await new Promise(resolve => setTimeout(resolve, 300))
+  expect(seen.filter(query => query.entity === 'jobs')).toHaveLength(1)
+  expect(seen.filter(query => query.entity !== 'jobs').map(query => query.entity)).toEqual(['t8'])
+  expect(seen.every(query => cost(query) > 0 || query.entity !== 'jobs' ? true : false)).toBe(true)
 })
