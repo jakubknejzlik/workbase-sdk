@@ -2295,8 +2295,8 @@ test('Export: real CSV omits hidden columns and includes full authorized ID and 
   const { read, utils } = await import('xlsx')
   await gotoSDK(page, route); await settled(page)
   await tab(page, 'active'); await rows(page, { view: 'active' })
-  await page.getByRole('button', { name: en.listDisplay, exact: true }).click()
-  await page.getByRole('dialog', { name: en.listDisplayHeading }).getByRole('checkbox', { name: 'Code', exact: true }).click()
+  await page.getByRole('button', { name: en.listView, exact: true }).click()
+  await page.getByRole('dialog', { name: en.listView, exact: true }).getByRole('checkbox', { name: 'Code', exact: true }).click()
   await page.keyboard.press('Escape')
   const fields = exportFields.filter(field => field !== 'code')
   const oracle = await liveExportOracle(page, 'en', fields)
@@ -2395,8 +2395,8 @@ for (const width of [390, 900, 1440]) test(`Export: Czech capture with Export vi
   const button = page.getByRole('button', { name: cs.listExport, exact: true })
   await insideViewport(button)
   const actionLabels = await list(page).locator('.list-v2-actions button').allTextContents()
-  expect(actionLabels.findIndex(label => label.trim() === cs.listDisplay)).toBeGreaterThanOrEqual(0)
-  expect(actionLabels.findIndex(label => label.trim() === cs.listExport)).toBeGreaterThan(actionLabels.findIndex(label => label.trim() === cs.listDisplay))
+  expect(actionLabels.findIndex(label => label.trim() === cs.listView)).toBeGreaterThanOrEqual(0)
+  expect(actionLabels.findIndex(label => label.trim() === cs.listExport)).toBeGreaterThan(actionLabels.findIndex(label => label.trim() === cs.listView))
   await page.screenshot({ path: `${output}/export-cs-${width}.png`, fullPage: true })
   await info.attach(`Export Czech ${width}`, { path: `${output}/export-cs-${width}.png`, contentType: 'image/png' })
 })
@@ -2630,8 +2630,8 @@ for (const language of ['en', 'cs'] as const) for (const width of [390, 900, 144
   await expect(menu.getByRole('menuitem', { name: 'XLSX', exact: true })).toBeVisible()
   await page.screenshot({ path: `${output}/ui3-export-${language}-${width}-open.png`, animations: 'disabled' })
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: copy.listDisplay, exact: true }).click()
-  const display = page.getByRole('dialog', { name: copy.listDisplayHeading })
+  await page.getByRole('button', { name: copy.listView, exact: true }).click()
+  const display = page.getByRole('dialog', { name: copy.listView, exact: true })
   await insideViewport(display)
   await expect(display.getByRole('checkbox', { name: copy.listDisplayCompact, exact: true })).toBeVisible()
   await expect(display.getByRole('button', { name: copy.listDisplayReset, exact: true })).toBeVisible()
@@ -2645,8 +2645,8 @@ for (const language of ['en', 'cs'] as const) test(`UI4 visible export order ${l
   const copy = language === 'cs' ? cs : en
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
   await gotoSDK(page, route); await settled(page)
-  await page.getByRole('button', { name: copy.listDisplay, exact: true }).click()
-  const display = page.getByRole('dialog', { name: copy.listDisplayHeading })
+  await page.getByRole('button', { name: copy.listView, exact: true }).click()
+  const display = page.getByRole('dialog', { name: copy.listView, exact: true })
   const code = await list(page).locator('th[aria-labelledby$="-code"]').evaluate(node => document.getElementById(node.getAttribute('aria-labelledby')!)!.textContent!.trim())
   const hiddenCaption = await display.locator('[data-list-display-columns]').getByRole('checkbox', { checked: false }).evaluate(node => node.closest('label')!.textContent!.trim())
   await display.getByRole('button', { name: copy.listDisplayMoveDown.replace('{{column}}', code), exact: true }).click()
@@ -2794,19 +2794,19 @@ for (const language of ['en', 'cs'] as const) test(`UI4-B B7 B8 canonical pairs 
   await gotoSDK(page, route); await settled(page)
   const metrics = []
   for (const state of ['list', 'display', 'export'] as const) {
-    if (state !== 'list') await page.getByRole('button', { name: state === 'display' ? copy.listDisplay : copy.listExport, exact: true }).click()
+    if (state !== 'list') await page.getByRole('button', { name: state === 'display' ? copy.listView : copy.listExport, exact: true }).click()
     await page.evaluate(async () => { await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
     const geometry = await page.evaluate(({ display, exp }) => {
       const rect = (node: Element | null) => node?.getBoundingClientRect().toJSON() ?? null
       const buttons = [...document.querySelectorAll('button')], trigger = (name: string) => buttons.find(b => b.textContent?.trim() === name) ?? null
       const pop = document.querySelector('[data-list-menu][role="dialog"][data-state="open"], [role="menu"][data-state="open"]')
       return { viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio }, triggers: { display: rect(trigger(display)), export: rect(trigger(exp)) }, popover: rect(pop), row: rect(document.querySelector('tbody tr')), inset: pop ? { left: pop.getBoundingClientRect().left, right: innerWidth - pop.getBoundingClientRect().right } : null, font: getComputedStyle(document.body).fontFamily, fonts: document.fonts.status }
-    }, { display: copy.listDisplay, exp: copy.listExport })
+    }, { display: copy.listView, exp: copy.listExport })
     expect(geometry.viewport).toEqual({ width: 1280, height: 900, dpr: 1 }); expect(geometry.fonts).toBe('loaded')
     if (state === 'export') { await expect(page.getByRole('menuitem', { name: copy.listExportCsv, exact: true })).toBeVisible(); await expect(page.getByRole('menuitem', { name: copy.listExportXlsx, exact: true })).toBeVisible() }
     const full = `${output}/sdk-1280-${language}-${state}.png`, crop = `${output}/sdk-1280-${language}-${state}-crop.png`
     await page.screenshot({ path: full, animations: 'disabled' })
-    const target = state === 'list' ? list(page) : state === 'display' ? page.getByRole('dialog', { name: copy.listDisplayHeading }) : page.getByRole('menu')
+    const target = state === 'list' ? list(page) : state === 'display' ? page.getByRole('dialog', { name: copy.listView, exact: true }) : page.getByRole('menu')
     await target.screenshot({ path: crop, animations: 'disabled' })
     metrics.push({ language, state, commit: provenanceSHA(), geometry, full, crop })
     if (state !== 'list') await page.keyboard.press('Escape')

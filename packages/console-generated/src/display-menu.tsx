@@ -23,7 +23,8 @@ export type DisplayBodyProps = Parameters<typeof DisplayMenu>[0]
 export function DisplayBody({ columns, compact, labels, onToggle, onMove, onCompact, onReset, composed = false }: DisplayBodyProps & { composed?: boolean }) {
   const rows = useRef(new Map<string, HTMLDivElement>())
   const moved = useRef<{ id: string; direction: -1 | 1 } | null>(null)
-  const visible = columns.filter(column => !column.fixed)
+  // Standalone Settings/Display moves only visible columns; the combined View panel intentionally lets hidden slots move too.
+  const visible = columns.filter(column => !column.fixed && (composed || column.visible))
   useLayoutEffect(() => {
     if (!moved.current) return
     const row = rows.current.get(moved.current.id)
@@ -37,7 +38,7 @@ export function DisplayBody({ columns, compact, labels, onToggle, onMove, onComp
     <div data-list-display-columns="" className={composed ? "grid auto-rows-max divide-y border-t" : "grid auto-rows-max max-h-82.5 min-h-0 divide-y border-t overflow-y-auto"}>
       {columns.map(column => <div key={column.id} ref={row => { if (row) rows.current.set(column.id, row); else rows.current.delete(column.id) }} data-fixed={column.fixed || undefined} className="flex min-h-8 items-center gap-2 px-2 py-3.5 text-xs">
         {column.fixed ? <span className="flex min-w-0 flex-1 items-center gap-2"><span aria-hidden="true" className="w-4 shrink-0 text-center text-primary">•</span><span className="min-w-0 break-words [overflow-wrap:anywhere]">{column.label}</span></span> : <label className="flex min-w-0 flex-1 items-center gap-2"><Checkbox checked={column.visible} onCheckedChange={value => onToggle(column.id, value === true)} /><span className="min-w-0 break-words [overflow-wrap:anywhere]">{column.label}</span></label>}
-        {([-1, 1] as const).map(direction => <Button key={direction} data-move={direction} type="button" variant="outline" size="icon-sm" aria-label={direction === -1 ? labels.moveUp(column.label) : labels.moveDown(column.label)} disabled={column.fixed || visible.indexOf(column) + direction < 0 || visible.indexOf(column) + direction >= visible.length} onClick={() => { moved.current = { id: column.id, direction }; onMove(column.id, direction) }}><svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={direction === -1 ? 'M12 19V5m-6 6 6-6 6 6' : 'M12 5v14m-6-6 6 6 6-6'} /></svg></Button>)}
+        {([-1, 1] as const).map(direction => <Button key={direction} data-move={direction} type="button" variant="outline" size="icon-sm" aria-label={direction === -1 ? labels.moveUp(column.label) : labels.moveDown(column.label)} disabled={column.fixed || (!composed && !column.visible) || visible.indexOf(column) + direction < 0 || visible.indexOf(column) + direction >= visible.length} onClick={() => { moved.current = { id: column.id, direction }; onMove(column.id, direction) }}><svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={direction === -1 ? 'M12 19V5m-6 6 6-6 6 6' : 'M12 5v14m-6-6 6 6 6-6'} /></svg></Button>)}
       </div>)}
     </div>
     {!composed && <DisplayFooter compact={compact} labels={labels} onCompact={onCompact} onReset={onReset} />}
