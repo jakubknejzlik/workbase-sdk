@@ -102,7 +102,6 @@ jobs:
         env:
           WB_COMPACT_OUTPUT: ${{ runner.temp }}/application-access-report/wb-compact-output
           WB178_OUTPUT: ${{ runner.temp }}/application-access-report/test-results/application-access-compact
-          WORKBASE_PRIVATE_TERMS: ${{ secrets.WORKBASE_PRIVATE_TERMS }}
       - name: Upload Application access report (opt-in)
         if: always() && github.event_name == 'workflow_dispatch' && inputs.application_access
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

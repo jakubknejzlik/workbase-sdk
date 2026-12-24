@@ -71,7 +71,7 @@ const appAccessCompactRun: Step = {
   name: 'Application access compact browser run (opt-in)',
   if: `always() && ${optInIf}`,
   run: 'mkdir -p "$WB_COMPACT_OUTPUT"\nbun x --no-install playwright test --config packages/frontend-console/playwright.application-access-compact.config.ts\n',
-  env: { WB_COMPACT_OUTPUT: '${{ runner.temp }}/application-access-report/wb-compact-output', WB178_OUTPUT: '${{ runner.temp }}/application-access-report/test-results/application-access-compact', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' },
+  env: { WB_COMPACT_OUTPUT: '${{ runner.temp }}/application-access-report/wb-compact-output', WB178_OUTPUT: '${{ runner.temp }}/application-access-report/test-results/application-access-compact' },
 }
 const appAccessUpload: Step = {
   name: 'Upload Application access report (opt-in)',
@@ -320,6 +320,7 @@ describe('CI diagnostic upload security regressions', () => {
     ['access upload without error on empty', document => { access(document).with!['if-no-files-found'] = 'warn' }],
     ['access run missing WB178_SCREENSHOTS', document => { delete step(document, 'Application access browser run (opt-in)').env!.WB178_SCREENSHOTS }],
     ['compact run missing WB178_OUTPUT', document => { delete step(document, 'Application access compact browser run (opt-in)').env!.WB178_OUTPUT }],
+    ['compact run with private terms', document => { step(document, 'Application access compact browser run (opt-in)').env!.WORKBASE_PRIVATE_TERMS = '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }],
     ['access upload without dispatch condition', document => { access(document).if = 'always()' }],
     ['second diagnostic upload', document => { document.jobs.check.steps.push(structuredClone(access(document))) }],
     ['opt-in input default true', document => { (document.on.workflow_dispatch as any).inputs.application_access.default = true }],
