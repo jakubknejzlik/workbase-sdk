@@ -75,8 +75,14 @@ export function readQuery(model: Model, entity: string, caps: Capabilities, opti
     query.where = { id: { eq: options.id } }
     const labels = plan?.labels ?? select.filter(field => definition.fields[field]?.type === 'ref')
     if (options.purpose !== 'edit' && labels.length) query.labels = labels
-    // Includes and label joins share limits.relations; labels already carry the related display values, so drop includes when both would exceed it.
-    if (Object.keys(include).length + (query.labels?.length ?? 0) > model.limits.relations) query.include = {}
+    // Includes and label joins share limits.relations. First skip labels for refs already shown through an included relation;
+    // if that is still too many, drop the includes and keep the labels, which carry the related display values on their own.
+    const budget = model.limits.relations; const included = Object.keys(include).length
+    if (included + (query.labels?.length ?? 0) > budget) {
+      const covered = new Set(Object.keys(include).map(name => definition.relations[name].field))
+      const rest = query.labels?.filter(field => !covered.has(field)) ?? []
+      if (included + rest.length <= budget) { if (rest.length) query.labels = rest; else delete query.labels } else query.include = {}
+    }
     return query
   }
   const conditions: Record<string, unknown>[] = []
