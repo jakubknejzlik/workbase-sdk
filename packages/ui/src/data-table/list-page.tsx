@@ -101,10 +101,11 @@ export function ListPageFooter({ total, page, limit, pageSize, maxOffset, busy, 
     <div data-list-page-summary="" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2">
       {busy && labels.loading && <p role="status" aria-live="polite" className="text-muted-foreground">{labels.loading}</p>}
       {known && <p data-list-range="" role={busy ? undefined : "status"} aria-live="polite" className="tabular-nums text-muted-foreground">{labels.range(total === 0 ? 0 : Math.min(page * limit + 1, total!), Math.min((page + 1) * limit, total!), total!)}</p>}
-      <label className="mr-auto flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:mr-3">{labels.pageSize}<select aria-label={labels.pageSize} className="min-w-max shrink-0 rounded border bg-background p-1" value={pageSize} disabled={busy} onChange={event => onPageSize(Number(event.target.value))}>{[10, 20, 30, 50, 100].map(size => <option key={size} value={size}>{labels.pageSizeOption?.(size) ?? size}</option>)}</select></label>
     </div>
+    <div data-list-page-controls="" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
+      <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{labels.pageSize}<select aria-label={labels.pageSize} className="min-w-max shrink-0 rounded border bg-background p-1" value={pageSize} disabled={busy} onChange={event => onPageSize(Number(event.target.value))}>{[10, 20, 30, 50, 100].map(size => <option key={size} value={size}>{labels.pageSizeOption?.(size) ?? size}</option>)}</select></label>
     {/* Keep focus rings inside the clip and reachable at both scroll limits. */}
-    <div data-list-paging="" className="ml-auto flex max-w-full items-center gap-1 overflow-x-auto p-1 scroll-p-1" onFocusCapture={event => {
+    <div data-list-paging="" className="flex max-w-full items-center gap-1 overflow-x-auto p-1 scroll-p-1" onFocusCapture={event => {
       if (event.currentTarget.scrollWidth > event.currentTarget.clientWidth) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }}>
       {known && <span data-list-page-counter="" className="shrink-0 tabular-nums">{page + 1} / {pages}</span>}
@@ -114,6 +115,7 @@ export function ListPageFooter({ total, page, limit, pageSize, maxOffset, busy, 
           removes collapsed numbers from the tab order; overflow stays scrollable. */}
       {numbers.map((number, index) => <span key={number} data-page-distance={Math.abs(number - page)} className={`${number === page ? 'inline-flex' : 'hidden @min-[30rem]/list-footer:inline-flex'} shrink-0 items-center`}>{index > 0 && number > numbers[index - 1] + 1 && <span aria-hidden="true" className="px-1">…</span>}<Button type="button" variant={number === page ? 'secondary' : 'ghost'} className="h-8 min-w-8 px-2" aria-current={number === page ? 'page' : undefined} disabled={busy} onClick={() => onPage(number)}>{number + 1}</Button></span>)}
       <Button type="button" variant="ghost" size="icon" aria-label={labels.next} disabled={busy || !known || page + 1 >= pages} onClick={() => onPage(page + 1)}><ChevronRight aria-hidden="true" className="size-4" /></Button>
+    </div>
     </div>
   </footer>
 }

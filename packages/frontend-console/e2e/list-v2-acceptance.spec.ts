@@ -815,7 +815,7 @@ for (const width of [1440, 390, 360]) for (const actor of ['admin', 'staff'] as 
   await page.keyboard.press('Enter'); await onPage(2)
   await visibleButtons.nth(1).focus(); await page.keyboard.press('Shift+Tab'); await check(previous).toBeFocused()
   await page.keyboard.press('Space'); await onPage(1)
-  await check(list(page).locator('[data-list-page-summary] select')).toBeVisible()
+  await check(list(page).locator('[data-list-page-controls] select')).toBeVisible()
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   // Every actor/locale/viewport exercises a held new key and contextual empty recovery.
   let release: (() => void) | undefined
@@ -1284,6 +1284,20 @@ for (const language of ['en', 'cs'] as const) for (const width of [320, 360, 390
   await expect.poll(() => new URL(page.url()).searchParams.get('page')).not.toBe('1000')
   await info.attach('page-size-options.json', { body: JSON.stringify({ language, font, offered, value, options }), contentType: 'application/json' })
   await cdp.detach()
+})
+for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280]) test(`footer: rows-per-page selector right of counter in page controls ${language} ${width}px`, async ({ page, context }) => {
+  const copy = language === 'cs' ? cs : en
+  await page.setViewportSize({ width, height: 900 })
+  await context.addInitScript(language => localStorage.setItem('console-language', language), language)
+  await gotoSDK(page, route); await settled(page)
+  const select = footer(page).getByRole('combobox', { name: copy.rowsPerPage, exact: true })
+  await expect(select).toBeVisible()
+  const group = footer(page).locator('[data-list-page-controls]')
+  await expect(group.locator('select')).toHaveCount(1)
+  await expect(group.locator('[data-list-paging]')).toHaveCount(1)
+  const counter = (await footer(page).locator('[data-list-range]').boundingBox())!, box = (await select.boundingBox())!, region = (await group.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(counter.x + counter.width)
+  expect(box.x).toBeGreaterThanOrEqual(region.x); expect(box.x + box.width).toBeLessThanOrEqual(region.x + region.width + 1)
 })
 // #265: reuse the reachability probe's real Tab path and raw CSS outline /
 // shadow envelope. DOM visibility alone misses clipping by the tabs scroller.

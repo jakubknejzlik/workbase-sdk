@@ -281,6 +281,12 @@ it('A3 footer preserves direct page jumps, exact totals, maxOffset and busy/unkn
   const view = render(<ListPageFooter {...props} />)
   expect(screen.getByRole('status').textContent).toBe('1–10 of 47')
   expect(document.querySelector('[data-list-page-counter]')?.textContent).toBe('1 / 3')
+  const select = screen.getByRole('combobox', { name: labels.pageSize }), controls = document.querySelector('[data-list-page-controls]')!
+  expect(select.closest('[data-list-page-summary]')).toBeNull()
+  expect(controls.contains(select) && controls.contains(screen.getByRole('button', { name: labels.previous })) && controls.contains(screen.getByRole('button', { name: labels.next }))).toBe(true)
+  expect(document.querySelector('[data-list-range]')!.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(select.compareDocumentPosition(screen.getByRole('button', { name: labels.previous })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect([...(select as HTMLSelectElement).options].map(option => option.value)).toEqual(['10', '20', '30', '50', '100'])
   expect(screen.getByRole('button', { name: labels.previous }).hasAttribute('disabled')).toBe(true)
   screen.getByRole('button', { name: '3' }).focus(); await user.keyboard('{Enter}')
   expect(onPage).toHaveBeenLastCalledWith(2)
