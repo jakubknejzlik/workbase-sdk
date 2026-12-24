@@ -286,7 +286,7 @@ it('CI checks the committed worker OpenAPI after the access lock', () => {
 describe('CI diagnostic upload security regressions', () => {
   const upload = (document: Workflow) => document.jobs.check.steps.find(step => step.name === diagnosticUploadName)!
   const step = (document: Workflow, name: string) => document.jobs.check.steps.find(s => s.name === name)!
-  const access = (document: Workflow) => step(document, appAccessUpload.name)
+  const access = (document: Workflow) => step(document, appAccessUpload.name!)
   const required = (document: Workflow) => document.jobs.check.steps.find(step => step.run === 'bun run test')!
   const cases: [string, (document: Workflow) => void][] = [
     ['completeness check removed', document => { document.jobs.check.steps = document.jobs.check.steps.filter(step => step.name !== completenessName) }],
