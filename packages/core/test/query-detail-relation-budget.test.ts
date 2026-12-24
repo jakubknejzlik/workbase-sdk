@@ -39,7 +39,7 @@ it('the original 7 include + 7 labels body stays rejected with relations 14', as
   await expect(run(body)).rejects.toMatchObject({ code: 'query_too_expensive' })
   expect(L.relations).toBe(8)
 })
-it.each([['labels only (separate relations)', { ...base, labels: refs }, 7], ['includes only (inlined relations)', { ...base, include }, 7]])('%s executes within the relation budget with display values', async (_, body, relations) => {
+it.each<[string, any, number]>([['labels only (separate relations)', { ...base, labels: refs }, 7], ['includes only (inlined relations)', { ...base, include }, 7]])('%s executes within the relation budget with display values', async (_, body, relations) => {
   expect(validateQuery(kernel, scope, body).cost.relations).toBe(relations)
   const row = (await run(body)).data[0]
   if (body.labels) for (const field of refs) expect(row.__labels[field]).toMatchObject({ status: 'ok' })

@@ -70,6 +70,8 @@ jobs:
         run: bun run test:list-import-budget
         env:
           LIST_V2_OUTPUT: ${{ runner.temp }}/list-import-budget
+      - name: Detail relation budget
+        run: bun run test:detail-relation-budget
       - run: bun run test:mcp
       - run: bash scripts/sdk-pack.sh
         env:
