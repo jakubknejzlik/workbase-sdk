@@ -102,10 +102,10 @@ export function ListPageFooter({ total, page, limit, pageSize, maxOffset, busy, 
       {busy && labels.loading && <p role="status" aria-live="polite" className="text-muted-foreground">{labels.loading}</p>}
       {known && <p data-list-range="" role={busy ? undefined : "status"} aria-live="polite" className="tabular-nums text-muted-foreground">{labels.range(total === 0 ? 0 : Math.min(page * limit + 1, total!), Math.min((page + 1) * limit, total!), total!)}</p>}
     </div>
-    <div data-list-page-controls="" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
-      <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{labels.pageSize}<select aria-label={labels.pageSize} className="min-w-max shrink-0 rounded border bg-background p-1" value={pageSize} disabled={busy} onChange={event => onPageSize(Number(event.target.value))}>{[10, 20, 30, 50, 100].map(size => <option key={size} value={size}>{labels.pageSizeOption?.(size) ?? size}</option>)}</select></label>
+    <div data-list-page-controls="" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2 @min-[22rem]/list-footer:@max-[30rem]/list-footer:flex-nowrap">
+      <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2 @min-[22rem]/list-footer:@max-[30rem]/list-footer:flex-nowrap">{labels.pageSize}<select aria-label={labels.pageSize} className="min-w-max shrink-0 rounded border bg-background p-1" value={pageSize} disabled={busy} onChange={event => onPageSize(Number(event.target.value))}>{[10, 20, 30, 50, 100].map(size => <option key={size} value={size}>{labels.pageSizeOption?.(size) ?? size}</option>)}</select></label>
     {/* Keep focus rings inside the clip and reachable at both scroll limits. */}
-    <div data-list-paging="" className="flex max-w-full items-center gap-1 overflow-x-auto p-1 scroll-p-1" onFocusCapture={event => {
+    <div data-list-paging="" className="@min-[22rem]/list-footer:@max-[30rem]/list-footer:shrink-0 flex max-w-full items-center gap-1 overflow-x-auto p-1 scroll-p-1" onFocusCapture={event => {
       if (event.currentTarget.scrollWidth > event.currentTarget.clientWidth) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }}>
       {known && <span data-list-page-counter="" className="shrink-0 tabular-nums">{page + 1} / {pages}</span>}
