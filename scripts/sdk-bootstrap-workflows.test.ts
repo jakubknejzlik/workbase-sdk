@@ -60,6 +60,31 @@ const diagnosticUpload: Step = {
     'if-no-files-found': 'warn',
   },
 }
+const optInIf = "github.event_name == 'workflow_dispatch' && inputs.application_access"
+const appAccessRun: Step = {
+  name: 'Application access browser run (opt-in)',
+  if: optInIf,
+  run: 'bun run console:build\nbun x --no-install playwright test --config packages/frontend-console/playwright.application-access.config.ts\n',
+  env: { WB178_OUTPUT: '${{ runner.temp }}/application-access-report/test-results/application-access', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' },
+}
+const appAccessCompactRun: Step = {
+  name: 'Application access compact browser run (opt-in)',
+  if: `always() && ${optInIf}`,
+  run: 'mkdir -p "$WB_COMPACT_OUTPUT"\nbun x --no-install playwright test --config packages/frontend-console/playwright.application-access-compact.config.ts\n',
+  env: { WB_COMPACT_OUTPUT: '${{ runner.temp }}/application-access-report/wb-compact-output', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' },
+}
+const appAccessUpload: Step = {
+  name: 'Upload Application access report (opt-in)',
+  if: `always() && ${optInIf}`,
+  uses: diagnosticUploadAction,
+  with: {
+    name: 'application-access-report-${{ github.run_attempt }}',
+    path: '${{ runner.temp }}/application-access-report/\npackages/frontend-console/test-results/\n',
+    'retention-days': 14,
+    'if-no-files-found': 'warn',
+  },
+}
+const optInSteps = [appAccessRun, appAccessCompactRun, appAccessUpload]
 const completenessName = 'Verify List v2 evidence completeness'
 const completenessCheck: Step = {
   name: completenessName,
@@ -71,20 +96,20 @@ function assertDiagnosticUploads(parsed: Workflow) {
   let uploads = 0
   for (const [jobName, job] of Object.entries(parsed.jobs)) {
     for (const step of job.steps) {
-      if (step.name !== diagnosticUploadName && !/upload-artifact/i.test(step.uses ?? '')) continue
+      if (step.name !== diagnosticUploadName && step.name !== appAccessUpload.name && !/upload-artifact/i.test(step.uses ?? '')) continue
       uploads++
       expect(jobName).toBe('check')
       // Exact equality disallows extra inputs, env, permissions and alternative paths.
-      expect(step).toEqual(diagnosticUpload)
+      expect(step).toEqual(step.name === appAccessUpload.name ? appAccessUpload : diagnosticUpload)
     }
   }
-  expect(uploads).toBeLessThanOrEqual(1)
+  expect(uploads).toBeLessThanOrEqual(2)
 }
 function assertCommonWorkflowPolicy({ source, parsed }: { source: string; parsed: Workflow }) {
   assertDiagnosticUploads(parsed)
   expect(parsed.permissions).toEqual({ contents: 'read' })
   expect(Object.keys(parsed.on)).not.toContain('pull_request_target')
-  expect(source.replaceAll('${{ secrets.WORKBASE_PRIVATE_TERMS }}', '').replace(diagnosticUploadAction, '')).not.toMatch(/secrets\s*[.\[]|self-hosted|CLOUDFLARE_|git clone|instances\/|upload-artifact|download-artifact/i)
+  expect(source.replaceAll('${{ secrets.WORKBASE_PRIVATE_TERMS }}', '').replaceAll(diagnosticUploadAction, '')).not.toMatch(/secrets\s*[.\[]|self-hosted|CLOUDFLARE_|git clone|instances\/|upload-artifact|download-artifact/i)
   for (const job of Object.values(parsed.jobs)) {
     expect(job['runs-on']).toBe('ubuntu-24.04')
     expect(job.needs).toBeUndefined()
@@ -113,7 +138,7 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
   expect(Object.keys(parsed.on).sort()).toEqual(['pull_request', 'push', 'workflow_dispatch'])
   expect(parsed.on.push).toEqual({ branches: ['main'] })
   expect(parsed.on.pull_request).toEqual({ branches: ['main'] })
-  expect(parsed.on.workflow_dispatch).toBeNull()
+  expect(parsed.on.workflow_dispatch).toEqual({ inputs: { application_access: { description: 'Also run the Application access browser configs (incl. compact) after console:build', type: 'boolean', default: false } } })
   expect(source).not.toContain('id-token')
   expect(Object.keys(parsed.jobs)).toEqual(['check'])
   expect(parsed.jobs.check.if).toBeUndefined()
@@ -129,7 +154,10 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
     env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-import-budget' } }
   expect(steps[acceptance + 3]).toEqual(budget)
   expect(steps.filter(step => step.run === budget.run)).toEqual([budget])
-  for (const step of steps) {
+  // The opt-in steps are exactly these, last, and only for workflow_dispatch with the input.
+  expect(steps.slice(-3)).toEqual(optInSteps)
+  expect(steps.filter(step => optInSteps.some(opt => opt.name === step.name))).toHaveLength(3)
+  for (const step of steps.slice(0, -3)) {
     if (step.name === completenessName) expect(step).toEqual(completenessCheck)
     else if (step.name !== diagnosticUploadName) expect(step.if).toBeUndefined()
     const expectedEnv = step.run === 'bun run console:build && bun run test:list-v2-acceptance'
@@ -140,6 +168,7 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
           ? { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
           : undefined
     expect(step.env).toEqual(expectedEnv)
+    expect(step.run?.includes('application-access')).toBeFalsy()
     // The existing vocabulary secret belongs only in the exact env maps above.
     expect(JSON.stringify({ ...step, env: undefined })).not.toMatch(/secrets\s*[.\[]/i)
   }
