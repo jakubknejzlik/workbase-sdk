@@ -75,6 +75,8 @@ export function readQuery(model: Model, entity: string, caps: Capabilities, opti
     query.where = { id: { eq: options.id } }
     const labels = plan?.labels ?? select.filter(field => definition.fields[field]?.type === 'ref')
     if (options.purpose !== 'edit' && labels.length) query.labels = labels
+    // Includes and label joins share limits.relations; labels already carry the related display values, so drop includes when both would exceed it.
+    if (Object.keys(include).length + (query.labels?.length ?? 0) > model.limits.relations) query.include = {}
     return query
   }
   const conditions: Record<string, unknown>[] = []
