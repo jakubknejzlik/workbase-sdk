@@ -1376,6 +1376,7 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280]) 
   await page.setViewportSize({ width, height: 900 })
   await context.addInitScript(language => localStorage.setItem('console-language', language), language)
   await gotoSDK(page, route); await settled(page)
+  await footer(page).scrollIntoViewIfNeeded()
   const select = footer(page).getByRole('combobox', { name: copy.rowsPerPage, exact: true })
   await expect(select).toBeVisible()
   const group = footer(page).locator('[data-list-page-controls]')
@@ -1384,6 +1385,13 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280]) 
   const counter = (await footer(page).locator('[data-list-range]').boundingBox())!, box = (await select.boundingBox())!, region = (await group.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(counter.x + counter.width)
   expect(box.x).toBeGreaterThanOrEqual(region.x); expect(box.x + box.width).toBeLessThanOrEqual(region.x + region.width + 1)
+  // Selector comes before (left of) the previous button inside the group.
+  const prev = (await footer(page).getByRole('button', { name: copy.previousPage, exact: true }).boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(prev.x + 1)
+  // Page-controls group is right-aligned with the footer content box.
+  const outer = (await footer(page).boundingBox())!
+  const paddingRight = await footer(page).evaluate(element => parseFloat(getComputedStyle(element).paddingRight))
+  expect(Math.abs(region.x + region.width - (outer.x + outer.width - paddingRight))).toBeLessThanOrEqual(1)
 })
 for (const language of ['en', 'cs'] as const) for (const width of [900, 390]) test(`footer: column layout counter above right-aligned selector row ${language} ${width}px`, async ({ page, context }) => {
   const copy = language === 'cs' ? cs : en
