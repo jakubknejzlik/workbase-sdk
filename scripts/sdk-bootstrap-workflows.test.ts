@@ -65,13 +65,13 @@ const appAccessRun: Step = {
   name: 'Application access browser run (opt-in)',
   if: optInIf,
   run: 'bun run console:build\nbun x --no-install playwright test --config packages/frontend-console/playwright.application-access.config.ts\n',
-  env: { WB178_OUTPUT: '${{ runner.temp }}/application-access-report/test-results/application-access', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' },
+  env: { WB178_OUTPUT: '${{ runner.temp }}/application-access-report/test-results/application-access', WB178_SCREENSHOTS: '${{ runner.temp }}/application-access-report/screenshots', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' },
 }
 const appAccessCompactRun: Step = {
   name: 'Application access compact browser run (opt-in)',
   if: `always() && ${optInIf}`,
   run: 'mkdir -p "$WB_COMPACT_OUTPUT"\nbun x --no-install playwright test --config packages/frontend-console/playwright.application-access-compact.config.ts\n',
-  env: { WB_COMPACT_OUTPUT: '${{ runner.temp }}/application-access-report/wb-compact-output', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' },
+  env: { WB_COMPACT_OUTPUT: '${{ runner.temp }}/application-access-report/wb-compact-output', WB178_OUTPUT: '${{ runner.temp }}/application-access-report/test-results/application-access-compact', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' },
 }
 const appAccessUpload: Step = {
   name: 'Upload Application access report (opt-in)',
@@ -79,9 +79,9 @@ const appAccessUpload: Step = {
   uses: diagnosticUploadAction,
   with: {
     name: 'application-access-report-${{ github.run_attempt }}',
-    path: '${{ runner.temp }}/application-access-report/\npackages/frontend-console/test-results/\n',
+    path: '${{ runner.temp }}/application-access-report/',
     'retention-days': 14,
-    'if-no-files-found': 'warn',
+    'if-no-files-found': 'error',
   },
 }
 const optInSteps = [appAccessRun, appAccessCompactRun, appAccessUpload]
@@ -285,6 +285,8 @@ it('CI checks the committed worker OpenAPI after the access lock', () => {
 
 describe('CI diagnostic upload security regressions', () => {
   const upload = (document: Workflow) => document.jobs.check.steps.find(step => step.name === diagnosticUploadName)!
+  const step = (document: Workflow, name: string) => document.jobs.check.steps.find(s => s.name === name)!
+  const access = (document: Workflow) => step(document, appAccessUpload.name)
   const required = (document: Workflow) => document.jobs.check.steps.find(step => step.run === 'bun run test')!
   const cases: [string, (document: Workflow) => void][] = [
     ['completeness check removed', document => { document.jobs.check.steps = document.jobs.check.steps.filter(step => step.name !== completenessName) }],
@@ -313,6 +315,14 @@ describe('CI diagnostic upload security regressions', () => {
     ['upload without always', document => { delete upload(document).if }],
     ['upload with a different condition', document => { upload(document).if = 'failure()' }],
     ['upload with extra inputs', document => { upload(document).with!['include-hidden-files'] = true }],
+    ['access upload with test-results path', document => { access(document).with!.path += '\npackages/frontend-console/test-results/' }],
+    ['access upload outside report root', document => { access(document).with!.path = '${{ runner.temp }}/other/' }],
+    ['access upload without error on empty', document => { access(document).with!['if-no-files-found'] = 'warn' }],
+    ['access run missing WB178_SCREENSHOTS', document => { delete step(document, 'Application access browser run (opt-in)').env!.WB178_SCREENSHOTS }],
+    ['compact run missing WB178_OUTPUT', document => { delete step(document, 'Application access compact browser run (opt-in)').env!.WB178_OUTPUT }],
+    ['access upload without dispatch condition', document => { access(document).if = 'always()' }],
+    ['second diagnostic upload', document => { document.jobs.check.steps.push(structuredClone(access(document))) }],
+    ['opt-in input default true', document => { (document.on.workflow_dispatch as any).inputs.application_access.default = true }],
     ['download artifact', document => { document.jobs.check.steps.push({ uses: 'actions/download-artifact@' + 'a'.repeat(40) }) }],
     ['self-hosted runner', document => { document.jobs.check['runs-on'] = 'self-hosted' }],
     ['CI OIDC permission', document => { document.permissions['id-token'] = 'write' }],
