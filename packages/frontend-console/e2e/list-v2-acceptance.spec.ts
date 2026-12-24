@@ -1299,6 +1299,34 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 1280]) 
   expect(box.x).toBeGreaterThanOrEqual(counter.x + counter.width)
   expect(box.x).toBeGreaterThanOrEqual(region.x); expect(box.x + box.width).toBeLessThanOrEqual(region.x + region.width + 1)
 })
+for (const language of ['en', 'cs'] as const) for (const width of [900, 390]) test(`footer: column layout counter above right-aligned selector row ${language} ${width}px`, async ({ page, context }) => {
+  const copy = language === 'cs' ? cs : en
+  await page.setViewportSize({ width, height: 900 })
+  await context.addInitScript(language => localStorage.setItem('console-language', language), language)
+  await gotoSDK(page, route); await settled(page)
+  const bar = footer(page)
+  await bar.scrollIntoViewIfNeeded()
+  const select = bar.getByRole('combobox', { name: copy.rowsPerPage, exact: true })
+  await expect(select).toBeVisible()
+  const group = bar.locator('[data-list-page-controls]')
+  await expect(group.locator('select')).toHaveCount(1)
+  const previous = bar.getByRole('button', { name: copy.previousPage, exact: true }), next = bar.getByRole('button', { name: copy.nextPage, exact: true })
+  const counter = (await bar.locator('[data-list-range]').boundingBox())!, box = (await select.boundingBox())!, region = (await group.boundingBox())!
+  const prev = (await previous.boundingBox())!, last = (await next.boundingBox())!, outer = (await bar.boundingBox())!
+  const padding = await bar.evaluate(element => { const style = getComputedStyle(element); return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight) } })
+  // Counter has its own line above the page-controls row.
+  expect(counter.y + counter.height).toBeLessThanOrEqual(region.y + 1)
+  // Selector sits in that row, before the previous button.
+  expect(box.x).toBeGreaterThanOrEqual(region.x); expect(box.y).toBeGreaterThanOrEqual(region.y - 1)
+  expect(box.x + box.width).toBeLessThanOrEqual(prev.x + 1)
+  expect(prev.x + prev.width).toBeLessThanOrEqual(last.x + 1)
+  expect(Math.abs((box.y + box.height / 2) - (prev.y + prev.height / 2))).toBeLessThanOrEqual(box.height)
+  // Row right edge aligns with the footer content box (paging group has 4px inner padding).
+  const contentRight = outer.x + outer.width - padding.right
+  expect(Math.abs(region.x + region.width - contentRight)).toBeLessThanOrEqual(1)
+  expect(contentRight - (last.x + last.width)).toBeLessThanOrEqual(8)
+  expect(contentRight - (last.x + last.width)).toBeGreaterThanOrEqual(-1)
+})
 // #265: reuse the reachability probe's real Tab path and raw CSS outline /
 // shadow envelope. DOM visibility alone misses clipping by the tabs scroller.
 async function viewTabGeometry(target: Locator) {
