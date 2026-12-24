@@ -35,7 +35,7 @@ async function mount(language: 'en' | 'cs' = 'en', search?: Record<string, unkno
   return { request, user: userEvent.setup() }
 }
 const headers = () => screen.getAllByRole('columnheader').filter(header => !header.querySelector('input[type=checkbox]')).map(header => header.textContent!.trim()).filter(Boolean)
-const openMenu = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(screen.getByRole('button', { name: en.listDisplay })); return screen.findByRole('dialog', { name: en.listDisplayHeading }) }
+const openMenu = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(screen.getByRole('button', { name: en.listView })); return screen.findByRole('dialog', { name: en.listView }) }
 
 it('honors defaultVisible, toggles without refetching or touching rows/counts/total, and keeps the first column', async () => {
   const { request, user } = await mount()
