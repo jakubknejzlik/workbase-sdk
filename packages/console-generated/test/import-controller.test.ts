@@ -57,19 +57,6 @@ it.each([205, 1000])('U09 queue sends all %i rows once, >=200ms, one in flight, 
   for (let i = 1; i < transport.starts.length; i++) expect(transport.starts[i].time - transport.starts[i - 1].time).toBeGreaterThanOrEqual(200)
   expect(new Set(transport.starts.map(start => start.key)).size).toBe(count)
 })
-it('U09 write starts stay >=200ms apart when the request begins late after the slot grant', async () => {
-  let clock = 0
-  const starts: number[] = []
-  const { controller } = make('name\none\ntwo\nthree', 'create', {
-    now: () => clock, wait: async ms => { clock += ms },
-    // The first fetch starts 150ms after its slot grant; the next fetch must still start >=200ms after it.
-    write: async () => { if (!starts.length) clock += 150; starts.push(clock); return { id: `saved-${starts.length}` } },
-  })
-  await controller.prepare()
-  await controller.confirm(false)
-  expect(starts).toHaveLength(3)
-  for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(200)
-})
 it('U09 two controllers cannot own the same scope while one is paused', async () => {
   const first = make('name\none', 'create', { write: async () => { throw { status: 429 } } }).controller
   await first.prepare(); await first.confirm(false); expect(first.phase).toBe('paused')
@@ -437,4 +424,30 @@ it.each(['organization', 'generation'])('C9e isolated authority guard discards a
   expect(discarded).toHaveBeenCalledOnce(); expect(controller.phase).toBe('discarded')
   expect(controller.rows).toEqual([]); expect(controller.planHash).toBeUndefined(); expect(controller.fileByteHash).toBeUndefined()
   expect(() => controller.csv(code => code)).toThrowError(new ImportError('authority'))
+})
+it('U09 write starts keep >=200ms spacing even when row bookkeeping consumes time after the slot grant', async () => {
+  let time = 0, sending = 0
+  const starts: number[] = []
+  const { controller } = make('name\n' + Array.from({ length: 12 }, (_, i) => `lag-${i}`).join('\n'), 'create', {
+    now: () => time, wait: async ms => { time += ms },
+    changed: () => { if (controller.rows.some(row => row.state === 'sending') && sending++ % 2 === 0) time += 40 },
+    write: async path => { starts.push(time); return { id: path.split('/').at(-1) ?? 'id' } },
+  })
+  await controller.prepare()
+  await controller.confirm(false)
+  expect(starts).toHaveLength(12)
+  for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(200)
+})
+it('U09 any 1000 ms window holds at most 5 starts with a 50 ms reserve (reads, refresh and writes)', async () => {
+  let time = 0
+  const starts: number[] = []
+  const { controller } = make('name\n' + Array.from({ length: 14 }, (_, i) => `win-${i}`).join('\n'), 'create', {
+    now: () => time, wait: async ms => { time += ms },
+    write: async path => { starts.push(time); return { id: path.split('/').at(-1) ?? 'id' } },
+  })
+  await controller.prepare()
+  await controller.confirm(false)
+  expect(starts).toHaveLength(14)
+  // 200 ms spacing alone would allow 6 starts exactly 1000 ms apart.
+  for (let i = 5; i < starts.length; i++) expect(starts[i] - starts[i - 5]).toBeGreaterThanOrEqual(1050)
 })

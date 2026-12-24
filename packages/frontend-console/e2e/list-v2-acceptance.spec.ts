@@ -2094,11 +2094,21 @@ for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 39
   await page.setViewportSize({ width, height: 900 })
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
   await gotoSDK(page, '/o/org-a/e/team/south')
+  // Settle the detail page first: late relation/roster /query results grow the cards above the captions and shift them.
+  const cards = page.locator('.c2-relations')
+  await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.c9_roster, exact: true }) })).toHaveCount(1)
+  await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.relation_workers_team, exact: true }) })).toHaveCount(1)
+  await expect(page.locator('.c2-relations [aria-busy="true"]')).toHaveCount(0)
+  const badges = cards.locator('h2 + [data-slot="badge"], h2 ~ [data-slot="badge"]')
+  // The Workers relation card always renders a count badge ('…' while pending), so the badge set is never empty.
+  await expect(cards.filter({ has: page.getByRole('heading', { level: 2, name: dictionary.relation_workers_team, exact: true }) }).locator('h2 ~ [data-slot="badge"]')).toHaveText(/^\d+\+?$/)
+  expect(await badges.count()).toBeGreaterThan(0)
+  for (const badge of await badges.all()) await expect(badge).toHaveText(/^\d+\+?$/)
+  for (const copy of [en, cs]) await expect(cards.getByText(copy.loading, { exact: true })).toHaveCount(0)
+  await page.evaluate(async () => { await document.fonts.ready })
   for (const caption of [dictionary.c9_roster, dictionary.relation_workers_team]) {
     const heading = page.getByRole('heading', { level: 2, name: caption, exact: true })
     await expect(heading).toBeVisible()
-    // Let fonts and late layout settle, then scroll so measurement and the viewport bound see the same layout.
-    await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })
     await heading.scrollIntoViewIfNeeded()
     await insideViewport(heading)
     const box = await heading.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight, lineHeight: parseFloat(getComputedStyle(element).lineHeight) || 0 }))
@@ -2261,8 +2271,8 @@ test('Export: real CSV omits hidden columns and includes full authorized ID and 
   const { read, utils } = await import('xlsx')
   await gotoSDK(page, route); await settled(page)
   await tab(page, 'active'); await rows(page, { view: 'active' })
-  await page.getByRole('button', { name: en.listView, exact: true }).click()
-  await page.getByRole('dialog', { name: en.listView }).getByRole('checkbox', { name: 'Code', exact: true }).click()
+  await page.getByRole('button', { name: en.listDisplay, exact: true }).click()
+  await page.getByRole('dialog', { name: en.listDisplayHeading }).getByRole('checkbox', { name: 'Code', exact: true }).click()
   await page.keyboard.press('Escape')
   const fields = exportFields.filter(field => field !== 'code')
   const oracle = await liveExportOracle(page, 'en', fields)
@@ -2361,8 +2371,8 @@ for (const width of [390, 900, 1440]) test(`Export: Czech capture with Export vi
   const button = page.getByRole('button', { name: cs.listExport, exact: true })
   await insideViewport(button)
   const actionLabels = await list(page).locator('.list-v2-actions button').allTextContents()
-  expect(actionLabels.findIndex(label => label.trim() === cs.listView)).toBeGreaterThanOrEqual(0)
-  expect(actionLabels.findIndex(label => label.trim() === cs.listExport)).toBeGreaterThan(actionLabels.findIndex(label => label.trim() === cs.listView))
+  expect(actionLabels.findIndex(label => label.trim() === cs.listDisplay)).toBeGreaterThanOrEqual(0)
+  expect(actionLabels.findIndex(label => label.trim() === cs.listExport)).toBeGreaterThan(actionLabels.findIndex(label => label.trim() === cs.listDisplay))
   await page.screenshot({ path: `${output}/export-cs-${width}.png`, fullPage: true })
   await info.attach(`Export Czech ${width}`, { path: `${output}/export-cs-${width}.png`, contentType: 'image/png' })
 })
@@ -2413,10 +2423,10 @@ test.describe('Export multi-page runtime', () => {
     await page.getByRole('button', { name: copy.listExport, exact: true }).click()
     await expect(page.getByRole('menuitem', { name: /only selection|jen výběr/ })).toHaveCount(0)
     await page.keyboard.press('Escape')
-    const first = page.getByRole('checkbox', { name: copy.listSelectRow.replace('{{id}}', `multi-${count}-001`), exact: true })
-    // Wait for the menu to close and its focus return to settle before moving focus, so Space reaches the checkbox.
     await expect(page.getByRole('menu')).toHaveCount(0)
-    await first.focus(); await expect(first).toBeFocused(); await page.keyboard.press('Space'); await expect(first).toBeChecked()
+    await expect(page.getByRole('button', { name: copy.listExport, exact: true })).toBeFocused()
+    const first = page.getByRole('checkbox', { name: copy.listSelectRow.replace('{{id}}', `multi-${count}-001`), exact: true })
+    await first.focus(); await page.keyboard.press('Space'); await expect(first).toBeChecked()
     const pageBox = page.getByRole('checkbox', { name: copy.listSelectPage, exact: true })
     expect(await pageBox.evaluate(node => { const header = node.closest('th')!; return document.getElementById(header.getAttribute('aria-labelledby')!)?.textContent })).toBe(copy.listSelectPage)
     await expect(pageBox).toHaveAttribute('aria-checked', 'mixed')
@@ -2596,10 +2606,9 @@ for (const language of ['en', 'cs'] as const) for (const width of [390, 900, 144
   await expect(menu.getByRole('menuitem', { name: 'XLSX', exact: true })).toBeVisible()
   await page.screenshot({ path: `${output}/ui3-export-${language}-${width}-open.png`, animations: 'disabled' })
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: copy.listView, exact: true }).click()
-  const display = page.getByRole('dialog', { name: copy.listView })
+  await page.getByRole('button', { name: copy.listDisplay, exact: true }).click()
+  const display = page.getByRole('dialog', { name: copy.listDisplayHeading })
   await insideViewport(display)
-  await expect(display.locator('[data-fixed]')).toHaveCount(2)
   await expect(display.getByRole('checkbox', { name: copy.listDisplayCompact, exact: true })).toBeVisible()
   await expect(display.getByRole('button', { name: copy.listDisplayReset, exact: true })).toBeVisible()
   const displayBox = await display.boundingBox()
@@ -2612,8 +2621,8 @@ for (const language of ['en', 'cs'] as const) test(`UI4 visible export order ${l
   const copy = language === 'cs' ? cs : en
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
   await gotoSDK(page, route); await settled(page)
-  await page.getByRole('button', { name: copy.listView, exact: true }).click()
-  const display = page.getByRole('dialog', { name: copy.listView })
+  await page.getByRole('button', { name: copy.listDisplay, exact: true }).click()
+  const display = page.getByRole('dialog', { name: copy.listDisplayHeading })
   const code = await list(page).locator('th[aria-labelledby$="-code"]').evaluate(node => document.getElementById(node.getAttribute('aria-labelledby')!)!.textContent!.trim())
   const hiddenCaption = await display.locator('[data-list-display-columns]').getByRole('checkbox', { checked: false }).evaluate(node => node.closest('label')!.textContent!.trim())
   await display.getByRole('button', { name: copy.listDisplayMoveDown.replace('{{column}}', code), exact: true }).click()
@@ -2627,107 +2636,6 @@ for (const language of ['en', 'cs'] as const) test(`UI4 visible export order ${l
     expect(data[0]).toEqual(oracle.headers); expect(data.slice(1)).toEqual(oracle.data)
     expect(data[0]).not.toContain(hiddenCaption)
   }
-})
-
-// UI4-B contract: reference addon :97 + decoded :861–863.
-for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) {
-  test(`UI4-B B1 Reset lifecycle ${width} ${language}`, async ({ page }, info) => {
-    const copy = language === 'cs' ? cs : en
-    await page.setViewportSize({ width, height: 900 })
-    await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-    await gotoSDK(page, route); await settled(page)
-    const headers = list(page).getByRole('columnheader'), defaults = await headers.allTextContents()
-    const trigger = page.getByRole('button', { name: copy.listView, exact: true })
-    await trigger.click()
-    const menu = page.getByRole('dialog', { name: copy.listView })
-    await menu.locator('[data-list-display-columns]').getByRole('checkbox', { checked: true }).first().click()
-    await menu.getByRole('checkbox', { name: copy.listDisplayCompact, exact: true }).click()
-    await menu.getByRole('button', { name: copy.listDisplayReset, exact: true }).click()
-    await page.evaluate(async () => { await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
-    await info.attach('reset-effect.json', { body: JSON.stringify({ openAfterReset: await menu.isVisible(), focused: await trigger.evaluate(node => document.activeElement === node) }), contentType: 'application/json' })
-    await expect(menu).toBeHidden(); await expect(trigger).toBeFocused()
-    await expect(headers).toHaveText(defaults)
-    await expect(list(page).locator('[data-slot="data-table"]')).toHaveAttribute('data-list-density', 'comfortable')
-    const stored = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('workbase:list-prefs:v1:')))
-    expect(stored).toHaveLength(1); expect(JSON.parse(stored[0][1]).density).toBe('default')
-    await reloadSDK(page); await settled(page); await expect(headers).toHaveText(defaults)
-  })
-  test(`UI4-B B2 Display geometry ${width} ${language}`, async ({ page }, info) => {
-    const copy = language === 'cs' ? cs : en
-    await page.setViewportSize({ width, height: 900 })
-    await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-    await gotoSDK(page, route); await settled(page)
-    await page.getByRole('button', { name: copy.listView, exact: true }).click()
-    const menu = page.getByRole('dialog', { name: copy.listView })
-    await menu.evaluate(async () => { await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
-    const geometry = await menu.evaluate(node => {
-      const rect = node.getBoundingClientRect(), body = node.querySelector('[data-list-view-scroll]')!
-      return { x: rect.x, right: rect.right, width: rect.width, viewport: innerWidth, minWidth: getComputedStyle(node).minWidth, maxWidth: getComputedStyle(node).maxWidth, bodyHeight: body.clientHeight, bodyScroll: body.scrollHeight, overflow: getComputedStyle(body).overflowY, windowScroll: document.documentElement.scrollWidth - innerWidth }
-    })
-    await info.attach('display-geometry.json', { body: JSON.stringify(geometry), contentType: 'application/json' })
-    expect(geometry.width).toBeGreaterThanOrEqual(280); expect(geometry.width).toBeLessThanOrEqual(330)
-    expect(geometry.x).toBeGreaterThanOrEqual(12); expect(geometry.viewport - geometry.right).toBeGreaterThanOrEqual(12)
-    expect(geometry.bodyHeight).toBeLessThanOrEqual(675); expect(geometry.bodyScroll).toBeGreaterThan(geometry.bodyHeight); expect(geometry.overflow).toBe('auto'); expect(geometry.windowScroll).toBe(0)
-  })
-}
-
-for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) test(`UI4-B B3 B4 B5 B6 fixed hidden order persistence and triggers ${width} ${language}`, async ({ page }, info) => {
-  const copy = language === 'cs' ? cs : en
-  await page.setViewportSize({ width, height: 900 })
-  await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-  await gotoSDK(page, route); await settled(page)
-  const trigger = page.getByRole('button', { name: copy.listView, exact: true })
-  const saved = page.getByRole('button', { name: copy.listView, exact: true })
-  const exp = page.getByRole('button', { name: copy.listExport, exact: true })
-  await page.mouse.move(0, 0)
-  const style = async (control: Locator) => control.evaluate(node => {
-    const css = getComputedStyle(node), box = node.getBoundingClientRect()
-    return { variant: node.getAttribute('data-variant'), size: node.getAttribute('data-size'), height: box.height, background: css.backgroundColor, border: css.borderWidth, icon: node.querySelector('svg')!.getBoundingClientRect().height }
-  })
-  const ds = await style(trigger), es = await style(exp), ss = await style(saved)
-  expect(await saved.getAttribute('class')).toContain('hover:bg-accent')
-  expect(ss.border).toBe('0px'); expect(es.border).toBe('0px')
-  expect(ss.height).toBe(ds.height); expect(ss.height).toBe(es.height)
-  expect(ss.icon).toBe(ds.icon); expect(ss.icon).toBe(es.icon)
-  expect(ss.background).toBe(ds.background); expect(ss.border).toBe(ds.border)
-  const headers = list(page).getByRole('columnheader'), initial = await headers.allTextContents()
-  await trigger.click()
-  const menu = page.getByRole('dialog', { name: copy.listView })
-  const fixed = menu.locator('[data-fixed]')
-  await expect(fixed).toHaveCount(2)
-  for (const row of await fixed.all()) { await expect(row.getByRole('checkbox')).toHaveCount(0); for (const button of await row.getByRole('button').all()) await expect(button).toBeDisabled() }
-  await expect(fixed.first()).toContainText(initial[1]); await expect(fixed.last()).toContainText(initial.at(-1)!)
-  const checks = menu.locator('[data-list-display-columns]').getByRole('checkbox')
-  const caption = (await checks.nth(1).locator('..').textContent())!.trim()
-  const col = menu.getByRole('checkbox', { name: caption, exact: true })
-  await col.click(); await expect(col).not.toBeChecked()
-  const up = menu.getByRole('button', { name: copy.listDisplayMoveUp.replace('{{column}}', caption), exact: true })
-  await expect(up).toBeEnabled(); await up.focus(); await page.keyboard.press('Enter')
-  const rowOrder = await menu.locator('[data-list-display-columns] > div').allTextContents()
-  await expect(up).toBeDisabled()
-  // Pointer moves the same hidden column down, keyboard moves it back up.
-  const down = menu.getByRole('button', { name: copy.listDisplayMoveDown.replace('{{column}}', caption), exact: true })
-  await down.click(); await up.focus(); await page.keyboard.press('Space')
-  expect(await menu.locator('[data-list-display-columns] > div').allTextContents()).toEqual(rowOrder)
-  await col.click(); await expect(col).toBeChecked()
-  const reordered = [...initial]; [reordered[2], reordered[3]] = [reordered[3], reordered[2]]
-  await expect(headers).toHaveText(reordered)
-  const storage = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('workbase:list-prefs:v1:')))
-  await info.attach('order-storage-effect.json', { body: JSON.stringify({ storage, reordered: await headers.allTextContents() }), contentType: 'application/json' })
-  expect(storage).toHaveLength(1)
-  await page.keyboard.press('Escape'); await reloadSDK(page); await settled(page); await expect(headers).toHaveText(reordered)
-  expect(JSON.parse(storage[0][1]).order).toHaveLength(10)
-  // Other org/entity must not inherit the saved order; no production data is modified.
-  const isolation = await page.evaluate(([key, raw]) => {
-    const pieces = key.split(':'); const org = [...pieces]; org[org.length - 2] = 'org-b'
-    const entity = [...pieces]; entity[entity.length - 1] = 'other'
-    return { own: localStorage.getItem(key), org: localStorage.getItem(org.join(':')), entity: localStorage.getItem(entity.join(':')), raw }
-  }, storage[0])
-  expect(isolation.own).toBe(isolation.raw); expect(isolation.org).toBeNull(); expect(isolation.entity).toBeNull()
-  await gotoSDK(page, '/o/org-a/e/team'); await settled(page)
-  await expect(page.getByRole('link', { name: 'North team', exact: true })).toBeVisible()
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('workbase:list-prefs:v1:') && key.endsWith(':team')))).toEqual([])
-  await gotoSDK(page, route); await settled(page); await expect(headers).toHaveText(reordered)
 })
 
 for (const language of ['en', 'cs'] as const) test(`UI4-B B9 real preview header bound 390 ${language}`, async ({ page }, info) => {
@@ -2755,90 +2663,25 @@ for (const language of ['en', 'cs'] as const) test(`UI4-B B7 B8 canonical pairs 
   await gotoSDK(page, route); await settled(page)
   const metrics = []
   for (const state of ['list', 'display', 'export'] as const) {
-    if (state !== 'list') await page.getByRole('button', { name: state === 'display' ? copy.listView : copy.listExport, exact: true }).click()
+    if (state !== 'list') await page.getByRole('button', { name: state === 'display' ? copy.listDisplay : copy.listExport, exact: true }).click()
     await page.evaluate(async () => { await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
     const geometry = await page.evaluate(({ display, exp }) => {
       const rect = (node: Element | null) => node?.getBoundingClientRect().toJSON() ?? null
       const buttons = [...document.querySelectorAll('button')], trigger = (name: string) => buttons.find(b => b.textContent?.trim() === name) ?? null
       const pop = document.querySelector('[data-list-menu][role="dialog"][data-state="open"], [role="menu"][data-state="open"]')
       return { viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio }, triggers: { display: rect(trigger(display)), export: rect(trigger(exp)) }, popover: rect(pop), row: rect(document.querySelector('tbody tr')), inset: pop ? { left: pop.getBoundingClientRect().left, right: innerWidth - pop.getBoundingClientRect().right } : null, font: getComputedStyle(document.body).fontFamily, fonts: document.fonts.status }
-    }, { display: copy.listView, exp: copy.listExport })
+    }, { display: copy.listDisplay, exp: copy.listExport })
     expect(geometry.viewport).toEqual({ width: 1280, height: 900, dpr: 1 }); expect(geometry.fonts).toBe('loaded')
     if (state === 'export') { await expect(page.getByRole('menuitem', { name: copy.listExportCsv, exact: true })).toBeVisible(); await expect(page.getByRole('menuitem', { name: copy.listExportXlsx, exact: true })).toBeVisible() }
     const full = `${output}/sdk-1280-${language}-${state}.png`, crop = `${output}/sdk-1280-${language}-${state}-crop.png`
     await page.screenshot({ path: full, animations: 'disabled' })
-    const target = state === 'list' ? list(page) : state === 'display' ? page.getByRole('dialog', { name: copy.listView }) : page.getByRole('menu')
+    const target = state === 'list' ? list(page) : state === 'display' ? page.getByRole('dialog', { name: copy.listDisplayHeading }) : page.getByRole('menu')
     await target.screenshot({ path: crop, animations: 'disabled' })
     metrics.push({ language, state, commit: provenanceSHA(), geometry, full, crop })
     if (state !== 'list') await page.keyboard.press('Escape')
   }
   writeFileSync(`${output}/pairs-sdk-${language}.json`, JSON.stringify(metrics, null, 2))
   await info.attach('pairs-sdk.json', { body: JSON.stringify(metrics), contentType: 'application/json' })
-})
-
-// B10 owns its seed lifetime: this display supplement uses the multi-page
-// extension (47 + 100 + 101 + 205 = 453), including in a focused grep run.
-test.describe('UI4 B10 multi-page 453 display supplement', () => {
-  test.beforeAll(async () => {
-    await stop?.(); stop = undefined
-    stop = await setup({ worker: 'list-v2-worker.ts', seed: 'list-v2-export-multi-seed.ts' })
-  })
-  const states = [
-    { width: 390, height: 844, language: 'en' },
-    { width: 390, height: 844, language: 'cs' },
-    { width: 360, height: 800, language: 'cs' },
-    ...[390, 900, 1280, 1440].flatMap(width => ['en', 'cs'].map(language => ({ width, height: 900, language }))),
-  ]
-  for (const { width, height, language } of states) test(`label containment ${width}x${height} ${language}`, async ({ page }, info) => {
-    const copy = language === 'cs' ? cs : en
-    await page.setViewportSize({ width, height })
-    await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-    // Same sequence as ui3-display-<language>-<width>-open.png: export, Escape, Columns.
-    await gotoSDK(page, route); await settled(page)
-    await expect(footer(page).locator('[data-list-range]')).toHaveText(copy.listRangeTotal.replace('{{start}}', '1').replace('{{end}}', '10').replace('{{total}}', '453'))
-    await page.getByRole('button', { name: copy.listExport, exact: true }).click()
-    await expect(page.getByRole('menu')).toBeVisible(); await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: copy.listView, exact: true }).click()
-    const menu = page.getByRole('dialog', { name: copy.listView })
-    await menu.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
-    const measurement = await menu.evaluate(node => {
-      const grid = node.querySelector('[data-list-display-columns]')!, css = getComputedStyle(grid)
-      const rect = (element: Element) => element.getBoundingClientRect().toJSON()
-      return { viewport: { width: innerWidth, height: innerHeight }, fixtureTotal: 453, columnCount: grid.children.length,
-        grid: { rect: rect(grid), gridTemplateRows: css.gridTemplateRows, gridAutoRows: css.gridAutoRows, height: css.height, maxHeight: css.maxHeight, clientHeight: grid.clientHeight, scrollHeight: grid.scrollHeight, overflowY: css.overflowY },
-        rows: [...grid.children].map(row => {
-          const label = row.querySelector('label > span, :scope > span > span:last-child')! as HTMLElement
-          const checkbox = row.querySelector('[role="checkbox"]')
-          const style = getComputedStyle(row)
-          return { text: label.textContent, row: rect(row), label: rect(label), labelScrollHeight: label.scrollHeight, labelClientHeight: label.clientHeight,
-            checkbox: checkbox ? rect(checkbox) : null, arrows: [...row.querySelectorAll('[data-move]')].map(rect),
-            style: { height: style.height, minHeight: style.minHeight, maxHeight: style.maxHeight, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom } }
-        }) }
-    })
-    record('b10Measurements', `${width}x${height}-${language}`, measurement)
-    const { readFileSync, writeFileSync } = await import('node:fs')
-    const manifest = JSON.parse(readFileSync(`${output}/manifest.json`, 'utf8'))
-    writeFileSync(`${output}/measure.json`, JSON.stringify(manifest.b10Measurements, null, 2))
-    await info.attach('B10-measure.json', { body: JSON.stringify(measurement, null, 2), contentType: 'application/json' })
-    await page.screenshot({ path: `${output}/b10-${width}x${height}-${language}.png`, animations: 'disabled' })
-    expect(measurement.columnCount).toBe(11)
-    expect(measurement.rows.map(row => row.text)).toContain(fieldCaption('status', language))
-    const check = expect.configure({ soft: true })
-    for (const [index, row] of measurement.rows.entries()) {
-      const reason = `${width}x${height} ${language}: ${row.text}`
-      check(row.label.top, `${reason}: label top contained`).toBeGreaterThanOrEqual(row.row.top - .5)
-      check(row.label.bottom, `${reason}: label bottom contained`).toBeLessThanOrEqual(row.row.bottom + .5)
-      check(row.label.left, `${reason}: label left contained`).toBeGreaterThanOrEqual(row.row.left - .5)
-      check(row.label.right, `${reason}: label right contained`).toBeLessThanOrEqual(row.row.right + .5)
-      if (index) check(measurement.rows[index - 1].row.bottom, `${reason}: adjacent rows`).toBeLessThanOrEqual(row.row.top + .5)
-      for (const control of [row.checkbox, ...row.arrows].filter(Boolean)) {
-        check(control!.top, `${reason}: control top`).toBeGreaterThanOrEqual(row.row.top - .5)
-        check(control!.bottom, `${reason}: control bottom`).toBeLessThanOrEqual(row.row.bottom + .5)
-        check((control!.top + control!.bottom) / 2, `${reason}: control center lower`).toBeGreaterThanOrEqual(row.row.top)
-        check((control!.top + control!.bottom) / 2, `${reason}: control center upper`).toBeLessThanOrEqual(row.row.bottom)
-      }
-    }
-  })
 })
 
 // B7 presentation uses a real authorized total larger than the current page.

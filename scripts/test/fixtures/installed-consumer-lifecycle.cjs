@@ -7,6 +7,8 @@ const { syncBuiltinESMExports } = require('node:module')
 const { join, resolve } = require('node:path')
 const { once } = require('node:events')
 const delay = ms => new Promise(r => setTimeout(r, ms))
+// Readers wait only for existence, so publish records atomically (temp file + rename).
+const publish = (file, data) => { fs.writeFileSync(`${file}.${process.pid}.tmp`, data); fs.renameSync(`${file}.${process.pid}.tmp`, file) }
 const [mode, directory, action, kind] = process.argv.slice(2)
 const record = directory && join(directory, 'state.json')
 const termRecord = directory && join(directory, 'term.json')
@@ -51,16 +53,16 @@ if (mode === 'leaf') {
       else { assert.throws(() => process.kill(-browserPid, 'SIGKILL'), { code: 'ESRCH' }); await context.close(); await browser.close(); assert(!alive(browserPid), 'browser.close left Chromium alive') }
     }
     process.on('SIGTERM', () => {
-      fs.writeFileSync(termRecord, JSON.stringify({ directoryStillExists: fs.existsSync(work) }))
+      publish(termRecord, JSON.stringify({ directoryStillExists: fs.existsSync(work) }))
       if (kind === 'late') {
         const late = cp.spawn(process.execPath, [__filename, 'leaf'], { detached: true, env: {} })
         pids.push(late.pid)
-        fs.writeFileSync(record, JSON.stringify(pids))
+        publish(record, JSON.stringify(pids))
       }
       // Match production ordering; a stopped browser cannot complete this.
       if (context && kind !== 'browser-close') void context.close().then(() => browser.close()).catch(() => {})
     })
-    fs.writeFileSync(record, JSON.stringify(pids))
+    publish(record, JSON.stringify(pids))
     if (action === 'success' || action === 'error') process.exit(action === 'success' ? 0 : 7)
     setInterval(() => {}, 1000)
   })().catch(error => { console.error(error); process.exit(1) })
