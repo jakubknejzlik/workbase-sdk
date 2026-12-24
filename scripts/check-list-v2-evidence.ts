@@ -1,3 +1,4 @@
+import { URL } from 'node:url'
 import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
@@ -8,7 +9,14 @@ export function checkListV2Evidence(directory: string) {
   const manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'))
   const captures: { key: string; relativePath: string; sha256: string }[] = []
   const failures: string[] = []
+  if (Object.hasOwn(manifest, 'spec')) {
+    const spec = manifest.spec
+    if (!spec || typeof spec !== 'object' || Object.keys(spec).length !== 1 || typeof spec.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(spec.sha256)) failures.push('manifest.spec: invalid source provenance')
+    else if (createHash('sha256').update(readFileSync(new URL('../packages/frontend-console/e2e/list-import-acceptance.spec.ts', import.meta.url))).digest('hex') !== spec.sha256) failures.push('manifest.spec: source SHA-256 mismatch')
+  }
   function visit(value: unknown, key = 'manifest') {
+    if (key === 'manifest.spec') return // Exact root source provenance was validated separately above.
+
     if (!value || typeof value !== 'object') return
     const entry = value as Record<string, unknown>
     if ('sha256' in entry) {

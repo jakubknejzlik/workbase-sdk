@@ -1,0 +1,11 @@
+--- a/collector.spec.ts
++++ b/collector.spec.ts
+@@ -119,7 +119,7 @@
+     else {out.search=unit.view==='history'?'closed.001':sourceRows.find(r=>r.email?.startsWith('zofie'))?.email??sourceRows[0].email;await page.getByRole('searchbox').fill(out.search);sourceRows=sourceRows.filter(r=>r.email.includes(out.search))}
+     errorMode=true
+     // Trigger an existing query refetch through window focus, preserving state.
+-    if(unit.view!=='audit')await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
++    if(unit.view!=='audit')await page.evaluate(()=>window.dispatchEvent(new Event('visibilitychange')))
+     // Existing Retry is exposed only after the actual collection has refetched.
+     // Query mount on history navigation is used if focus doesn't refetch stale collection.
+     if(!await page.getByRole('button',{name:text(unit.view==='audit'?'listRetry':'memberRetry'),exact:true}).count()) {

@@ -48,6 +48,7 @@ export class ImportController {
   readonly scope: string
   planHash?: string
   private lastStart = -Infinity
+  private starts: number[] = []
   private stopped = false
   private alive = true
   private active?: Promise<void>
@@ -72,10 +73,11 @@ export class ImportController {
         if (this.stopped && !settling) return
         await wait(this.host.pending?.() ? 50 : Math.min(1000, this.retryAt - now())); this.guard()
       }
-      await wait(Math.max(0, this.lastStart + 200 - now()))
+      // 200 ms gap, plus the 5th-previous start + 1050 ms so any [t, t+1000) window holds at most 5 starts with a 50 ms reserve.
+      await wait(Math.max(0, this.lastStart + 200 - now(), (this.starts.length >= 5 ? this.starts[this.starts.length - 5] + 1050 : -Infinity) - now()))
       this.guard()
     } while (this.host.pending?.() || now() < this.retryAt)
-    this.lastStart = now()
+    this.lastStart = now(); this.starts.push(this.lastStart); if (this.starts.length > 5) this.starts.shift()
   }
   private async readIds(entity: string, ids: string[], select: string[]) {
     const found = new Map<string, Record<string, any>>()
@@ -213,6 +215,8 @@ export class ImportController {
         this.abort = new AbortController()
         const timeout = setTimeout(() => this.abort?.abort(), 30_000)
         try {
+          // Re-stamp after row bookkeeping/emit so the 200 ms spacing is measured to the actual fetch start.
+          this.lastStart = (this.host.now ?? Date.now)(); this.starts[this.starts.length - 1] = this.lastStart
           const response = await this.host.write(plan.path, plan.method, plan.body, plan.createKey, { signal: this.abort.signal, correlationId: row.correlation })
           this.guard()
           attempt.outcome = 'succeeded'; attempt.httpStatus = operation === 'create' ? 201 : 200

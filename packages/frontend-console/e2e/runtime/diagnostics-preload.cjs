@@ -34,7 +34,9 @@ if (directory) {
       })
       let stderrTail = ''
       child.stderr?.on('data', chunk => {
-        stderrTail = (stderrTail + redact(chunk.toString())).slice(-16384)
+        const value = redact(chunk.toString())
+        stderrTail = (stderrTail + value).slice(-16384)
+        try { fs.appendFileSync(path.join(directory, 'native-stderr.jsonl'), JSON.stringify({ at: new Date().toISOString(), pid: child.pid, value }) + '\n') } catch {}
         try { fs.writeFileSync(path.join(directory, `workerd-${child.pid}-stderr.log`), stderrTail) } catch {}
       })
       child.once('error', error => record({ kind: 'workerd-error', pid: child.pid, error: redact(error.message) }))

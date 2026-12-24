@@ -5,7 +5,7 @@ import setup, { origin } from './runtime/setup'
 import en from '../src/locales/en.json' with { type: 'json' }
 import cs from '../src/locales/cs.json' with { type: 'json' }
 let stop: (() => Promise<void>) | undefined
-const evidence = process.env.WB178_SCREENSHOTS ?? '/Users/jarvis/.sitebrew-work/evidence/wb-209'
+const evidence = process.env.WB178_SCREENSHOTS ?? 'test-results/application-access/screenshots'
 test.beforeAll(async () => { stop = await setup({ worker: 'application-access-worker.ts', seed: 'application-access-seed.ts' }); mkdirSync(evidence, { recursive: true }) })
 test.afterAll(async () => { await stop?.() })
 for (const language of ['en', 'cs'] as const) for (const width of [1440, 900, 390]) test(`${language} ${width}: Owner and Staff, list/detail, unified picker and pending link`, async ({ browser }) => {
