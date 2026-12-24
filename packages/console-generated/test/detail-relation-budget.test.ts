@@ -29,3 +29,9 @@ it('keeps includes when the combined count fits', () => {
   const query = readQuery(model, 'jobs', caps, { id: 'job-a' })
   expect(Object.keys(query.include!)).toHaveLength(7); expect(query.labels).toHaveLength(7)
 })
+it('caps labels for a detail with more refs than limits.relations; extra refs stay loadable separately', () => {
+  const model = build(1); model.limits.relations = 5
+  const query = readQuery(model, 'jobs', caps, { id: 'job-a' })
+  expect(count(query)).toBeLessThanOrEqual(5)
+  expect(query.select).toEqual(expect.arrayContaining(refs))
+})

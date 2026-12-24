@@ -75,13 +75,14 @@ export function readQuery(model: Model, entity: string, caps: Capabilities, opti
     query.where = { id: { eq: options.id } }
     const labels = plan?.labels ?? select.filter(field => definition.fields[field]?.type === 'ref')
     if (options.purpose !== 'edit' && labels.length) query.labels = labels
-    // Includes and label joins share limits.relations. First skip labels for refs already shown through an included relation;
-    // if that is still too many, drop the includes and keep the labels, which carry the related display values on their own.
+    // Includes and label joins share limits.relations. Skip labels for refs already shown through an included relation, then cap the
+    // remaining labels to what is left of the budget. Refs beyond the budget are not labelled here: the generated detail page loads
+    // them separately (useRelationLabels in screens.tsx), as it does for every ref without an include.
     const budget = model.limits.relations; const included = Object.keys(include).length
     if (included + (query.labels?.length ?? 0) > budget) {
       const covered = new Set(Object.keys(include).map(name => definition.relations[name].field))
-      const rest = query.labels?.filter(field => !covered.has(field)) ?? []
-      if (included + rest.length <= budget) { if (rest.length) query.labels = rest; else delete query.labels } else query.include = {}
+      const rest = (query.labels ?? []).filter(field => !covered.has(field)).slice(0, Math.max(0, budget - included))
+      if (rest.length) query.labels = rest; else delete query.labels
     }
     return query
   }
