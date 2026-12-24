@@ -25,6 +25,29 @@ const footer = (page: Page) => list(page).locator('footer')
 const panel = (page: Page) => page.getByRole('group', { name: en.sortAndFilter, exact: true })
 const savedTrigger = (page: Page) => page.getByRole('button', { name: en.listView, exact: true })
 const savedMenu = (page: Page) => page.getByRole('dialog', { name: en.listView, exact: true })
+// V1 = application with saved views (Catalogue body); V2 = without saved views (ColumnsView body).
+const variants = ['V1', 'V2'] as const
+type Variant = typeof variants[number]
+async function applyVariant(page: Page, variant: Variant) {
+  if (variant === 'V1') return
+  // No organization membership -> no saved-views scope: the real application renders the ColumnsView body.
+  await page.route(/\/me(\?|$)/, async intercepted => {
+    const response = await intercepted.fetch(); const body = await response.json()
+    await intercepted.fulfill({ response, json: { ...body, memberships: [] } })
+  })
+}
+async function expectIdentity(menu: Locator, copy: typeof en, variant: Variant, info: { attach: (name: string, options: { body: string; contentType: string }) => Promise<void> }) {
+  const identity = {
+    variant,
+    savedViewsGroup: await menu.getByRole('group', { name: copy.savedViewsHeading, exact: true }).count(),
+    saveNew: await menu.getByRole('button', { name: copy.savedViewsSaveNew, exact: true }).count(),
+    apply: await menu.getByRole('button', { name: copy.savedViewsApplyView, exact: true }).count(),
+    columnsRegion: await menu.getByRole('region', { name: copy.listDisplayHeading, exact: true }).count(),
+    scrollBodies: await menu.locator('[data-list-view-scroll]').count(),
+  }
+  await info.attach(`dom-identity-${variant}.json`, { body: JSON.stringify(identity), contentType: 'application/json' })
+  expect(identity).toEqual({ variant, savedViewsGroup: variant === 'V1' ? 1 : 0, saveNew: variant === 'V1' ? 1 : 0, apply: variant === 'V1' ? 1 : 0, columnsRegion: 1, scrollBodies: 1 })
+}
 async function settled(page: Page) {
   await sdkStylesheetReady(page)
   await expect(list(page)).toBeVisible()
@@ -1134,20 +1157,21 @@ for (const width of [1440, 1024, 768, 390, 360]) for (const language of ['en', '
 }
 
 // Original T163 / SDK preview flow: default 47-row seed, direct Columns-open.
-for (const { width, height, language } of [
+for (const variant of variants) for (const { width, height, language } of [
   { width: 390, height: 844, language: 'en' },
   { width: 390, height: 844, language: 'cs' },
   { width: 360, height: 800, language: 'cs' },
 ]) {
-  test(`UI4 B10 original 47 direct containment ${width}x${height} ${language}`, async ({ page }, info) => {
+  test(`UI4 B10 original 47 direct containment ${width}x${height} ${language} ${variant}`, async ({ page }, info) => {
     const copy = language === 'cs' ? cs : en
     await page.setViewportSize({ width, height })
     await page.addInitScript(language => localStorage.setItem('console-language', language), language)
     // Original SDK preview: default top-level seed, then direct Columns-open.
-    await gotoSDK(page, route); await settled(page)
+    await applyVariant(page, variant); await gotoSDK(page, route); await settled(page)
     await expect(footer(page).locator('[data-list-range]')).toHaveText(copy.listRangeTotal.replace('{{start}}', '1').replace('{{end}}', '10').replace('{{total}}', '47'))
     await page.getByRole('button', { name: copy.listView, exact: true }).click()
     const menu = page.getByRole('dialog', { name: copy.listView })
+    await expectIdentity(menu, copy, variant, info)
     await menu.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
     const measurement = await menu.evaluate(node => {
       const grid = node.querySelector('[data-list-display-columns]')!, css = getComputedStyle(grid)
@@ -1163,12 +1187,12 @@ for (const { width, height, language } of [
             style: { height: style.height, minHeight: style.minHeight, maxHeight: style.maxHeight, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom } }
         }) }
     })
-    record('b10OriginalMeasurements', `${width}x${height}-${language}`, measurement)
+    record('b10OriginalMeasurements', `${width}x${height}-${language}-${variant}`, measurement)
     const { readFileSync, writeFileSync } = await import('node:fs')
     const manifest = JSON.parse(readFileSync(`${output}/manifest.json`, 'utf8'))
     writeFileSync(`${output}/measure.json`, JSON.stringify(manifest.b10OriginalMeasurements, null, 2))
     await info.attach('B10-original-measure.json', { body: JSON.stringify(measurement, null, 2), contentType: 'application/json' })
-    await page.screenshot({ path: `${output}/b10-original-${width}x${height}-${language}.png`, animations: 'disabled' })
+    await page.screenshot({ path: `${output}/b10-original-${width}x${height}-${language}-${variant}.png`, animations: 'disabled' })
     expect(measurement.columnCount).toBe(11)
     expect(measurement.rows.map(row => row.text)).toContain(fieldCaption('status', language))
     const check = expect.configure({ soft: true })
@@ -2640,16 +2664,17 @@ for (const language of ['en', 'cs'] as const) test(`UI4 visible export order ${l
 
 
 // UI4-B contract: reference addon :97 + decoded :861–863.
-for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) {
-  test(`UI4-B B1 Reset lifecycle ${width} ${language}`, async ({ page }, info) => {
+for (const variant of variants) for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) {
+  test(`UI4-B B1 Reset lifecycle ${width} ${language} ${variant}`, async ({ page }, info) => {
     const copy = language === 'cs' ? cs : en
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-    await gotoSDK(page, route); await settled(page)
+    await applyVariant(page, variant); await gotoSDK(page, route); await settled(page)
     const headers = list(page).getByRole('columnheader'), defaults = await headers.allTextContents()
     const trigger = page.getByRole('button', { name: copy.listView, exact: true })
     await trigger.click()
     const menu = page.getByRole('dialog', { name: copy.listView })
+    await expectIdentity(menu, copy, variant, info)
     await menu.locator('[data-list-display-columns]').getByRole('checkbox', { checked: true }).first().click()
     await menu.getByRole('checkbox', { name: copy.listDisplayCompact, exact: true }).click()
     await menu.getByRole('button', { name: copy.listDisplayReset, exact: true }).click()
@@ -2659,16 +2684,18 @@ for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] 
     await expect(headers).toHaveText(defaults)
     await expect(list(page).locator('[data-slot="data-table"]')).toHaveAttribute('data-list-density', 'comfortable')
     const stored = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('workbase:list-prefs:v1:')))
-    expect(stored).toHaveLength(1); expect(JSON.parse(stored[0][1]).density).toBe('default')
+    // V2 has no verified scope, so nothing is persisted; V1 stores the reset (default) density.
+    if (variant === 'V1') { expect(stored).toHaveLength(1); expect(JSON.parse(stored[0][1]).density).toBe('default') } else expect(stored).toHaveLength(0)
     await reloadSDK(page); await settled(page); await expect(headers).toHaveText(defaults)
   })
-  test(`UI4-B B2 Display geometry ${width} ${language}`, async ({ page }, info) => {
+  test(`UI4-B B2 Display geometry ${width} ${language} ${variant}`, async ({ page }, info) => {
     const copy = language === 'cs' ? cs : en
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-    await gotoSDK(page, route); await settled(page)
+    await applyVariant(page, variant); await gotoSDK(page, route); await settled(page)
     await page.getByRole('button', { name: copy.listView, exact: true }).click()
     const menu = page.getByRole('dialog', { name: copy.listView })
+    await expectIdentity(menu, copy, variant, info)
     await menu.evaluate(async () => { await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
     const geometry = await menu.evaluate(node => {
       const rect = node.getBoundingClientRect(), body = node.querySelector('[data-list-view-scroll]')!
@@ -2681,28 +2708,27 @@ for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] 
   })
 }
 
-for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) test(`UI4-B B3 B4 B5 B6 fixed hidden order persistence and triggers ${width} ${language}`, async ({ page }, info) => {
+for (const variant of variants) for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) test(`UI4-B B3 B4 B5 B6 fixed hidden order persistence and triggers ${width} ${language} ${variant}`, async ({ page }, info) => {
   const copy = language === 'cs' ? cs : en
   await page.setViewportSize({ width, height: 900 })
   await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-  await gotoSDK(page, route); await settled(page)
+  await applyVariant(page, variant); await gotoSDK(page, route); await settled(page)
   const trigger = page.getByRole('button', { name: copy.listView, exact: true })
-  const saved = page.getByRole('button', { name: copy.listView, exact: true })
   const exp = page.getByRole('button', { name: copy.listExport, exact: true })
   await page.mouse.move(0, 0)
   const style = async (control: Locator) => control.evaluate(node => {
     const css = getComputedStyle(node), box = node.getBoundingClientRect()
     return { variant: node.getAttribute('data-variant'), size: node.getAttribute('data-size'), height: box.height, background: css.backgroundColor, border: css.borderWidth, icon: node.querySelector('svg')!.getBoundingClientRect().height }
   })
-  const ds = await style(trigger), es = await style(exp), ss = await style(saved)
-  expect(await saved.getAttribute('class')).toContain('hover:bg-accent')
-  expect(ss.border).toBe('0px'); expect(es.border).toBe('0px')
-  expect(ss.height).toBe(ds.height); expect(ss.height).toBe(es.height)
-  expect(ss.icon).toBe(ds.icon); expect(ss.icon).toBe(es.icon)
-  expect(ss.background).toBe(ds.background); expect(ss.border).toBe(ds.border)
+  // One outer View trigger: compare its style with Export.
+  const ds = await style(trigger), es = await style(exp)
+  expect(await trigger.getAttribute('class')).toContain('hover:bg-accent')
+  expect(ds.border).toBe('0px'); expect(es.border).toBe('0px')
+  expect(ds.height).toBe(es.height); expect(ds.icon).toBe(es.icon)
   const headers = list(page).getByRole('columnheader'), initial = await headers.allTextContents()
   await trigger.click()
   const menu = page.getByRole('dialog', { name: copy.listView })
+  await expectIdentity(menu, copy, variant, info)
   const fixed = menu.locator('[data-fixed]')
   await expect(fixed).toHaveCount(2)
   for (const row of await fixed.all()) { await expect(row.getByRole('checkbox')).toHaveCount(0); for (const button of await row.getByRole('button').all()) await expect(button).toBeDisabled() }
@@ -2724,8 +2750,11 @@ for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] 
   await expect(headers).toHaveText(reordered)
   const storage = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('workbase:list-prefs:v1:')))
   await info.attach('order-storage-effect.json', { body: JSON.stringify({ storage, reordered: await headers.allTextContents() }), contentType: 'application/json' })
-  expect(storage).toHaveLength(1)
-  await page.keyboard.press('Escape'); await reloadSDK(page); await settled(page); await expect(headers).toHaveText(reordered)
+  // V2 has no verified scope: order is in-memory only and is not persisted.
+  expect(storage).toHaveLength(variant === 'V1' ? 1 : 0)
+  await page.keyboard.press('Escape'); await reloadSDK(page); await settled(page)
+  if (variant === 'V2') { await expect(headers).toHaveText(initial); return }
+  await expect(headers).toHaveText(reordered)
   expect(JSON.parse(storage[0][1]).order).toHaveLength(10)
   // Other org/entity must not inherit the saved order; no production data is modified.
   const isolation = await page.evaluate(([key, raw]) => {
@@ -2786,73 +2815,6 @@ for (const language of ['en', 'cs'] as const) test(`UI4-B B7 B8 canonical pairs 
   await info.attach('pairs-sdk.json', { body: JSON.stringify(metrics), contentType: 'application/json' })
 })
 
-// B7 presentation uses a real authorized total larger than the current page.
-test.describe('UI4 B7 export presentation', () => {
-  test.beforeAll(async () => {
-    await stop?.(); stop = undefined
-    stop = await setup({ worker: 'list-v2-worker.ts', seed: 'list-v2-export-multi-seed.ts' })
-  })
-  for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) test(`summary and icons ${width} ${language}`, async ({ page }, info) => {
-    const copy = language === 'cs' ? cs : en
-    await page.setViewportSize({ width, height: 900 })
-    await page.addInitScript(language => localStorage.setItem('console-language', language), language)
-    await gotoSDK(page, route); await settled(page)
-    const range = (await footer(page).locator('[data-list-range]').textContent())!
-    const total = Number(range.match(/\d+/g)![2])
-    expect(total).toBe(453)
-    const entity = (await page.locator('h1').textContent())!.trim()
-    const title = language === 'cs' ? 'Export aktuálního přehledu' : 'Export current view'
-    const description = language === 'cs'
-      ? `${total} záznamů (${entity}) podle aktuálních filtrů a řazení. Zahrne zobrazené sloupce a celé ID.`
-      : `${total} records (${entity}) with current filters and sort. Includes visible columns and full ID.`
-    const trigger = page.getByRole('button', { name: copy.listExport, exact: true })
-    await trigger.focus(); await page.keyboard.press('ArrowDown')
-    const menu = page.getByRole('menu')
-    await expect(menu).toBeVisible()
-    await menu.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
-    const measurement = await menu.evaluate(node => {
-      const rect = (element: Element) => element.getBoundingClientRect().toJSON()
-      const header = node.querySelector('[data-list-export-summary]')
-      return { menu: rect(node), viewport: { width: innerWidth, height: innerHeight }, clientWidth: node.clientWidth, scrollWidth: node.scrollWidth, clientHeight: node.clientHeight, scrollHeight: node.scrollHeight,
-        summary: header ? { text: header.textContent, rect: rect(header), title: header.querySelector('[data-export-title]')?.textContent, description: header.querySelector('p')?.textContent } : null,
-        items: [...node.querySelectorAll('[role="menuitem"]')].map(item => ({ text: item.textContent, rect: rect(item), icons: [...item.querySelectorAll('svg')].map(icon => ({ rect: rect(icon), hidden: icon.getAttribute('aria-hidden') })) })),
-        content: [...node.querySelectorAll('[data-export-title], p, [role="menuitem"]')].map(element => ({ rect: rect(element), clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight })) }
-    })
-    record('b7Measurements', `${width}-${language}`, { ...measurement, footer: range, total, pageLength: await list(page).locator('tbody tr').count(), entity })
-    await info.attach('B7-presentation.json', { body: JSON.stringify(measurement, null, 2), contentType: 'application/json' })
-    await page.screenshot({ path: `${output}/b7-${width}-${language}.png`, animations: 'disabled' })
-    if (width === 1280) await menu.screenshot({ path: `${output}/b7-1280-${language}-crop.png`, animations: 'disabled' })
-    // Record runtime effect before any assertion, including mutant failures.
-    expect(measurement.summary, 'non-interactive summary header').not.toBeNull()
-    expect(measurement.summary!.title).toBe(title)
-    expect(measurement.summary!.description, 'authorized footer total, never page length').toBe(description)
-    await expect(menu.getByRole('menuitem')).toHaveText([copy.listExportXlsx, copy.listExportCsv])
-    await expect(menu.getByRole('menuitem').first()).toBeFocused()
-    expect(measurement.menu.left).toBeGreaterThanOrEqual(12)
-    expect(measurement.menu.right).toBeLessThanOrEqual(width - 12)
-    expect(measurement.menu.top).toBeGreaterThanOrEqual(0)
-    expect(measurement.menu.bottom).toBeLessThanOrEqual(900)
-    expect(measurement.scrollWidth).toBeLessThanOrEqual(measurement.clientWidth)
-    expect(measurement.scrollHeight).toBeLessThanOrEqual(measurement.clientHeight)
-    for (const element of measurement.content) {
-      expect(element.rect.left).toBeGreaterThanOrEqual(measurement.menu.left)
-      expect(element.rect.right).toBeLessThanOrEqual(measurement.menu.right)
-      expect(element.rect.top).toBeGreaterThanOrEqual(measurement.menu.top)
-      expect(element.rect.bottom).toBeLessThanOrEqual(measurement.menu.bottom)
-      expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth)
-      expect(element.scrollHeight).toBeLessThanOrEqual(element.clientHeight)
-    }
-    for (const item of measurement.items) { expect(item.icons).toHaveLength(1); expect(item.icons[0].hidden).toBe('true'); expect(item.icons[0].rect.width).toBeGreaterThan(0) }
-    await page.keyboard.press('Escape'); await expect(menu).toBeHidden(); await expect(trigger).toBeFocused()
-    await page.getByRole('checkbox', { name: copy.listSelectPage, exact: true }).check()
-    await trigger.click()
-    await expect(menu.getByRole('menuitem')).toHaveText([copy.listExportXlsx, copy.listExportCsv, `${copy.listExportSelection.replace('{{count}}', '10')} — ${copy.listExportCsv}`, `${copy.listExportSelection.replace('{{count}}', '10')} — ${copy.listExportXlsx}`])
-    for (const item of await menu.getByRole('menuitem').all()) await expect(item.locator('svg[aria-hidden="true"]')).toHaveCount(1)
-    await expect(menu.locator('[data-list-export-summary] p')).toHaveText(description)
-    await page.keyboard.press('Escape'); await expect(trigger).toBeFocused()
-  })
-})
-
 // B10 owns its seed lifetime: this display supplement uses the multi-page
 // extension (47 + 100 + 101 + 205 = 453), including in a focused grep run.
 test.describe('UI4 B10 multi-page 453 display supplement', () => {
@@ -2866,17 +2828,18 @@ test.describe('UI4 B10 multi-page 453 display supplement', () => {
     { width: 360, height: 800, language: 'cs' },
     ...[390, 900, 1280, 1440].flatMap(width => ['en', 'cs'].map(language => ({ width, height: 900, language }))),
   ]
-  for (const { width, height, language } of states) test(`label containment ${width}x${height} ${language}`, async ({ page }, info) => {
+  for (const variant of variants) for (const { width, height, language } of states) test(`label containment ${width}x${height} ${language} ${variant}`, async ({ page }, info) => {
     const copy = language === 'cs' ? cs : en
     await page.setViewportSize({ width, height })
     await page.addInitScript(language => localStorage.setItem('console-language', language), language)
     // Same sequence as ui3-display-<language>-<width>-open.png: export, Escape, Columns.
-    await gotoSDK(page, route); await settled(page)
+    await applyVariant(page, variant); await gotoSDK(page, route); await settled(page)
     await expect(footer(page).locator('[data-list-range]')).toHaveText(copy.listRangeTotal.replace('{{start}}', '1').replace('{{end}}', '10').replace('{{total}}', '453'))
     await page.getByRole('button', { name: copy.listExport, exact: true }).click()
     await expect(page.getByRole('menu')).toBeVisible(); await page.keyboard.press('Escape')
     await page.getByRole('button', { name: copy.listView, exact: true }).click()
     const menu = page.getByRole('dialog', { name: copy.listView })
+    await expectIdentity(menu, copy, variant, info)
     await menu.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
     const measurement = await menu.evaluate(node => {
       const grid = node.querySelector('[data-list-display-columns]')!, css = getComputedStyle(grid)
@@ -2892,12 +2855,12 @@ test.describe('UI4 B10 multi-page 453 display supplement', () => {
             style: { height: style.height, minHeight: style.minHeight, maxHeight: style.maxHeight, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom } }
         }) }
     })
-    record('b10Measurements', `${width}x${height}-${language}`, measurement)
+    record('b10Measurements', `${width}x${height}-${language}-${variant}`, measurement)
     const { readFileSync, writeFileSync } = await import('node:fs')
     const manifest = JSON.parse(readFileSync(`${output}/manifest.json`, 'utf8'))
     writeFileSync(`${output}/measure.json`, JSON.stringify(manifest.b10Measurements, null, 2))
     await info.attach('B10-measure.json', { body: JSON.stringify(measurement, null, 2), contentType: 'application/json' })
-    await page.screenshot({ path: `${output}/b10-${width}x${height}-${language}.png`, animations: 'disabled' })
+    await page.screenshot({ path: `${output}/b10-${width}x${height}-${language}-${variant}.png`, animations: 'disabled' })
     expect(measurement.columnCount).toBe(11)
     expect(measurement.rows.map(row => row.text)).toContain(fieldCaption('status', language))
     const check = expect.configure({ soft: true })

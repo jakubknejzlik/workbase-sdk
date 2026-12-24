@@ -132,7 +132,7 @@ function ViewsPopover({ open, onOpenChange, trigger, outsideInteraction, confirm
     </Button></PopoverTrigger>
     <PopoverContent data-list-menu="" data-list-display={display ? "" : undefined} onInteractOutside={event => { outsideInteraction.current = !trigger.current?.contains(event.target as Node) }} onCloseAutoFocus={event => { event.preventDefault(); if (!confirming && !outsideInteraction.current) trigger.current?.focus() }} role="dialog" aria-label={panelLabel} align="end" collisionPadding={12} className="flex w-80 max-w-[calc(100vw-1.5rem)] max-h-[min(75dvh,var(--radix-popover-content-available-height))] flex-col gap-0 overflow-hidden">
       {display && <DisplayHeader labels={display.labels} />}
-      <div data-list-view-scroll="" className="min-h-0 overflow-y-auto"><div className="grid min-w-0 gap-3">{children}</div></div>
+      <div data-list-view-scroll="" className={`min-h-0 overflow-y-auto${display ? " max-h-82.5" : ""}`}><div className="grid min-w-0 gap-3">{children}</div></div>
       {display && <DisplayFooter {...display} />}
     </PopoverContent>
   </Popover>

@@ -219,7 +219,7 @@ it.each([true, false])('D3 Columns inherits display token scope with verified sa
   expect(panel.querySelector('[data-list-display-footer]')?.closest('[data-list-display]')).toBe(panel)
   expect(panel.className).toContain('75dvh'); expect(panel.classList.contains('overflow-hidden')).toBe(true)
   const body = panel.querySelector('[data-list-view-scroll]')!
-  expect(body.className).toContain('min-h-0'); expect(body.className).toContain('overflow-y-auto')
+  expect(body.className).toContain('min-h-0'); expect(body.className).toContain('overflow-y-auto'); expect(body.className).toContain('max-h-82.5')
   expect(body.contains(columns)).toBe(true)
   expect(body.contains(panel.querySelector('[data-list-display-heading]'))).toBe(false)
   expect(body.contains(panel.querySelector('[data-list-display-footer]'))).toBe(false)
