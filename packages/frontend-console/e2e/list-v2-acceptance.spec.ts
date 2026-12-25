@@ -138,6 +138,29 @@ test('Q2: display preferences survive reload without changing queries, counts, U
 const scenarios = ['populated-admin', 'populated-restricted-staff', 'expanded-filters', 'view-menu', 'access-menu', 'personal-views', 'empty', 'error', 'loading'] as const
 for (const language of ['en', 'cs'] as const) {
   const copy = language === 'cs' ? cs : en
+  for (const width of [1440, 1280, 900, 390]) test(`footer: ${language} rows-per-page selector in page controls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(language => localStorage.setItem('console-language', language), language)
+    await gotoSDK(page, route); await settled(page)
+    const footer = list(page).locator('footer.list-page-footer')
+    const select = footer.locator('[data-list-page-controls] select')
+    await expect(select).toBeVisible()
+    await expect(footer.locator('[data-list-page-summary] select')).toHaveCount(0)
+    expect(await select.evaluate(element => !!element.closest('[data-list-page-controls]')?.querySelector('[data-list-paging]'))).toBe(true)
+    const box = (await select.boundingBox())!
+    const counter = (await footer.locator('[data-list-range]').boundingBox())!
+    const prev = (await footer.getByRole('button', { name: copy.previousPage, exact: true }).boundingBox())!
+    const next = (await footer.getByRole('button', { name: copy.nextPage, exact: true }).boundingBox())!
+    const contentRight = await footer.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight))
+    expect(box.x + box.width, 'selector precedes previous').toBeLessThanOrEqual(prev.x + 1)
+    if (width >= 1280) {
+      expect(box.x, 'selector right of counter').toBeGreaterThan(counter.x + counter.width)
+    } else {
+      expect(counter.y + counter.height, 'counter line above controls row').toBeLessThanOrEqual(Math.min(box.y, prev.y) + 1)
+      expect(Math.abs(box.y + box.height / 2 - (prev.y + prev.height / 2)), 'selector and previous share a row').toBeLessThan(8)
+      expect(Math.abs(next.x + next.width - contentRight), 'row right edge aligned with footer content box').toBeLessThan(12)
+    }
+  })
   for (const width of [1440, 1280, 900, 390]) test(`R294: ${language} toolbar wraps by available space at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.addInitScript(language => localStorage.setItem('console-language', language), language)
@@ -839,7 +862,7 @@ for (const width of [1440, 390, 360]) for (const actor of ['admin', 'staff'] as 
   await page.keyboard.press('Enter'); await onPage(2)
   await visibleButtons.nth(1).focus(); await page.keyboard.press('Shift+Tab'); await check(previous).toBeFocused()
   await page.keyboard.press('Space'); await onPage(1)
-  await check(list(page).locator('[data-list-page-summary] select')).toBeVisible()
+  await check(list(page).locator('[data-list-page-controls] select')).toBeVisible()
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   // Every actor/locale/viewport exercises a held new key and contextual empty recovery.
   let release: (() => void) | undefined

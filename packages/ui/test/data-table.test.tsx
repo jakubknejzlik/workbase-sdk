@@ -287,6 +287,12 @@ it('A3 footer preserves direct page jumps, exact totals, maxOffset and busy/unkn
   view.rerender(<ListPageFooter {...props} page={2} />)
   expect(screen.getByRole('button', { name: labels.next }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('status').textContent).toBe('21–30 of 47')
+  const select = screen.getByRole('combobox', { name: labels.pageSize })
+  expect(select.closest('[data-list-page-summary]')).toBeNull()
+  const group = select.closest('[data-list-page-controls]')!
+  expect(group.contains(screen.getByRole('button', { name: labels.previous }))).toBe(true)
+  expect(group.contains(screen.getByRole('button', { name: labels.next }))).toBe(true)
+  expect([...select.querySelectorAll('option')].map(option => option.textContent)).toEqual(['10', '20', '30', '50', '100'])
   await user.selectOptions(screen.getByRole('combobox'), '20'); expect(onPageSize).toHaveBeenCalledWith(20)
   view.rerender(<ListPageFooter {...props} busy />)
   expect([...document.querySelectorAll('button,select')].every(node => (node as HTMLButtonElement).disabled)).toBe(true)
