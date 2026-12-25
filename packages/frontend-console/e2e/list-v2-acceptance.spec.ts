@@ -158,8 +158,12 @@ for (const language of ['en', 'cs'] as const) {
     } else {
       expect(counter.y + counter.height, 'counter line above controls row').toBeLessThanOrEqual(Math.min(box.y, prev.y) + 1)
       expect(Math.abs(box.y + box.height / 2 - (prev.y + prev.height / 2)), 'selector and previous share a row').toBeLessThan(8)
-      expect(Math.abs(next.x + next.width - contentRight), 'row right edge aligned with footer content box').toBeLessThan(12)
     }
+    const region = (await footer.locator('[data-list-page-controls]').boundingBox())!
+    expect(Math.abs(region.x + region.width - contentRight), 'pagination region right edge within 1px of content box').toBeLessThanOrEqual(1)
+    const gap = contentRight - (next.x + next.width)
+    expect(gap, `Next page overflow (contentRight - next right = ${gap})`).toBeGreaterThanOrEqual(-1)
+    expect(gap, 'Next page within 8px of content right').toBeLessThanOrEqual(8)
   })
   for (const width of [1440, 1280, 900, 390]) test(`R294: ${language} toolbar wraps by available space at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
