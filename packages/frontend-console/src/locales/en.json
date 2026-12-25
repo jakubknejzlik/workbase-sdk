@@ -370,7 +370,7 @@
   "filterCaseSensitive": "Matches exact letter case",
   "paginationPrevious": "Previous",
   "paginationNext": "Next",
-  "paginationSize": "{{count}} / page",
+  "paginationSize": "{{count}}",
   "searchOrganizations": "Search organizations",
   "currentOrganization": "Current",
   "addOrganization": "Add organization",
