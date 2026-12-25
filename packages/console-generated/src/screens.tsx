@@ -72,7 +72,7 @@ function GeneratedDetailPage({ model, caps, orgId, entity, id, request, actions,
   const breadcrumbStatus = !allowed || result.error ? 'unavailable' : result.isPending || result.isFetching ? 'pending' : record?.id === id ? 'ready' : 'unavailable'
   usePublishRecordBreadcrumb({ orgId, entity, id: id!, status: breadcrumbStatus, label: breadcrumbStatus === 'ready' ? breadcrumbRecordLabel(model, entity, record!, caps, i18n.language, t) : undefined })
   const includedFields = Object.keys(query.include ?? {}).map(name => definition.relations[name].field)
-  const hydrated = useRelationLabels(model, entity, caps, orgId, plan ? [] : projection(model, entity, caps).filter(field => !accountLinkField(model, entity, field) && !includedFields.includes(field)), result.data?.data ?? [], request)
+  const hydrated = useRelationLabels(model, entity, caps, orgId, (plan ? plan.labels : projection(model, entity, caps).filter(field => !accountLinkField(model, entity, field))).filter(field => !query.labels?.includes(field) && !includedFields.includes(field)), result.data?.data ?? [], request)
   const fieldLabel = (field: string) => t(`field_${field}`)
   const rowName = (target: string, row: Record<string, any>) => recordLabel(model, target, row, caps, i18n.language, t)
   const rowLink = (target: string, row: Record<string, any>, name = false) => <Link data-row-name={name ? '' : undefined} to="/o/$orgId/e/$entity/$id" params={{ orgId, entity: target, id: String(row.id) }}>{rowName(target, row)}</Link>
@@ -87,8 +87,8 @@ function GeneratedDetailPage({ model, caps, orgId, entity, id, request, actions,
       const related = row[relation[0]]; return related ? rowLink(relation[1].entity, related) : t('nullValue')
     }
     if (definition.fields[field].type === 'ref' && row[field] != null) {
-      const projected = plan ? selectedReferenceRow(model, entity, field, row) : undefined
-      const target = projected ? { entity: definition.fields[field].entity!, row: projected } : plan ? undefined : hydrated(field, row[field]); return target ? rowLink(target.entity, target.row) : t('unavailableRecord')
+      const projected = selectedReferenceRow(model, entity, field, row)
+      const target = projected ? { entity: definition.fields[field].entity!, row: projected } : hydrated(field, row[field]); return target ? rowLink(target.entity, target.row) : t('unavailableRecord')
     }
     if (field === (caps.entities[entity]?.displayField ?? definition.displayField)) return rowName(entity, row)
     if (definition.fields[field].type === 'enum' && row[field] != null) return t(`value_${row[field]}`)
