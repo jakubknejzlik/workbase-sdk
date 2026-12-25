@@ -8,6 +8,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      application_access:
+        description: Also run the Application access browser configs (incl. compact) after console:build
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -80,3 +85,28 @@ jobs:
       - run: bun scripts/scan-sdk-public.ts
         env:
           WORKBASE_PRIVATE_TERMS: ${{ secrets.WORKBASE_PRIVATE_TERMS }}
+      - name: Application access browser run (opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.application_access
+        run: |
+          bun run console:build
+          bun x --no-install playwright test --config packages/frontend-console/playwright.application-access.config.ts
+        env:
+          WB178_OUTPUT: ${{ runner.temp }}/application-access-report/test-results/application-access
+          WB178_SCREENSHOTS: ${{ runner.temp }}/application-access-report/screenshots
+          WORKBASE_PRIVATE_TERMS: ${{ secrets.WORKBASE_PRIVATE_TERMS }}
+      - name: Application access compact browser run (opt-in)
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.application_access
+        run: |
+          mkdir -p "$WB_COMPACT_OUTPUT"
+          bun x --no-install playwright test --config packages/frontend-console/playwright.application-access-compact.config.ts
+        env:
+          WB_COMPACT_OUTPUT: ${{ runner.temp }}/application-access-report/wb-compact-output
+          WB178_OUTPUT: ${{ runner.temp }}/application-access-report/test-results/application-access-compact
+      - name: Upload Application access report (opt-in)
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.application_access
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: application-access-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/application-access-report/
+          retention-days: 14
+          if-no-files-found: error
