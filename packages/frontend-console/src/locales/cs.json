@@ -376,7 +376,7 @@
   "filterCaseSensitive": "Rozlišuje velká a malá písmena",
   "paginationPrevious": "Předchozí",
   "paginationNext": "Další",
-  "paginationSize": "{{count}} / stránka",
+  "paginationSize": "{{count}}",
   "searchOrganizations": "Hledat organizace",
   "currentOrganization": "Aktuální",
   "addOrganization": "Přidat organizaci",

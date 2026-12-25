@@ -160,7 +160,7 @@ it('resets the numbered page after a page size change', async () => {
   const test = await mount()
   await test.user.click(screen.getByRole('button', { name: '3' }))
   await waitFor(() => expect(test.request.mock.calls.at(-1)?.[0].offset).toBe(20))
-  expect(screen.getByRole('option', { name: '20 / page' })).toBeTruthy()
+  expect(screen.getByRole('option', { name: '20' })).toBeTruthy()
   await test.user.selectOptions(screen.getByRole('combobox', { name: en.rowsPerPage }), '20')
   await waitFor(() => expect(test.request.mock.calls.at(-1)?.[0]).toMatchObject({ offset: 0, limit: 20 }))
   expect(test.router.state.location.search.pageSize).toBe(20)
