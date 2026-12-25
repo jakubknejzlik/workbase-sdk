@@ -181,7 +181,9 @@ main:has([data-slot="list-page"]) h1 { font-weight: 400; }
 [data-list-density] [data-overflow-edge] { border-inline: 3px solid transparent; }
 [data-list-density] [data-overflow-edge="end"], [data-list-density] [data-overflow-edge="both"] { border-right-color: var(--border); }
 [data-list-density] [data-overflow-edge="start"], [data-list-density] [data-overflow-edge="both"] { border-left-color: var(--border); }
-.list-v2-overflow-hint { padding: .5rem .75rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: .75rem; }
+/* #315 follow-up: literal values from the canonical reference `.table-scroll-hint`; visibility stays overflow-driven (no media query). */
+.list-v2-overflow-hint { margin: 0; padding: 9px 14px; border-bottom: 1px solid #e2e8f3; background: #f4f7fd; color: #526482; font-size: 11px; font-weight: 500; line-height: 1.45; }
+.list-v2-overflow-hint > span[aria-hidden="true"] { margin-right: 6px; color: #2e5f9f; font-size: 16px; font-weight: 700; vertical-align: -1px; }
 .list-v2-skeleton { display: block; width: 80%; height: .625rem; border-radius: .25rem; background: #edf1f7; }
 [data-list-display] { gap: .25rem; padding: 7px; }
 [data-list-display] > label { min-height: 2.0625rem; padding: .5rem .625rem; font-size: .75rem; }
