@@ -14,15 +14,15 @@ try {
   const config = overflowHintConfig('wide')
   await proxy.env.DB.exec(initialSchema(config).replaceAll('\n', ' '))
   await new KernelRegistry(config).applyMigrations(proxy.env.DB)
-  await proxy.env.DB.prepare('INSERT INTO users VALUES (?,?,?,?,?)').bind('owner', 'x@x.test', '', '', now).run()
-  await proxy.env.DB.prepare('INSERT INTO "user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES (?,?,?,1,?,?)').bind('owner', 'x', 'x@x.test', now, now).run()
+  await proxy.env.DB.prepare('INSERT INTO users VALUES (?,?,?,?,?)').bind('owner', 'x@example.test', '', '', now).run()
+  await proxy.env.DB.prepare('INSERT INTO "user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES (?,?,?,1,?,?)').bind('owner', 'x', 'x@example.test', now, now).run()
   await proxy.env.DB.prepare('INSERT INTO identity_profiles (user_id,first_name,last_name,updated_at) VALUES (?,?,?,?)').bind('owner', 'x', 'x', now).run()
   await proxy.env.DB.prepare('INSERT INTO sessions VALUES (?,?,?)').bind(await sha256('w29-owner-session'), 'owner', new Date(Date.now() + 3600000).toISOString()).run()
   for (const variant of ['narrow', 'wide']) {
     const org = `overflow-${variant}`
     const text = variant === 'wide' ? 'Ž'.repeat(400) : 'x'
     const user = `hint-${variant}`
-    const email = variant === 'wide' ? `${'w'.repeat(64)}@${'w'.repeat(63)}.test` : 'y@x.test'
+    const email = variant === 'wide' ? `${'w'.repeat(64)}@${'w'.repeat(63)}.test` : 'y@example.test'
     await proxy.env.DB.prepare('INSERT INTO organizations VALUES (?,?)').bind(org, variant).run()
     await proxy.env.DB.prepare('INSERT INTO memberships VALUES (?,?,?)').bind('owner', org, 'owner').run()
     await proxy.env.DB.prepare('INSERT INTO users VALUES (?,?,?,?,?)').bind(user, email, '', '', now).run()

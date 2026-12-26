@@ -105,11 +105,11 @@ Product source evidence (line numbers on detached the port head):
   column plus optional display columns; arrange only filters/reorders this set.
 - `packages/ui/src/data-table/DataTable.tsx:49-58`: static w-56/w-40/w-18 tracks
   and the list's special selection/identity/actions layout; `:73` uses w-full.
-- `packages/ui/src/vendor/tiketo/components/data-table/DataTableContent.tsx:57-63`:
+- `packages/ui/src/vendor/*/components/data-table/DataTableContent.tsx:57-63`:
   table-fixed and explicit colgroup; `:75` applies the same classes to headers.
 - `packages/ui/src/data-table/presentation.tsx:16-23`: column width classes shared
   by colgroup/header/cells.
-- `packages/ui/src/vendor/tiketo/components/ui/table.tsx:80-86`: cells are
+- `packages/ui/src/vendor/*/components/ui/table.tsx:80-86`: cells are
   overflow-hidden, so long child contents cannot extend the scroll region.
 - `packages/frontend-console/src/dashboard.tsx:28-36`: ordinary widget column
   configuration becomes w-56 then w-40 tracks; values wrap with break-words.
