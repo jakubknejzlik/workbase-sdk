@@ -626,7 +626,7 @@
     },
     {
       "pathDigest": "31aa36cf687fe2d5a590cddf304be798fb4a42fdd3a9f367c277b75fc47bf853",
-      "lineDigest": "0f2547e960229e72c59de250641eaa1222fde52383888163c36f4eab1ae1e33b",
+      "lineDigest": "a9948bb115479488bc88bd9f0091b0f33063b6ac41344a487e6cf52a886a7de3",
       "lineNumber": 49,
       "reason": "Required public npm dependency/import; exact package identity, not an owner deployment."
     },
@@ -638,13 +638,13 @@
     },
     {
       "pathDigest": "31aa36cf687fe2d5a590cddf304be798fb4a42fdd3a9f367c277b75fc47bf853",
-      "lineDigest": "b9540f355daf10044f1b61506226f04a5228478133772ae53fe0b761c99d1bde",
+      "lineDigest": "d1cbd833df4f459ac08df9195273d5d49a9e866e175c5477e123469d0a82e8f2",
       "lineNumber": 1858,
       "reason": "Required public npm dependency/import; exact package identity, not an owner deployment."
     },
     {
       "pathDigest": "616e9a931a0c7bea02752f9e4b81381f577c1cdd03da8446ff2678f5303fe79c",
-      "lineDigest": "287d257e475c66b73fa7c092cc997054530b79ddfc76103475c89b53ed04e6ef",
+      "lineDigest": "585c0577f6bc00cfc236af61911faacea3b23d17166defd6c941234364f3f6ad",
       "lineNumber": 56,
       "reason": "Required public npm dependency/import; exact package identity, not an owner deployment."
     },

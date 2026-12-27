@@ -53,7 +53,7 @@
   "dependencies": {
     "hono": "4.13.13",
     "zod": "4.6.7",
-    "@jakub.knejzlik/ts-query": "0.15.0",
+    "@jakub.knejzlik/ts-query": "0.16.1",
     "typescript": "^6.0.0"
   },
   "devDependencies": {

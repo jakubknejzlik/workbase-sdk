@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Upgrade `@jakub.knejzlik/ts-query` to 0.16.1, which fixes a SQL injection in
+  string values (GHSA-3rf4-m5r7-f72c).
+
 ## 0.4.2 — 2026-11-25
 
 Patch candidate for `@workbasehq/core`, `@workbasehq/plugins` and
