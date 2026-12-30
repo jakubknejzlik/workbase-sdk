@@ -727,7 +727,7 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
     const measurements = await group.locator.evaluateAll(elements => elements.map(element => {
       const measure = (node: Element) => {
         const style = getComputedStyle(node)
-        return { tag: node.tagName, text: node.textContent?.trim(), fontSize: style.fontSize, lineHeight: style.lineHeight }
+        return { tag: node.tagName, text: node.textContent?.trim(), badge: !!node.closest('[data-list-badge]'), fontSize: style.fontSize, lineHeight: style.lineHeight }
       }
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
       const text = []
@@ -745,7 +745,8 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
       if (group.name !== 'application access buttons') expect(measurement.text.length, label).toBeGreaterThan(0)
       for (const node of [measurement.root, ...measurement.text]) {
         // A1 7bd77c2 (#331): both densities use 12px / 17.76px, including nested text.
-        expect.soft({ fontSize: node.fontSize, lineHeight: node.lineHeight }, `${label} (${node.tag})`).toEqual({ fontSize: '12px', lineHeight: '17.76px' })
+        // #443: status badge text is 10px and keeps the row's line height.
+        expect.soft({ fontSize: node.fontSize, lineHeight: node.lineHeight }, `${label} (${node.tag})`).toEqual({ fontSize: node.badge ? '10px' : '12px', lineHeight: '17.76px' })
       }
     }
   }
@@ -1469,12 +1470,12 @@ for (const language of ['en', 'cs'] as const) for (const width of [768, 390, 360
       const reference = document.createElement('button')
       reference.type = 'button'
       reference.setAttribute('aria-pressed', element.getAttribute('aria-pressed')!)
-      reference.className = 'flex min-h-12 shrink-0 items-center gap-2 border-b-2 border-transparent text-sm text-muted-foreground aria-pressed:border-primary aria-pressed:font-semibold aria-pressed:text-foreground'
+      reference.className = 'flex min-h-12 shrink-0 items-center gap-2 border-b-2 border-transparent text-[0.6875rem] leading-4 md:text-xs text-muted-foreground aria-pressed:border-primary aria-pressed:font-semibold aria-pressed:text-foreground'
       reference.append(document.createTextNode(element.firstChild!.textContent!))
       const count = element.querySelector('.tabular-nums')
       if (count) {
         const badge = document.createElement('span')
-        badge.className = 'rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums'
+        badge.className = 'rounded-[7px] border border-[#e8eaf4] px-[7px] py-[3px] text-[0.625rem] tabular-nums'
         badge.textContent = count.textContent
         reference.append(badge)
       }
@@ -1509,8 +1510,8 @@ for (const language of ['en', 'cs'] as const) for (const width of [768, 390, 360
       expect.soft(geometry.text.badge).toBe(expectedBadge)
       expect.soft(geometry.text.labelOverflow).not.toBe('ellipsis')
       expect.soft(geometry.text.badgeOverflow).not.toBe('ellipsis')
-      expect.soft(geometry.text.labelFont).toBe(`${font * .875}px`)
-      expect.soft(geometry.text.badgeFont).toBe(`${font * .75}px`)
+      expect.soft(geometry.text.labelFont).toBe(`${font * (width >= 768 ? .75 : .6875)}px`)
+      expect.soft(geometry.text.badgeFont).toBe(`${font * .625}px`)
       expect.soft(geometry.text.badgeScrollWidth).toBeLessThanOrEqual(geometry.text.badgeWidth)
       if (geometry.text.labelWidth !== null) expect.soft(geometry.text.labelScrollWidth).toBeLessThanOrEqual(geometry.text.labelWidth)
       // Base probe dimensions: fitting tabs retain their exact box; only an
@@ -1518,7 +1519,9 @@ for (const language of ['en', 'cs'] as const) for (const width of [768, 390, 360
       const reference = await baseSize(target)
       const available = await group.evaluate(element => element.clientWidth - parseFloat(getComputedStyle(element).paddingLeft) - parseFloat(getComputedStyle(element).paddingRight))
       if (reference.width <= available) expect.soft({ width: geometry.box.width, height: geometry.box.height }).toEqual(reference)
-      expect.soft(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth)
+      // #443: 12px tabs fit one row at 768px with the default root font.
+      if (width === 768 && font === 16) expect.soft(geometry.scrollWidth).toBe(geometry.clientWidth)
+      else expect.soft(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth)
       expect.soft(await page.locator('html').getAttribute('lang')).toBe(language)
       if (focus) { expect.soft(geometry.focused).toBe(true); expect.soft(geometry.focusVisible).toBe(true) }
     }

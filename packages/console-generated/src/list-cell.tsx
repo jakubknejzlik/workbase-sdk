@@ -2,15 +2,12 @@ import { listCellText } from './list-cell-value'
 import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@workbasehq/ui/components/ui/button'
-import type { ListColumn, ListTone } from '../../core/src/list-contract'
+import type { ListColumn } from '../../core/src/list-contract'
+import { ListBadge } from './list-badge'
 import type { Model, Capabilities } from './read'
 import { recordLabel, shortRecordId } from './labels'
 import { useEntityTranslation } from './entity-translation'
 import { listLabelEntity, readableListField, readableListLabel } from './list-presentation'
-const tones: Record<ListTone, string> = {
-  neutral: 'bg-muted text-foreground', positive: 'bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-100',
-  warning: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100', negative: 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-100',
-}
 /** Shared by table, mobile cards and embedded generated lists. No cell hydration. */
 export function GeneratedListCell({ model, entity, caps, row, column, orgId, primary, signed }: {
   model: Model; entity: string; caps: Capabilities; row: Record<string, any>; column: ListColumn; orgId: string; primary: boolean
@@ -36,8 +33,8 @@ export function GeneratedListCell({ model, entity, caps, row, column, orgId, pri
     if (!secondary && cell?.kind === 'identifier') return <span title={String(row[field])} className="block min-w-0 max-w-[16rem] truncate font-mono tabular-nums">{String(row[field])}</span>
     if (!secondary && cell?.kind === 'badge') {
       const configured = cell.tones?.[String(row[field])]
-      const tone = configured && Object.hasOwn(tones, configured) ? configured : 'neutral'
-      return <span data-list-badge="" data-tone={tone} className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{t(`value_${row[field]}`, { defaultValue: String(row[field]) })}</span>
+      const tone = configured === 'positive' || configured === 'warning' || configured === 'negative' ? configured : 'neutral'
+      return <ListBadge tone={tone}>{t(`value_${row[field]}`, { defaultValue: String(row[field]) })}</ListBadge>
     }
     if (field === 'id') return <span title={String(row.id)}>{shortRecordId(row.id)}</span>
     if (field === (caps.entities[entity]?.displayField ?? definition.displayField)) return recordLabel(model, entity, row, caps, i18n.language, t)

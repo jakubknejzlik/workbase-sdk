@@ -1,0 +1,285 @@
+import { test, expect, type Browser, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { join } from 'node:path'
+import setup, { origin } from './runtime/setup'
+import en from '../src/locales/en.json' with { type: 'json' }
+import cs from '../src/locales/cs.json' with { type: 'json' }
+
+// #443: shared presentation parity with the canonical reference.
+let stop: (() => Promise<void>) | undefined
+test.beforeAll(async () => { stop = await setup({ worker: 'shared-parity-worker.ts', seed: 'list-v2-seed.ts' }) })
+test.afterAll(async () => { await stop?.() })
+
+const paths = {
+  list: '/o/org-a/e/worker', members: '/o/org-a/settings/workspace-members', detail: '/o/org-a/e/worker/w001',
+  dashboard: '/o/org-a/summary', settings: '/o/org-a/settings/profile',
+} as const
+type Kind = keyof typeof paths
+const widths = [1440, 1280, 900, 390] as const
+type Width = typeof widths[number]
+
+const badge = { paddingTop: '5px', paddingRight: '9px', paddingBottom: '5px', paddingLeft: '9px', borderRadius: '7px', fontSize: '10px', dotWidth: '6px', dotHeight: '6px' }
+const toneColors = {
+  positive: { backgroundColor: 'rgb(228, 248, 238)', color: 'rgb(8, 119, 82)' },
+  neutral: { backgroundColor: 'rgb(237, 240, 246)', color: 'rgb(95, 102, 128)' },
+  negative: { backgroundColor: 'rgb(255, 234, 241)', color: 'rgb(172, 36, 80)' },
+} as const
+const countShape = { fontSize: '10px', paddingTop: '3px', paddingRight: '7px', paddingBottom: '3px', paddingLeft: '7px', borderRadius: '7px', borderTopWidth: '1px', borderTopStyle: 'solid' }
+const countColors = {
+  inactive: { borderTopColor: 'rgb(232, 234, 244)', backgroundColor: 'rgb(242, 244, 249)', color: 'rgb(99, 110, 139)' },
+  active: { borderTopColor: 'rgb(204, 242, 227)', backgroundColor: 'rgb(226, 251, 241)', color: 'rgb(8, 116, 86)' },
+}
+
+async function withPage(browser: Browser, language: 'en' | 'cs', width: Width, run: (page: Page) => Promise<void>) {
+  const context = await browser.newContext({ baseURL: origin, viewport: { width, height: 900 }, extraHTTPHeaders: { Authorization: 'Bearer list-v2-admin-session' } })
+  await context.addInitScript(lang => localStorage.setItem('console-language', lang), language)
+  try { await run(await context.newPage()) } finally { await context.close() }
+}
+async function open(page: Page, kind: Kind) {
+  await page.goto(paths[kind])
+  await expect(page.locator('main h1')).toBeVisible()
+  if (kind === 'list') await expect(page.locator('[data-list-range]')).toBeVisible()
+  if (kind === 'list' || kind === 'members') await expect(page.locator('tbody [data-list-badge]').first()).toBeVisible()
+  await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })
+}
+const settleAnimations = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))))
+async function noPageOverflow(page: Page, label: string) {
+  expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${label}: page overflow`).toBeLessThanOrEqual(0)
+}
+async function evidence(info: TestInfo, name: string, value: unknown) {
+  await info.attach(`${name}.json`, { body: JSON.stringify(value), contentType: 'application/json' })
+  console.log(`[shared-parity] ${name} ${JSON.stringify(value)}`)
+}
+async function screenshot(page: Page, info: TestInfo, name: string) {
+  const directory = process.env.LIST_V2_OUTPUT ? join(process.env.LIST_V2_OUTPUT, 'shared-parity') : info.outputDir
+  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true, animations: 'disabled' })
+}
+
+/** WCAG ratio of an element's text against its first opaque ancestor background, in any CSS color syntax. */
+function contrast(target: Locator) {
+  return target.evaluate(element => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+    const rgba = (color: string) => { context.clearRect(0, 0, 1, 1); context.fillStyle = color; context.fillRect(0, 0, 1, 1); return [...context.getImageData(0, 0, 1, 1).data] }
+    const luminance = (channels: number[]) => {
+      const [r, g, b] = channels.map(value => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    let background = [255, 255, 255]
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const [r, g, b, alpha] = rgba(getComputedStyle(node).backgroundColor)
+      if (alpha === 255) { background = [r, g, b]; break }
+    }
+    const [high, low] = [luminance(rgba(getComputedStyle(element).color).slice(0, 3)), luminance(background)].sort((x, y) => y - x)
+    return (high + 0.05) / (low + 0.05)
+  })
+}
+
+const headerGeometry = (page: Page) => page.locator('[data-list-density] table').evaluate(table => {
+  const headers = [...table.querySelectorAll('thead th')]
+  const cells = [...table.querySelector('tbody tr')!.children]
+  const valueLeft = (cell: Element) => {
+    const marked = cell.querySelector('[data-list-badge]')
+    if (marked) return marked.getBoundingClientRect().left
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue
+      const range = document.createRange(); range.selectNodeContents(node)
+      return range.getBoundingClientRect().left
+    }
+    return null
+  }
+  return headers.flatMap((header, index) => {
+    const title = header.querySelector(':scope > div.justify-start > button:not([data-filter-trigger]) span[id]')
+    if (!title) return []
+    const range = document.createRange(); range.selectNodeContents(title)
+    return [{ column: title.textContent!, header: range.getBoundingClientRect().left, value: valueLeft(cells[index]) }]
+  })
+})
+
+async function headerFocusRing(page: Page) {
+  const button = page.locator('[data-list-density] thead th > div.justify-start > button:not([data-filter-trigger])').first()
+  await button.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(button).toBeFocused()
+  // The shared button animates its ring in.
+  await settleAnimations(page)
+  return button.evaluate(element => {
+    const shadow = getComputedStyle(element).boxShadow
+    const spread = Math.max(0, ...shadow.split(/,(?![^(]*\))/).map(part => Number([...part.replace(/[a-z]+\([^)]*\)/g, '').matchAll(/(-?[\d.]+)px/g)][3]?.[1] ?? 0)))
+    const box = element.getBoundingClientRect()
+    const clipped: string[] = []
+    for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      const style = getComputedStyle(parent), rect = parent.getBoundingClientRect()
+      if (/auto|scroll|hidden|clip/.test(style.overflowX) && (box.left - spread < rect.left || box.right + spread > rect.right)) clipped.push(`x ${parent.tagName}`)
+      if (/auto|scroll|hidden|clip/.test(style.overflowY) && (box.top - spread < rect.top || box.bottom + spread > rect.bottom)) clipped.push(`y ${parent.tagName}`)
+    }
+    return { spread, clipped }
+  })
+}
+
+const toolbarGeometry = (page: Page) => page.locator('[data-list-slot="toolbar"]').evaluate(toolbar => {
+  const actions = toolbar.querySelector('.list-v2-actions')!
+  const style = getComputedStyle(toolbar), box = toolbar.getBoundingClientRect(), own = actions.getBoundingClientRect()
+  // The lookup panel is display:contents on desktop, so its last child is the flex neighbour.
+  let previous = actions.previousElementSibling!
+  while (getComputedStyle(previous).display === 'contents') previous = previous.lastElementChild!
+  const before = previous.getBoundingClientRect()
+  return {
+    contentLeft: box.left + parseFloat(style.paddingLeft), contentRight: box.right - parseFloat(style.paddingRight), gap: parseFloat(style.columnGap),
+    left: own.left, right: own.right, top: own.top, marginLeft: getComputedStyle(actions).marginLeft,
+    previous: previous.textContent!.trim(), previousRight: before.right, previousBottom: before.bottom, previousTop: before.top,
+    // View and Export live in the actions group; Filters precedes it on lists.
+    buttonFonts: [...actions.querySelectorAll('button'), ...(previous.tagName === 'BUTTON' ? [previous] : [])].map(button => getComputedStyle(button).fontSize),
+  }
+})
+
+async function setCompact(page: Page, language: 'en' | 'cs') {
+  const copy = language === 'cs' ? cs : en
+  await page.getByRole('button', { name: copy.listView, exact: true }).click()
+  await page.getByRole('checkbox', { name: copy.listDisplayCompact, exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-list-density="compact"]')).toBeVisible()
+}
+
+function badgeStyle(target: Locator) {
+  return target.evaluate(element => {
+    const style = getComputedStyle(element), dot = getComputedStyle(element, '::before')
+    return {
+      shape: { paddingTop: style.paddingTop, paddingRight: style.paddingRight, paddingBottom: style.paddingBottom, paddingLeft: style.paddingLeft, borderRadius: style.borderTopLeftRadius, fontSize: style.fontSize, dotWidth: dot.width, dotHeight: dot.height },
+      colors: { backgroundColor: style.backgroundColor, color: style.color }, dotColor: dot.backgroundColor, dotRadius: dot.borderTopLeftRadius,
+    }
+  })
+}
+async function checkBadges(page: Page, label: string) {
+  const badges = page.locator('tbody [data-list-badge]')
+  const seen: Record<string, Awaited<ReturnType<typeof badgeStyle>>> = {}
+  for (let index = 0; index < await badges.count(); index++) {
+    const item = badges.nth(index)
+    const tone = (await item.getAttribute('data-tone'))!
+    if (seen[tone]) continue
+    const measured = seen[tone] = await badgeStyle(item)
+    expect.soft(measured.shape, `${label} ${tone} shape`).toEqual(badge)
+    expect.soft(measured.dotColor, `${label} ${tone} dot uses the text color`).toBe(measured.colors.color)
+    expect.soft(parseFloat(measured.dotRadius), `${label} ${tone} round dot`).toBeGreaterThanOrEqual(3)
+    if (tone !== 'warning') expect.soft(measured.colors, `${label} ${tone} colors`).toEqual(toneColors[tone as keyof typeof toneColors])
+    expect.soft(await contrast(item), `${label} ${tone} contrast`).toBeGreaterThanOrEqual(4.5)
+  }
+  return seen
+}
+
+async function sidebarItems(page: Page, width: Width, language: 'en' | 'cs') {
+  if (width < 768) await page.getByRole('button', { name: (language === 'cs' ? cs : en).openNavigation, exact: true }).click()
+  const items = page.locator('[data-slot="sidebar-menu"] a[data-slot="sidebar-menu-button"], [data-slot="sidebar-menu"] button[data-slot="sidebar-menu-button"]').filter({ visible: true })
+  await expect(items.filter({ hasText: 'Summary' })).toBeVisible()
+  await settleAnimations(page)
+  return items.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.textContent!.trim(), { fontSize: getComputedStyle(node).fontSize, height: node.getBoundingClientRect().height }])))
+}
+
+for (const language of ['en', 'cs'] as const) for (const width of widths) {
+  const copy = language === 'cs' ? cs : en
+
+  test(`${language} ${width}: rows 1 and 2, header alignment and toolbar actions`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'list')
+      for (const density of ['comfortable', 'compact'] as const) {
+        if (density === 'compact') await setCompact(page, language)
+        const columns = await headerGeometry(page)
+        await evidence(info, `row1-${language}-${width}-${density}`, columns)
+        expect(columns.length, 'left-aligned sortable columns').toBeGreaterThanOrEqual(3)
+        for (const column of columns) expect.soft(Math.abs(column.header - column.value!), `${density} ${column.column}: header x equals value x`).toBeLessThanOrEqual(1)
+      }
+      const ring = await headerFocusRing(page)
+      expect.soft(ring.spread, 'header focus ring is drawn').toBeGreaterThan(0)
+      expect.soft(ring.clipped, 'header focus ring is not clipped').toEqual([])
+      for (const kind of ['list', 'members'] as const) {
+        await open(page, kind)
+        const toolbar = await toolbarGeometry(page)
+        await evidence(info, `row2-${language}-${width}-${kind}`, toolbar)
+        if (width === 1440) expect.soft(Math.abs(toolbar.right - toolbar.contentRight), `${kind}: actions end at the content edge`).toBeLessThanOrEqual(1)
+        else if (width >= 768) {
+          expect.soft(toolbar.marginLeft, `${kind}: no auto margin`).toBe('0px')
+          if (kind === 'list') expect.soft(toolbar.previous, 'actions follow Filters').toBe(copy.sortAndFilter)
+          const sameLine = toolbar.top < toolbar.previousBottom
+          expect.soft(Math.abs(toolbar.left - (sameLine ? toolbar.previousRight + toolbar.gap : toolbar.contentLeft)), `${kind}: actions directly follow the previous control`).toBeLessThanOrEqual(1)
+        } else {
+          // Unchanged from main: a full-width row below the other controls.
+          expect.soft(Math.abs(toolbar.left - toolbar.contentLeft), `${kind}: mobile row starts at the edge`).toBeLessThanOrEqual(1)
+          expect.soft(Math.abs(toolbar.right - toolbar.contentRight), `${kind}: mobile row ends at the edge`).toBeLessThanOrEqual(1)
+          expect.soft(toolbar.top, `${kind}: mobile actions own their row`).toBeGreaterThanOrEqual(toolbar.previousBottom)
+          expect.soft(toolbar.marginLeft).toBe('0px')
+        }
+        expect.soft([...new Set(toolbar.buttonFonts)], `${kind}: toolbar button text`).toEqual([width >= 768 ? '12px' : '14px'])
+        await noPageOverflow(page, kind)
+      }
+    })
+  })
+
+  test(`${language} ${width}: rows 4 and 5, view tabs and status badges`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'list')
+      const tabs = page.locator('[data-list-slot="tabs"] [role="group"] button')
+      await expect(tabs).toHaveCount(5)
+      for (let index = 0; index < 5; index++) await expect(tabs.nth(index).locator('.tabular-nums')).toBeVisible()
+      const measuredTabs = await tabs.evaluateAll(nodes => nodes.map(node => {
+        const count = getComputedStyle(node.querySelector('.tabular-nums')!)
+        return { pressed: node.getAttribute('aria-pressed'), fontSize: getComputedStyle(node).fontSize,
+          shape: { fontSize: count.fontSize, paddingTop: count.paddingTop, paddingRight: count.paddingRight, paddingBottom: count.paddingBottom, paddingLeft: count.paddingLeft, borderRadius: count.borderTopLeftRadius, borderTopWidth: count.borderTopWidth, borderTopStyle: count.borderTopStyle },
+          colors: { borderTopColor: count.borderTopColor, backgroundColor: count.backgroundColor, color: count.color } }
+      }))
+      await evidence(info, `row4-${language}-${width}`, measuredTabs)
+      expect(measuredTabs.filter(tab => tab.pressed === 'true')).toHaveLength(1)
+      for (const [index, tab] of measuredTabs.entries()) {
+        expect.soft(tab.fontSize, `tab ${index} text`).toBe(width >= 768 ? '12px' : '11px')
+        expect.soft(tab.shape, `tab ${index} count shape`).toEqual(countShape)
+        expect.soft(tab.colors, `tab ${index} count colors`).toEqual(countColors[tab.pressed === 'true' ? 'active' : 'inactive'])
+        expect.soft(await contrast(tabs.nth(index)), `tab ${index} contrast`).toBeGreaterThanOrEqual(4.5)
+        expect.soft(await contrast(tabs.nth(index).locator('.tabular-nums')), `count ${index} contrast`).toBeGreaterThanOrEqual(4.5)
+      }
+
+      // The last rows of the fixture hold the archived and pending tones.
+      await page.locator('[data-slot="list-page"] footer select').selectOption('50')
+      await expect(page.locator('tbody tr')).toHaveCount(47)
+      const listBadges = await checkBadges(page, 'list')
+      await evidence(info, `row5-${language}-${width}-list`, listBadges)
+      expect(Object.keys(listBadges).sort()).toEqual(['negative', 'neutral', 'positive', 'warning'])
+      await noPageOverflow(page, 'list')
+
+      await open(page, 'members')
+      const members = await checkBadges(page, 'members')
+      await evidence(info, `row5-${language}-${width}-members`, members)
+      expect(Object.keys(members).sort()).toEqual(['neutral', 'positive'])
+      const roles = await page.locator('[data-list-density] table').evaluate((table, heading) => {
+        const index = [...table.querySelectorAll('thead th')].findIndex(header => header.textContent!.trim() === heading)
+        return [...table.querySelectorAll('tbody tr')].map(row => {
+          const cell = row.children[index]
+          return { text: cell.textContent!.trim(), badges: cell.querySelectorAll('[data-slot="badge"], [data-list-badge]').length,
+            backgrounds: [...cell.querySelectorAll('*')].filter(node => getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)').length }
+        })
+      }, copy.role)
+      expect(roles.length).toBeGreaterThan(0)
+      for (const role of roles) { expect.soft(role.text).not.toBe(''); expect.soft(role.badges, `role ${role.text} has no badge`).toBe(0); expect.soft(role.backgrounds, `role ${role.text} is plain`).toBe(0) }
+      await noPageOverflow(page, 'members')
+    })
+  })
+
+  test(`${language} ${width}: rows 6 and 7, one sidebar item and heading size`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      const items: Partial<Record<Kind, Awaited<ReturnType<typeof sidebarItems>>>> = {}
+      const headings: Partial<Record<Kind, string>> = {}
+      for (const kind of Object.keys(paths) as Kind[]) {
+        await open(page, kind)
+        headings[kind] = await page.locator('main h1').evaluate(node => getComputedStyle(node).fontSize)
+        await noPageOverflow(page, kind)
+        if (width === 1440 || width === 390) await screenshot(page, info, `${kind}-${language}-${width}`)
+        items[kind] = await sidebarItems(page, width, language)
+      }
+      await evidence(info, `row6-${language}-${width}`, items)
+      await evidence(info, `row7-${language}-${width}`, headings)
+      for (const [kind, size] of Object.entries(headings)) expect.soft(size, `${kind} H1`).toBe(width >= 768 ? '32px' : '27px')
+      for (const [kind, measured] of Object.entries(items)) {
+        expect.soft(measured, `${kind} sidebar items equal the list page`).toEqual(items.list)
+        if (width >= 768) for (const [name, item] of Object.entries(measured)) expect.soft(item.fontSize, `${kind} ${name}`).toBe('12px')
+      }
+    })
+  })
+}

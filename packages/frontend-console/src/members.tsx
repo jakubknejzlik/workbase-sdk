@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Mail, Shield, UserPlus, UserCheck, Clock, MoreHorizontal, Copy, Send, Trash2, LogOut, Pencil, RefreshCw, Search } from 'lucide-react'
+import { Mail, Shield, UserPlus, Clock, MoreHorizontal, Copy, Send, Trash2, LogOut, Pencil, RefreshCw, Search } from 'lucide-react'
 import { WorkspaceMembers, ListPageComposition, DataTable, DataTableSearch, InviteUserModal, FormDialog, ConfirmDialog, MutationSession, Form, FormFieldInput, FormFieldWrapper, MutationErrorAlert, Button, useMutationForm, useMutationLabels, useMutationSession, useMutationSubmit } from '@workbasehq/ui'
-import { Badge } from '@workbasehq/ui/components/ui/badge'
+import { ListBadge } from '../../console-generated/src/list-badge'
 import { Input } from '@workbasehq/ui/components/ui/input'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@workbasehq/ui/components/ui/select'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@workbasehq/ui/components/ui/dropdown-menu'
@@ -106,8 +106,8 @@ export function MembersScreen({ orgId, history = false }: { orgId: string; histo
   </div>
   const allColumns = [
     { id: 'identity', label: t('memberUser'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <div className="min-w-0 [overflow-wrap:anywhere]"><div className="font-medium">{rowName(row)}</div>{memberRow(row) && row.display_name && row.display_name !== row.email && <div className="text-muted-foreground">{row.email}</div>}</div> },
-    { id: 'status', label: t('status'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <Badge variant={memberRow(row) ? 'default' : 'secondary'} className="gap-1 whitespace-normal">{memberRow(row) ? <UserCheck className="h-3 w-3 shrink-0" aria-hidden="true" /> : <UserPlus className="h-3 w-3 shrink-0" aria-hidden="true" />}{t(memberRow(row) ? 'memberActive' : history ? `inviteState_${invitationState(row)}` : row.target_entity && row.target_row ? 'memberPendingLink' : 'memberInvited')}</Badge> },
-    { id: 'role', label: t('role'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <Badge variant={roleOptions.find(role => role.id === row.role)?.administrator ? 'default' : 'outline'} className="max-w-full whitespace-normal">{roleLabel(row.role)}</Badge> },
+    { id: 'status', label: t('status'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <ListBadge tone={memberRow(row) ? 'positive' : 'neutral'}>{t(memberRow(row) ? 'memberActive' : history ? `inviteState_${invitationState(row)}` : row.target_entity && row.target_row ? 'memberPendingLink' : 'memberInvited')}</ListBadge> },
+    { id: 'role', label: t('role'), wrap: true, cell: ({ identity: row }: { identity: Row }) => <span className="[overflow-wrap:anywhere]">{roleLabel(row.role)}</span> },
     { id: 'details', label: t('memberDetails'), wrap: true, cell: ({ identity: row }: { identity: Row }) => details(row) },
     ...(!history ? [{ id: '_actions', label: t('actions'), cell: ({ identity: row }: { identity: Row }) => menu(row) }] : []),
   ]
