@@ -408,7 +408,9 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 /* #443: sortable header text starts where the cell value starts. The minimum
    height keeps a 24px pointer target without the button's horizontal inset. */
 [data-list-density] th > div > button[data-slot="button"]:not([data-filter-trigger]) { min-height: 1.5rem; padding: 0; }
-[data-list-density] th > div.justify-start > button[data-slot="button"]:not([data-filter-trigger]) { justify-content: flex-start; text-align: left; }
+/* #448: the same start for every left-aligned header, sortable or plain, in every
+   shared DataTable. Only the inline inset goes, so header height is unchanged. */
+[data-slot="data-table"] th > div.justify-start > :is(button[data-slot="button"]:not([data-filter-trigger]), span[id]) { min-height: 1.5rem; padding-inline: 0; justify-content: flex-start; text-align: left; }
 @media (max-width: 767px) {
   .compact-data-table th > div.justify-start { align-items: flex-start; }
 }
