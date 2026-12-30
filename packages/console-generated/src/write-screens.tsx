@@ -599,7 +599,7 @@ function ApplicationAccessBody(props: AccessContext & { rowMenu?: boolean }) {
       <Button key={action} type="button" variant="outline" disabled={blocked} onClick={event => open(action, event.currentTarget)}>{label(action)}</Button>)}
     {(props.rowMenu ? rowControl : !!overflow.length) && <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       {props.rowMenu ? <TooltipProvider><Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="relative h-6 max-w-full gap-1 px-1 py-0 has-[>svg]:px-1 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:inset-x-0 pointer-coarse:after:min-w-11" disabled={blocked}
+        <Button data-row-access-trigger="" type="button" variant="ghost" size="sm" className="relative h-6 max-w-full gap-1 px-1 py-0 has-[>svg]:px-1 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:inset-x-0 pointer-coarse:after:min-w-11" disabled={blocked}
           aria-label={`${triggerText} – ${stateLabel}, ${t('rowAccessActions')}`} onFocus={event => { trigger.current = event.currentTarget }} onClick={event => { trigger.current = event.currentTarget }}>
           <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />
           <span className="min-w-0 truncate text-left">{triggerText}</span>
