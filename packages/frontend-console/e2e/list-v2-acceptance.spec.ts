@@ -1638,9 +1638,6 @@ for (const width of [1440, 900, 390]) for (const language of ['en', 'cs'] as con
   }
   const checks = menu.locator('[data-list-display-columns]').getByRole('checkbox')
   const first = checks.first()
-  await expect(menu.getByRole('button', { name: copy.savedViewsSaveNew, exact: true })).toBeFocused()
-  await page.keyboard.press('Tab'); await expect(menu.getByRole('button', { name: copy.savedViewsClose, exact: true })).toBeFocused()
-  await page.keyboard.press('Tab')
   await expect(first).toBeFocused()
   const column = (await first.locator('..').textContent())!.trim()
   const up = menu.getByRole('button', { name: copy.listDisplayMoveUp.replace('{{column}}', column), exact: true })
@@ -2689,6 +2686,79 @@ for (const language of ['en', 'cs'] as const) test(`UI4 visible export order ${l
   }
 })
 
+
+// #444: heading, columns, saved views, footer; one inset; dense rows.
+for (const variant of variants) for (const width of [1440, 1280, 900, 390]) for (const language of ['en', 'cs'] as const) test(`#444 View panel order, inset and density ${width} ${language} ${variant}`, async ({ page }, info) => {
+  const copy = language === 'cs' ? cs : en
+  await page.setViewportSize({ width, height: 900 })
+  await page.addInitScript(language => localStorage.setItem('console-language', language), language)
+  await applyVariant(page, variant); await gotoSDK(page, route); await settled(page)
+  const trigger = page.getByRole('button', { name: copy.listView, exact: true })
+  const menu = page.getByRole('dialog', { name: copy.listView, exact: true })
+  if (variant === 'V1') {
+    // A stored view adds a candidate row to the saved-views section.
+    await trigger.click(); await menu.getByRole('button', { name: copy.savedViewsSaveNew, exact: true }).click()
+    await page.getByRole('textbox', { name: copy.savedViewsName, exact: true }).fill('Order probe')
+    await page.getByRole('dialog').filter({ has: page.getByRole('textbox', { name: copy.savedViewsName, exact: true }) }).getByRole('button', { name: copy.savedViewsConfirm, exact: true }).click()
+    await expect(trigger).toBeFocused()
+  }
+  await trigger.focus(); await page.keyboard.press('Enter')
+  await expectIdentity(menu, copy, variant, info)
+  await menu.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))) })
+  const columns = menu.locator('[data-list-display-columns]')
+  expect(await columns.getByRole('checkbox').count()).toBeGreaterThanOrEqual(6)
+  await expect(columns.getByRole('checkbox').first()).toBeFocused()
+  const layout = await menu.evaluate(node => {
+    const get = (selector: string) => node.querySelector<HTMLElement>(selector)!
+    const textLeft = (element: Element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().left }
+    const body = get('[data-list-view-scroll]'), view = body.getBoundingClientRect()
+    const saved = node.querySelector<HTMLElement>('[data-list-saved]')
+    const blocks = [get('[data-list-display-heading]'), get('[data-list-display-columns]'), ...(saved ? [saved] : []), get('[data-list-display-footer]')]
+    return {
+      scrollTop: body.scrollTop,
+      domOrder: blocks.slice(1).every((block, index) => !!(blocks[index].compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      // Body blocks may continue below the fold; the pinned heading and footer frame the scroll body.
+      visualOrder: blocks[0].getBoundingClientRect().bottom <= view.top + .5 && blocks.at(-1)!.getBoundingClientRect().top >= view.bottom - .5
+        && (!saved || saved.getBoundingClientRect().top >= blocks[1].getBoundingClientRect().bottom - .5),
+      visibleRows: [...get('[data-list-display-columns]').children].filter(row => { const box = row.getBoundingClientRect(); return box.top >= view.top - .5 && box.bottom <= view.bottom + .5 }).length,
+      lefts: {
+        heading: textLeft(get('[data-list-display-heading]')),
+        columnCheckbox: get('[data-list-display-columns] [role="checkbox"]').getBoundingClientRect().left,
+        fixedColumn: get('[data-list-display-columns] [data-fixed] > span > span').getBoundingClientRect().left,
+        footer: get('[data-list-display-footer] [role="checkbox"]').getBoundingClientRect().left,
+        reset: textLeft(get('[data-list-display-footer] button:not([role="checkbox"])')),
+        ...(saved ? { savedHeading: textLeft(saved.querySelector('p')!), savedView: textLeft(saved.querySelector('li span')!), saveNew: textLeft(saved.querySelector(':scope > button')!) } : {}),
+      },
+    }
+  })
+  console.log(`[#444] ${width}x900 ${language} ${variant}: ${layout.visibleRows} column rows fully visible`)
+  await info.attach('view-panel-layout.json', { body: JSON.stringify(layout), contentType: 'application/json' })
+  await page.screenshot({ path: `${output}/view-444-${width}-${language}-${variant}.png`, animations: 'disabled' })
+  expect(layout.scrollTop).toBe(0)
+  expect(layout.domOrder).toBe(true)
+  expect(layout.visualOrder).toBe(true)
+  expect(layout.visibleRows).toBeGreaterThanOrEqual(5)
+  for (const [name, left] of Object.entries(layout.lefts)) expect(Math.abs(left - layout.lefts.heading), `${name} left edge`).toBeLessThanOrEqual(1)
+  // Tab order: every stop follows the previous one in the panel until it wraps.
+  const stops: { section: number; follows: boolean }[] = []
+  await page.evaluate(() => { (window as unknown as { first444: Element | null; last444: Element | null }).first444 = (window as unknown as { last444: Element | null }).last444 = document.activeElement })
+  for (let index = 0; index < 100; index++) {
+    await page.keyboard.press('Tab')
+    const stop = await page.evaluate(() => {
+      const store = window as unknown as { first444: Element; last444: Element }, current = document.activeElement!
+      if (current === store.first444) return null
+      const follows = !!(store.last444.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING)
+      store.last444 = current
+      return { section: current.closest('[data-list-display-columns]') ? 0 : current.closest('[data-list-saved]') ? 1 : current.closest('[data-list-display-footer]') ? 2 : -1, follows }
+    })
+    if (!stop) break
+    stops.push(stop)
+  }
+  expect(stops.every(stop => stop.follows)).toBe(true)
+  expect(stops.map(stop => stop.section)).toEqual(stops.map(stop => stop.section).sort())
+  expect([...new Set(stops.map(stop => stop.section))]).toEqual(variant === 'V1' ? [0, 1, 2] : [0, 2])
+  await page.keyboard.press('Escape'); await expect(menu).toBeHidden(); await expect(trigger).toBeFocused()
+})
 
 // UI4-B contract: reference addon :97 + decoded :861–863.
 for (const variant of variants) for (const width of [390, 900, 1280, 1440]) for (const language of ['en', 'cs'] as const) {

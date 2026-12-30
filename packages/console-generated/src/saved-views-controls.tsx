@@ -85,8 +85,8 @@ function Catalogue({ scope, entity, state, current, initial, fingerprint, onAppl
   return <section aria-label={t('savedViews')} className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
     {dirty && <Button type="button" variant="outline" disabled={disabled} onClick={saveFromBar}>{entry ? t('savedViewsSaveChanges') : t('savedViewsSaveView')}</Button>}
     <ViewsPopover open={open} onOpenChange={value => { if (value) { outsideInteraction.current = false; setCandidate(selected); setMessage('') } setOpen(value) }} trigger={trigger} outsideInteraction={outsideInteraction} confirming={!!dialogue} label={combined ? t('listView') : t('savedViewsMenu')} panelLabel={combined ? t('listView') : t('savedViews')} disabled={disabled && (!combined || !display)} combined={combined} dirty={dirty} display={display ? { ...display, onReset: () => { display.onReset(); setOpen(false) } } : undefined}>
+      {display && <section data-list-display="" aria-label={display.labels.heading} className="grid min-w-0"><DisplayBody {...display} composed onReset={() => { display.onReset(); setOpen(false) }} /></section>}
       {!disabled && <SavedViewsBody entry={entry} catalogue={catalogue} activeId={activeId} selected={selected} dirty={dirty} choose={id => { setCandidate(id); setMessage('') }} openDialogue={openDialogue} close={() => setOpen(false)} apply={apply} />}
-      {display && <section data-list-display="" aria-label={display.labels.heading} className="grid min-w-0 border-t pt-3"><DisplayBody {...display} composed onReset={() => { display.onReset(); setOpen(false) }} /></section>}
     </ViewsPopover>
     {status && !(failed && dialogue) && <p role={failed ? 'alert' : 'status'} className="text-sm">{status}</p>}
     <Dialog open={!!dialogue} onOpenChange={value => { if (!value) setDialogue(undefined) }}>
@@ -142,7 +142,7 @@ function SavedViewsBody({ entry, catalogue, activeId, selected, dirty, choose, o
   choose: (id: string) => void; openDialogue: (next: Dialogue, value?: string) => void; close: () => void; apply: (id: string) => void
 }) {
   const { t } = useTranslation()
-  return <section role="group" aria-label={t('savedViewsHeading')} className="grid min-w-0 gap-2">
+  return <section data-list-saved="" role="group" aria-label={t('savedViewsHeading')} className="grid min-w-0 gap-2">
     <div><p className="text-sm font-semibold">{t('savedViewsHeading')}</p><p className="text-xs text-muted-foreground">{t('savedViewsHint')}</p></div>
     {entry && <p className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{t('savedViewsApplied', { name: entry.name })}</p>}
     {catalogue.entries.length ? <ul className="grid min-w-0 gap-1" aria-label={t('savedViewsHeading')}>{catalogue.entries.map(item => <li key={item.id} className="min-w-0">

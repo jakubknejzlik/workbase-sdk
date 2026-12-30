@@ -65,7 +65,9 @@ it.each(['en', 'cs'] as const)('D3 %s has one named Popover, direct sections, se
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(within(panel).getByRole('group', { name: copy.savedViewsHeading })).toBeTruthy()
     expect(within(panel).getByRole('region', { name: copy.listDisplayHeading })).toBeTruthy()
-    expect(within(panel).getByRole('button', { name: 'Alpha' })).toBe(document.activeElement)
+    expect(within(panel).getByRole('checkbox', { name: 'Status' })).toBe(document.activeElement)
+    const sections = [within(panel).getByRole('region', { name: copy.listDisplayHeading }), within(panel).getByRole('group', { name: copy.savedViewsHeading })]
+    expect(sections[0].compareDocumentPosition(sections[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(panel).getByRole('checkbox', { name: 'Status' })).toBeTruthy()
     expect(within(panel).queryByRole('button', { name: copy.listExport })).toBeNull()
     expect(within(panel).queryByRole('menu')).toBeNull()
@@ -79,7 +81,7 @@ it.each(['en', 'cs'] as const)('D3 %s has one named Popover, direct sections, se
 it.each(['en', 'cs'] as const)('D3 %s Tab and Shift+Tab traverse one sequence and wrap across both bodies', async language => {
   const { copy, user, open } = await mount(language)
   const panel = await open()
-  const expected = [within(panel).getByRole('button', { name: 'Alpha' }), within(panel).getByRole('button', { name: 'Beta' }), within(panel).getByRole('button', { name: copy.savedViewsSaveNew }), within(panel).getByRole('button', { name: copy.savedViewsClose }), within(panel).getByRole('button', { name: copy.savedViewsApplyView }), within(panel).getByRole('checkbox', { name: 'Status' }), within(panel).getByRole('button', { name: copy.listDisplayMoveDown.replace('{{column}}', 'Status') }), within(panel).getByRole('checkbox', { name: 'Created' }), within(panel).getByRole('button', { name: copy.listDisplayMoveUp.replace('{{column}}', 'Created') }), within(panel).getByRole('checkbox', { name: copy.listDisplayCompact }), within(panel).getByRole('button', { name: copy.listDisplayReset })]
+  const expected = [within(panel).getByRole('checkbox', { name: 'Status' }), within(panel).getByRole('button', { name: copy.listDisplayMoveDown.replace('{{column}}', 'Status') }), within(panel).getByRole('checkbox', { name: 'Created' }), within(panel).getByRole('button', { name: copy.listDisplayMoveUp.replace('{{column}}', 'Created') }), within(panel).getByRole('button', { name: 'Alpha' }), within(panel).getByRole('button', { name: 'Beta' }), within(panel).getByRole('button', { name: copy.savedViewsSaveNew }), within(panel).getByRole('button', { name: copy.savedViewsClose }), within(panel).getByRole('button', { name: copy.savedViewsApplyView }), within(panel).getByRole('checkbox', { name: copy.listDisplayCompact }), within(panel).getByRole('button', { name: copy.listDisplayReset })]
   for (const element of expected) { expect(document.activeElement).toBe(element); await user.tab() }
   expect(document.activeElement).toBe(expected[0])
   for (const element of [...expected].reverse()) { await user.tab({ shift: true }); expect(document.activeElement).toBe(element) }
