@@ -1,5 +1,6 @@
 import { registerTempDir, cleanupTempDir } from './lib/test-temp-dir.mjs'
 import { customerTerms, reviewDigest } from './lib/public-vocabulary'
+import { partCount } from './list-v2-parts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 type Step = { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, string> }
-type Job = { env?: Record<string, string>; 'runs-on': string; if?: string; permissions?: Record<string, string>; steps: Step[]; needs?: unknown }
+type Job = { strategy?: unknown; 'timeout-minutes'?: number; env?: Record<string, string>; 'runs-on': string; if?: string; permissions?: Record<string, string>; steps: Step[]; needs?: unknown }
 type Workflow = { env?: Record<string, string>; on: Record<string, any>; permissions: Record<string, string>; jobs: Record<string, Job> }
 let root = process.env.SDK_BOOTSTRAP_EXPORT ?? process.cwd()
 let temporary: string | undefined
@@ -45,7 +46,8 @@ function workflow(name: string): { source: string; parsed: Workflow } {
   const source = readFileSync(join(root, `.github/workflows/${name}.yml`), 'utf8')
   return { source, parsed: JSON.parse(execFileSync('bun', ['--no-install', '--eval', 'console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))'], { input: source, encoding: 'utf8' })) }
 }
-const ciCommands = ['bun install --frozen-lockfile', 'bun x --no-install playwright install --with-deps chromium', 'bun run lint', 'bun run typecheck', 'bun run check:ci-invariants', 'bun run test', 'bun run test:mcp', 'bash scripts/sdk-pack.sh', 'bun scripts/check-sdk-boundary.ts', 'bun scripts/scan-sdk-public.ts']
+// The release job runs the whole gate serially, before it publishes.
+const releaseCommands = ['bun install --frozen-lockfile', 'bun x --no-install playwright install --with-deps chromium', 'bun run lint', 'bun run typecheck', 'bun run check:ci-invariants', 'bun run test', 'bun run test:mcp', 'bash scripts/sdk-pack.sh', 'bun scripts/check-sdk-boundary.ts', 'bun scripts/scan-sdk-public.ts']
 
 const diagnosticUploadName = 'Upload List v2 acceptance evidence'
 const diagnosticUploadAction = 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
@@ -60,6 +62,12 @@ const diagnosticUpload: Step = {
     'if-no-files-found': 'warn',
   },
 }
+// No attempt number: a re-run of failed jobs replaces only its own part.
+const partUpload = (name: string, artifact: string, directory: string): Step => ({
+  ...diagnosticUpload, name,
+  with: { ...diagnosticUpload.with, name: artifact, path: `\${{ runner.temp }}/${directory}/`, overwrite: true },
+})
+const partsDownloadAction = 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093'
 const optInIf = "github.event_name == 'workflow_dispatch' && inputs.application_access"
 const appAccessRun: Step = {
   name: 'Application access browser run (opt-in)',
@@ -85,39 +93,57 @@ const appAccessUpload: Step = {
   },
 }
 const optInSteps = [appAccessRun, appAccessCompactRun, appAccessUpload]
-const completenessName = 'Verify List v2 evidence completeness'
-const completenessCheck: Step = {
-  name: completenessName,
+const mergeName = 'Merge List v2 evidence and verify that every test ran once'
+const mergeStep: Step = {
+  name: mergeName,
   if: 'always()',
-  run: 'bun scripts/check-list-v2-evidence.ts "${{ runner.temp }}/list-v2-acceptance"',
+  run: 'bun scripts/merge-list-v2-evidence.ts "${{ runner.temp }}/list-v2-parts" "${{ runner.temp }}/list-v2-acceptance"',
 }
 const privateTermsCommands = ['bun run check:ci-invariants', 'bun run test', 'bash scripts/sdk-pack.sh', 'bun scripts/check-sdk-boundary.ts', 'bun scripts/scan-sdk-public.ts', 'bun scripts/smoke-mcp-template.ts --directory dist-sdk']
-function assertDiagnosticUploads(parsed: Workflow) {
-  let uploads = 0
-  for (const [jobName, job] of Object.entries(parsed.jobs)) {
-    for (const step of job.steps) {
-      if (step.name !== diagnosticUploadName && step.name !== appAccessUpload.name && !/upload-artifact/i.test(step.uses ?? '')) continue
-      uploads++
-      expect(jobName).toBe('check')
-      // Exact equality disallows extra inputs, env, permissions and alternative paths.
-      expect(step).toEqual(step.name === appAccessUpload.name ? appAccessUpload : diagnosticUpload)
-    }
-  }
-  expect(uploads).toBeLessThanOrEqual(2)
+const privateEnv = { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
+const setupCommands = ['bun install --frozen-lockfile', 'bun x --no-install playwright install --with-deps chromium']
+const sequence = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
+const mcpShards = 3
+/** Every suite of the CI gate, exactly: a job, a step, a shard or a credential cannot be added or dropped unnoticed. */
+const ciJobs: Record<string, { strategy?: unknown; steps: Step[] }> = {
+  quality: { steps: [
+    { run: 'bun run lint' }, { run: 'bun run typecheck' },
+    ...['bun run check:ci-invariants', 'bash scripts/sdk-pack.sh', 'bun scripts/check-sdk-boundary.ts', 'bun scripts/scan-sdk-public.ts'].map(run => ({ run, env: privateEnv })),
+    { name: 'List v2 overflow hint and shared parity', run: 'bun run console:build && bun run test:list-v2-extras', env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-v2-extras', ...privateEnv } },
+    partUpload('Upload List v2 extras', 'list-v2-extras', 'list-v2-extras'),
+    { name: 'List import instrumented budget', run: 'bun run test:list-import-budget', env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-import-budget' } },
+    // Last, and only for workflow_dispatch with the input.
+    ...optInSteps,
+  ] },
+  unit: { steps: [{ run: 'bun run test', env: privateEnv }] },
+  mcp: { strategy: { 'fail-fast': false, matrix: { shard: sequence(mcpShards) } }, steps: [{ run: `bun run test:mcp --shard=\${{ matrix.shard }}/${mcpShards}` }] },
+  'list-v2': { strategy: { 'fail-fast': false, matrix: { part: sequence(partCount) } }, steps: [
+    { name: 'List v2 runtime diagnostics', run: `fc-list | sort\nnode --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); console.log("Chromium " + browser.version()); await browser.close()'\n` },
+    { name: 'List v2 acceptance', run: 'bun run console:build && bun run test:list-v2-part ${{ matrix.part }}', env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-v2-acceptance', ...privateEnv } },
+    partUpload('Upload List v2 part', 'list-v2-part-${{ matrix.part }}', 'list-v2-acceptance'),
+  ] },
 }
+/** The required result: any failed, cancelled or skipped suite fails it. Only this job may download artifacts, and only this run's List v2 parts. */
+const checkSteps: Step[] = [
+  { name: 'Download List v2 parts', uses: partsDownloadAction, with: { pattern: 'list-v2-*', path: '${{ runner.temp }}/list-v2-parts' } },
+  mergeStep, diagnosticUpload,
+  {
+    name: 'Require every job to pass', if: 'always()',
+    run: `echo "$NEEDS"\njq -e 'length == ${Object.keys(ciJobs).length} and all(.[]; .result == "success")' <<< "$NEEDS"\n`,
+    env: { NEEDS: '${{ toJSON(needs) }}' },
+  },
+]
 function assertCommonWorkflowPolicy({ source, parsed }: { source: string; parsed: Workflow }) {
-  assertDiagnosticUploads(parsed)
   expect(parsed.permissions).toEqual({ contents: 'read' })
   expect(Object.keys(parsed.on)).not.toContain('pull_request_target')
-  expect(source.replaceAll('${{ secrets.WORKBASE_PRIVATE_TERMS }}', '').replaceAll(diagnosticUploadAction, '')).not.toMatch(/secrets\s*[.\[]|self-hosted|CLOUDFLARE_|git clone|instances\/|upload-artifact|download-artifact/i)
+  expect(source.replaceAll('${{ secrets.WORKBASE_PRIVATE_TERMS }}', '').replaceAll(diagnosticUploadAction, '').replaceAll(partsDownloadAction, '')).not.toMatch(/secrets\s*[.\[]|self-hosted|CLOUDFLARE_|git clone|instances\/|upload-artifact|download-artifact/i)
   for (const job of Object.values(parsed.jobs)) {
     expect(job['runs-on']).toBe('ubuntu-24.04')
-    expect(job.needs).toBeUndefined()
     for (const step of job.steps) {
       if (step.uses) expect(step.uses).toMatch(/^[\w-]+\/[\w-]+@[a-f0-9]{40}$/)
       expect(step.with?.repository).toBeUndefined()
       if (privateTermsCommands.includes(step.run ?? '')) {
-        expect(step.env).toEqual({ WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' })
+        expect(step.env).toEqual(privateEnv)
         expect(step.if).toBeUndefined()
       }
       for (const curl of step.run?.match(/curl[^\n]+/g) ?? []) {
@@ -125,11 +151,21 @@ function assertCommonWorkflowPolicy({ source, parsed }: { source: string; parsed
         expect(curl).toContain('/v8.24.3/')
       }
     }
-    const download = job.steps.find(step => step.run?.includes('curl '))!.run!
-    expect(download).toContain('9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c')
-    expect(download).toContain('sha256sum -c -')
-    expect(download.indexOf('sha256sum -c -')).toBeLessThan(download.indexOf('tar -xzf'))
-    expect(job.steps.filter(step => step.run && ciCommands.includes(step.run)).map(step => step.run)).toEqual(ciCommands)
+  }
+}
+function assertSetup(steps: Step[]) {
+  const download = steps.find(step => step.run?.includes('curl '))!.run!
+  expect(download).toContain('9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c')
+  expect(download).toContain('sha256sum -c -')
+  expect(download.indexOf('sha256sum -c -')).toBeLessThan(download.indexOf('tar -xzf'))
+}
+function assertReleaseGate(document: { source: string; parsed: Workflow }) {
+  assertCommonWorkflowPolicy(document)
+  for (const job of Object.values(document.parsed.jobs)) {
+    expect(job.needs).toBeUndefined()
+    expect(job.steps.filter(step => /(?:upload|download)-artifact/i.test(step.uses ?? ''))).toEqual([])
+    assertSetup(job.steps)
+    expect(job.steps.filter(step => step.run && releaseCommands.includes(step.run)).map(step => step.run)).toEqual(releaseCommands)
   }
 }
 function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) {
@@ -140,38 +176,30 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
   expect(parsed.on.pull_request).toEqual({ branches: ['main'] })
   expect(parsed.on.workflow_dispatch).toEqual({ inputs: { application_access: { description: 'Also run the Application access browser configs (incl. compact) after console:build', type: 'boolean', default: false } } })
   expect(source).not.toContain('id-token')
-  expect(Object.keys(parsed.jobs)).toEqual(['check'])
-  expect(parsed.jobs.check.if).toBeUndefined()
-  expect(parsed.jobs.check.permissions).toBeUndefined()
   expect(parsed.env).toBeUndefined()
-  expect(parsed.jobs.check.env).toBeUndefined()
-  const steps = parsed.jobs.check.steps
-  expect(steps.filter(step => step.name === completenessName)).toEqual([completenessCheck])
-  const acceptance = steps.findIndex(step => step.run === 'bun run console:build && bun run test:list-v2-acceptance')
-  expect(steps[acceptance + 1]).toEqual(completenessCheck)
-  expect(steps[acceptance + 2]).toEqual(diagnosticUpload)
-  const budget = { name: 'List import instrumented budget', run: 'bun run test:list-import-budget',
-    env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-import-budget' } }
-  expect(steps[acceptance + 3]).toEqual(budget)
-  expect(steps.filter(step => step.run === budget.run)).toEqual([budget])
-  // The opt-in steps are exactly these, last, and only for workflow_dispatch with the input.
-  expect(steps.slice(-3)).toEqual(optInSteps)
-  expect(steps.filter(step => optInSteps.some(opt => opt.name === step.name))).toHaveLength(3)
-  for (const step of steps.slice(0, -3)) {
-    if (step.name === completenessName) expect(step).toEqual(completenessCheck)
-    else if (step.name !== diagnosticUploadName) expect(step.if).toBeUndefined()
-    const expectedEnv = step.run === 'bun run console:build && bun run test:list-v2-acceptance'
-      ? { LIST_V2_OUTPUT: '${{ runner.temp }}/list-v2-acceptance', WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
-      : step.run === 'bun run test:list-import-budget'
-        ? { LIST_V2_OUTPUT: '${{ runner.temp }}/list-import-budget' }
-        : privateTermsCommands.includes(step.run ?? '')
-          ? { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
-          : undefined
-    expect(step.env).toEqual(expectedEnv)
-    expect(step.run?.includes('application-access')).toBeFalsy()
-    // The existing vocabulary secret belongs only in the exact env maps above.
-    expect(JSON.stringify({ ...step, env: undefined })).not.toMatch(/secrets\s*[.\[]/i)
+  const { check, ...suites } = parsed.jobs
+  expect(Object.keys(suites)).toEqual(Object.keys(ciJobs))
+  const setup = suites.quality.steps.slice(0, 6)
+  assertSetup(setup)
+  expect(setup.slice(0, 3).map(step => step.uses?.split('@')[0])).toEqual(['actions/checkout', 'actions/setup-node', 'oven-sh/setup-bun'])
+  expect(setup[0].with).toEqual({ 'persist-credentials': false, 'fetch-depth': 0 })
+  expect(setup.slice(4)).toEqual(setupCommands.map(run => ({ run })))
+  for (const step of setup) {
+    expect(step.if).toBeUndefined()
+    expect(step.env).toBeUndefined()
+    expect(JSON.stringify(step)).not.toMatch(/secrets\s*[.\[]/i)
   }
+  for (const [name, { steps, ...expected }] of Object.entries(ciJobs)) {
+    const { steps: actual, 'timeout-minutes': timeout, ...job } = suites[name]
+    expect(timeout).toBeGreaterThan(0)
+    // Exact equality disallows conditions, permissions, env and needs on the job.
+    expect(job).toEqual({ 'runs-on': 'ubuntu-24.04', ...expected })
+    expect(actual).toEqual([...setup, ...steps])
+  }
+  const { steps, 'timeout-minutes': timeout, ...job } = check
+  expect(timeout).toBeGreaterThan(0)
+  expect(job).toEqual({ needs: Object.keys(ciJobs), if: 'always()', 'runs-on': 'ubuntu-24.04' })
+  expect(steps).toEqual([setup[0], setup[2], ...checkSteps])
 }
 
 describe('exported public bootstrap workflow policy', () => {
@@ -188,9 +216,14 @@ describe('exported public bootstrap workflow policy', () => {
     }
     expect(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).repository.url).toBe('git+https://github.com/jakubknejzlik/workbase-sdk.git')
   })
-  it.each(['ci', 'release'])('%s uses hosted runners, immutable actions and credential-free checks', name => {
-    const { source, parsed } = workflow(name)
-    assertCommonWorkflowPolicy({ source, parsed })
+  it('release uses a hosted runner, immutable actions and the full serial gate', () => {
+    assertReleaseGate(workflow('release'))
+  })
+  it('splits the serial scripts without dropping a suite', () => {
+    const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    expect(scripts['test:list-v2-part']).toBe('bun scripts/list-v2-parts.ts')
+    expect(scripts['test:list-v2-acceptance']).toBe('bun x --no-install playwright test --config packages/frontend-console/playwright.list-v2.config.ts && bun run test:list-v2-extras')
+    expect(scripts['test:list-v2-extras']).toBe('bun run test:overflow-hint && bun run test:shared-parity')
   })
   it('runs read-only CI for PRs into main, pushes to main and manual dispatch, without OIDC', () => {
     assertCiWorkflowPolicy(workflow('ci'))
@@ -270,7 +303,7 @@ it('CI reaches the single UI validator through root invariants', () => {
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   expect(manifest.scripts['check:ci-invariants']).toContain('&& bun run check:ui')
   expect(manifest.scripts['check:ui']).toBe('bun packages/plugins/console/ui/src/cli.ts')
-  expect(workflow('ci').parsed.jobs.check.steps.some(step => step.run === 'bun run check:ci-invariants')).toBe(true)
+  expect(workflow('ci').parsed.jobs.quality.steps.some(step => step.run === 'bun run check:ci-invariants')).toBe(true)
 })
 
 it('CI checks the committed worker OpenAPI after the access lock', () => {
@@ -285,13 +318,13 @@ it('CI checks the committed worker OpenAPI after the access lock', () => {
 
 describe('CI diagnostic upload security regressions', () => {
   const upload = (document: Workflow) => document.jobs.check.steps.find(step => step.name === diagnosticUploadName)!
-  const step = (document: Workflow, name: string) => document.jobs.check.steps.find(s => s.name === name)!
+  const step = (document: Workflow, name: string) => document.jobs.quality.steps.find(s => s.name === name)!
   const access = (document: Workflow) => step(document, appAccessUpload.name!)
-  const required = (document: Workflow) => document.jobs.check.steps.find(step => step.run === 'bun run test')!
+  const required = (document: Workflow) => document.jobs.unit.steps.at(-1)!
   const cases: [string, (document: Workflow) => void][] = [
-    ['completeness check removed', document => { document.jobs.check.steps = document.jobs.check.steps.filter(step => step.name !== completenessName) }],
-    ['completeness check conditional', document => { document.jobs.check.steps.find(step => step.name === completenessName)!.if = 'success()' }],
-    ['completeness check with extra env', document => { document.jobs.check.steps.find(step => step.name === completenessName)!.env = { TOKEN: 'credential' } }],
+    ['merge check removed', document => { document.jobs.check.steps = document.jobs.check.steps.filter(step => step.name !== mergeName) }],
+    ['merge check conditional', document => { document.jobs.check.steps.find(step => step.name === mergeName)!.if = 'success()' }],
+    ['merge check with extra env', document => { document.jobs.check.steps.find(step => step.name === mergeName)!.env = { TOKEN: 'credential' } }],
     ['unknown upload step', document => { delete upload(document).if; upload(document).name = 'Upload other files' }],
     ['additional upload step', document => { document.jobs.check.steps.push(structuredClone(upload(document))) }],
     ['upload with a tag', document => { upload(document).uses = 'actions/upload-artifact@v4' }],
@@ -322,21 +355,32 @@ describe('CI diagnostic upload security regressions', () => {
     ['compact run missing WB178_OUTPUT', document => { delete step(document, 'Application access compact browser run (opt-in)').env!.WB178_OUTPUT }],
     ['compact run with private terms', document => { step(document, 'Application access compact browser run (opt-in)').env!.WORKBASE_PRIVATE_TERMS = '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }],
     ['access upload without dispatch condition', document => { access(document).if = 'always()' }],
-    ['second diagnostic upload', document => { document.jobs.check.steps.push(structuredClone(access(document))) }],
+    ['second diagnostic upload', document => { document.jobs.quality.steps.push(structuredClone(access(document))) }],
     ['opt-in input default true', document => { (document.on.workflow_dispatch as any).inputs.application_access.default = true }],
-    ['download artifact', document => { document.jobs.check.steps.push({ uses: 'actions/download-artifact@' + 'a'.repeat(40) }) }],
-    ['self-hosted runner', document => { document.jobs.check['runs-on'] = 'self-hosted' }],
+    ['download artifact', document => { document.jobs.quality.steps.push({ uses: 'actions/download-artifact@' + 'a'.repeat(40) }) }],
+    ['download of another run', document => { document.jobs.check.steps[2].with!['run-id'] = 1 }],
+    ['download with a token', document => { document.jobs.check.steps[2].with!['github-token'] = '${{ github.token }}' }],
+    ['download with a tag', document => { document.jobs.check.steps[2].uses = 'actions/download-artifact@v4' }],
+    ['List v2 part removed', document => { (document.jobs['list-v2'].strategy as any).matrix.part.pop() }],
+    ['self-hosted runner', document => { document.jobs.quality['runs-on'] = 'self-hosted' }],
     ['CI OIDC permission', document => { document.permissions['id-token'] = 'write' }],
     ['extra CI permission', document => { document.permissions.actions = 'write' }],
-    ['extra job permission', document => { document.jobs.check.permissions = { contents: 'write' } }],
+    ['extra job permission', document => { document.jobs.quality.permissions = { contents: 'write' } }],
     ['workflow credential env', document => { document.env = { TOKEN: 'credential' } }],
-    ['job credential env', document => { document.jobs.check.env = { TOKEN: 'credential' } }],
-    ['check step credential env', document => { document.jobs.check.steps[0].env = { TOKEN: 'credential' } }],
-    ['other action using the existing check secret', document => { document.jobs.check.steps[0].with!.token = '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }],
-    ['extra command using the existing check secret', document => { document.jobs.check.steps.push({ run: 'echo ${{ secrets.WORKBASE_PRIVATE_TERMS }}' }) }],
+    ['job credential env', document => { document.jobs.quality.env = { TOKEN: 'credential' } }],
+    ['check step credential env', document => { document.jobs.quality.steps[0].env = { TOKEN: 'credential' } }],
+    ['other action using the existing check secret', document => { document.jobs.quality.steps[0].with!.token = '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }],
+    ['extra command using the existing check secret', document => { document.jobs.quality.steps.push({ run: 'echo ${{ secrets.WORKBASE_PRIVATE_TERMS }}' }) }],
     ['required check condition', document => { required(document).if = 'always()' }],
-    ['other step condition', document => { document.jobs.check.steps[0].if = 'always()' }],
-    ['job condition', document => { document.jobs.check.if = 'always()' }],
+    ['other step condition', document => { document.jobs.quality.steps[0].if = 'always()' }],
+    ['check without a suite', document => { (document.jobs.check.needs as string[]).pop() }],
+    ['check that runs only after success', document => { delete document.jobs.check.if }],
+    ['check that accepts a skipped suite', document => { document.jobs.check.steps.at(-1)!.run = document.jobs.check.steps.at(-1)!.run!.replace('== "success"', '!= "failure"') }],
+    ['suite removed', document => { delete document.jobs.mcp }],
+    ['shard removed', document => { (document.jobs.mcp.strategy as any).matrix.shard.pop() }],
+    ['suite that may fail', document => { Object.assign(document.jobs.unit, { 'continue-on-error': true }) }],
+    ['suite with its own setup', document => { document.jobs.unit.steps[4].run = 'bun install' }],
+    ['job condition', document => { document.jobs.quality.if = 'always()' }],
   ]
   it('accepts the exact diagnostic step in otherwise unconditional read-only CI', () => {
     expect(workflow('ci').parsed.jobs.check.steps.filter(step => step.name === diagnosticUploadName)).toHaveLength(1)
@@ -350,6 +394,6 @@ describe('CI diagnostic upload security regressions', () => {
   it('rejects the diagnostic upload in the release workflow', () => {
     const parsed = structuredClone(workflow('release').parsed)
     parsed.jobs.release.steps.push(structuredClone(upload(workflow('ci').parsed)))
-    expect(() => assertCommonWorkflowPolicy({ parsed, source: JSON.stringify(parsed) })).toThrow()
+    expect(() => assertReleaseGate({ parsed, source: JSON.stringify(parsed) })).toThrow()
   })
 })

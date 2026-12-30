@@ -27,7 +27,7 @@ not evidence for the 0.4.0 release set. Archive-only local packing does not
 establish installed-template or registry consumer acceptance.
 
 Each pending value below is **computed in CI** by the exact step
-`run: bash scripts/sdk-pack.sh` in job `check` of
+`run: bash scripts/sdk-pack.sh` in job `quality` of
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml), with
 `WORKBASE_PRIVATE_TERMS` supplied. The same command also runs in job `release` of
 [release.yml](../../.github/workflows/release.yml). This identifies where values
