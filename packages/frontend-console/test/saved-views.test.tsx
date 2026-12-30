@@ -365,7 +365,7 @@ it.each(['escape', 'close', 'apply', 'trigger'] as const)('restores personal vie
   await waitFor(() => expect(screen.queryByRole('dialog', { name: en.listView })).toBeNull())
   const menu = await openViewsMenu(user)
   // Let the menu receive focus before toggling it closed (the review-trigger probe).
-  await waitFor(() => expect(document.activeElement).toBe(within(menu).getAllByRole('button')[0]))
+  await waitFor(() => expect(document.activeElement).toBe(within(menu).getAllByRole('checkbox')[0]))
   if (action === 'escape') await user.keyboard('{Escape}')
   else if (action === 'trigger') await user.click(viewsTrigger().querySelector('svg')!)
   else await user.click(within(menu).getByRole('button', { name: action === 'close' ? en.savedViewsClose : en.savedViewsApplyView }))

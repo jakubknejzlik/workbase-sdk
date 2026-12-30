@@ -238,6 +238,21 @@ body:has([data-slot="list-page"]) [data-list-row-menu] :is([role="menuitem"], [d
   --primary-foreground: var(--background);
 }
 body:has([data-slot="list-page"]) [data-list-menu] { gap: .25rem; padding: .5rem; }
+/* #444: combined View panel only. Heading, column rows, saved views and footer
+   share the 11px inset; the standalone Columns menu keeps its own geometry. */
+[data-list-menu][data-list-display] > div:first-child { gap: .5rem; }
+[data-list-view-scroll] > div { gap: .5rem; }
+[data-list-view-scroll] > div > [data-list-display] { padding: 0; }
+[data-list-view-scroll] [data-list-display] > [data-list-display-columns] { padding-inline: 0; }
+[data-list-view-scroll] [data-list-display] [data-list-display-columns] > div { padding-block: 7px; padding-inline: 0 2px; font-size: .75rem; }
+[data-list-view-scroll] [data-list-display] [data-list-display-columns] > [data-fixed] { padding-inline-start: 11px; }
+[data-list-view-scroll] [data-list-display] [data-list-display-columns] label { align-self: stretch; padding-block: 0; }
+[data-list-view-scroll] [data-list-display] ~ [data-list-saved] { border-top: 1px solid var(--wb-display-menu-divider, var(--border)); padding: .5rem 11px 0; }
+/* Rows own the inset, so their hover and selected background include it. */
+[data-list-view-scroll] [data-list-display] ~ [data-list-saved] > button,
+[data-list-view-scroll] [data-list-display] ~ [data-list-saved] > [role="status"],
+[data-list-view-scroll] [data-list-display] ~ [data-list-saved] li > button { margin-inline: -11px; padding-inline: 11px; }
+[data-list-view-scroll] [data-list-display] ~ [data-list-saved] li > button { width: calc(100% + 22px); }
 body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-height: 2.0625rem; padding: .5625rem .625rem; }
 
 /* Measured list footer: keep direct-page buttons and exact server totals. */

@@ -1,7 +1,8 @@
 # List View control — local D3 variant B candidate
 
 The list-v2 toolbar has one **Zobrazení / View** button. Its single dialog
-popover contains Saved views followed directly by Columns. Export remains an
+popover contains the Columns heading and column rows, then Saved views, then the
+pinned Compact and Reset footer. Export remains an
 independent toolbar dropdown after View. Legacy lists and settings Columns keep
 their standalone controls. No application configuration or package API changes.
 
@@ -17,17 +18,16 @@ selection does not save it or undo prior explicit column changes.
 
 Enter or Space on View opens one focus layer. Tab follows DOM order:
 
-1. Saved-view candidates, in catalogue order.
-2. Save new; Rename and Delete when an applied view exists.
-3. Close, then Apply (skipped when disabled).
-4. Each column's visibility checkbox, then its enabled Up and Down buttons.
+1. Each column's visibility checkbox, then its enabled Up and Down buttons.
    Fixed primary/Actions rows contribute no focusable controls; hidden columns
    still have a slot and controls.
+2. Saved-view candidates, in catalogue order.
+3. Save new; Rename and Delete when an applied view exists.
+4. Close, then Apply (skipped when disabled).
 5. Compact checkbox, then Reset.
 
 Tab wraps from Reset to the first available control. Shift+Tab traverses the
-same sequence in reverse and wraps. An empty catalogue starts at Save new;
-without verified personal views it starts at the first editable column.
+same sequence in reverse and wraps. Opening focuses the first editable column.
 Moving a column keeps focus on its same DOM row: the activated direction when
 still enabled, otherwise the row's other enabled direction.
 
