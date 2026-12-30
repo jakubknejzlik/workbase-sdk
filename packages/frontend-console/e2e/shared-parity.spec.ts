@@ -146,8 +146,10 @@ const undoHeaderRule = (page: Page) => page.evaluate(() => {
   return undone
 })
 
-async function headerFocusRing(page: Page, root = '[data-list-density]') {
-  const button = page.locator(`${root} thead th > div.justify-start > button:not([data-filter-trigger])`).first()
+const headerFocusRing = (page: Page, root = '[data-list-density]') => focusRing(page, page.locator(`${root} thead th > div.justify-start > button:not([data-filter-trigger])`).first())
+
+async function focusRing(page: Page, button: Locator) {
+  await button.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'center' }))
   await button.focus()
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Tab')
@@ -231,6 +233,10 @@ test('cs 1440: header alignment control, before and after the #448 rule', async 
     const compare = async (name: 'members' | 'relation', table: Locator, sortable: boolean, baseOffset: number) => {
       const after = await sharedHeaderGeometry(table)
       expect(await undoHeaderRule(page), `${name}: the control found the rule to undo`).toBe(1)
+      // The shared button has `transition-all`: flush styles so the padding
+      // transition starts, then measure after it ends.
+      await table.evaluate(table => table.getBoundingClientRect())
+      await settleAnimations(page)
       const before = await sharedHeaderGeometry(table)
       await evidence(info, `header-before-cs-1440-${name}`, before)
       await evidence(info, `header-after-cs-1440-${name}`, after)
@@ -309,9 +315,19 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
       }
 
       await open(page, 'list')
+      // Measure the loaded trigger, not the loading text that stands in for it.
+      const access = page.locator('tbody tr').first().locator('[data-row-access-trigger]')
+      await expect(access).toBeEnabled()
       const list = await measure('list', page.locator('[data-slot="data-table"] table'))
       expect(list.filter(column => column.sortable).length, 'sortable list columns').toBeGreaterThanOrEqual(3)
       expect(list.filter(column => !column.sortable).length, 'plain list columns').toBeGreaterThanOrEqual(1)
+      expect(list.map(column => column.column), 'application access column').toContain(copy.rowAccess)
+      if (width === 1440) await screenshot(page, info, `header-list-${language}-${width}`)
+      const accessRing = await focusRing(page, access)
+      expect.soft(accessRing.spread, 'access trigger focus ring is drawn').toBeGreaterThan(0)
+      expect.soft(accessRing.clipped, 'access trigger focus ring is not clipped').toEqual([])
+      const target = (await access.boundingBox())!
+      expect.soft(Math.min(target.width, target.height), 'access trigger pointer target').toBeGreaterThanOrEqual(24)
 
       await open(page, 'members')
       const members = await measure('members', page.locator('[data-slot="data-table"] table'))

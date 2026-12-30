@@ -411,6 +411,11 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 /* #448: the same start for every left-aligned header, sortable or plain, in every
    shared DataTable. Only the inline inset goes, so header height is unchanged. */
 [data-slot="data-table"] th > div.justify-start > :is(button[data-slot="button"]:not([data-filter-trigger]), span[id]) { min-height: 1.5rem; padding-inline: 0; justify-content: flex-start; text-align: left; }
+/* #448: the application access text starts at its header. The trigger's inset,
+   status dot and gap (4 + 8 + 4px) hang in the cell padding; the equal end
+   margin keeps the column width, and the unclipped cell keeps the focus ring. */
+[data-slot="data-table"] td:has([data-row-access-trigger]) { overflow: visible; }
+[data-slot="data-table"] td [data-row-access-trigger] { order: -1; margin-inline: -1rem 1rem; }
 @media (max-width: 767px) {
   .compact-data-table th > div.justify-start { align-items: flex-start; }
 }
