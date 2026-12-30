@@ -19,7 +19,7 @@ const labels: Record<string, string> = { all: 'All workers', active: 'Active wor
 test.beforeAll(async ({ browser }) => { stop = await setup({ worker: 'list-v2-worker.ts', seed: 'list-v2-seed.ts' }); provenance(browser.version()) })
 test.afterAll(async () => { await stop?.() })
 test.beforeEach(async ({ context, page }) => { fieldLabels = (await (await context.request.get('/o/org-a/console-model')).json()).model.enumLabels; observations = []; observeSDKStylesheet(page); observePreview500(context); page.on('response', response => { if (new URL(response.url()).pathname === '/query') void response.json().then(body => observations.push({ kind: 'query', request: response.request().postDataJSON(), status: response.status(), response: body })).catch(() => {}) }); await context.addInitScript(() => localStorage.setItem('console-language', 'en')) })
-test.afterEach(async ({ page, context }, info) => { observations.push({ kind: 'final', url: page.url(), ids: await ids(page).catch(() => []), footer: await footer(page).textContent({ timeout: 250 }).catch(() => null), tabs: await list(page).locator('[data-list-slot="tabs"]').textContent({ timeout: 250 }).catch(() => null) }); record('functionalEvidence', info.title, observations); try { await assertNoPreview500(context, info); result(info) } catch (error) { result(info, error); throw error } })
+test.afterEach(async ({ page, context }, info) => { observations.push({ kind: 'final', url: page.url(), ids: await ids(page).catch(() => []), footer: await footer(page).textContent({ timeout: 250 }).catch(() => null), tabs: await list(page).locator('[data-list-slot="tabs"]').textContent({ timeout: 250 }).catch(() => null) }); record('functionalEvidence', info.title, observations); try { await waitForMeHandlers(page); await assertNoPreview500(context, info); result(info) } catch (error) { result(info, error); throw error } })
 const list = (page: Page) => page.locator('[data-slot="list-page"]')
 const footer = (page: Page) => list(page).locator('footer')
 const panel = (page: Page) => page.getByRole('group', { name: en.sortAndFilter, exact: true })
@@ -28,12 +28,24 @@ const savedMenu = (page: Page) => page.getByRole('dialog', { name: en.listView, 
 // V1 = application with saved views (Catalogue body); V2 = without saved views (ColumnsView body).
 const variants = ['V1', 'V2'] as const
 type Variant = typeof variants[number]
-async function applyVariant(page: Page, variant: Variant) {
+// Pages whose /me handler cleanup must wait for: closing the context disposes a fetched response.
+const meRouted = new WeakSet<Page>()
+async function waitForMeHandlers(page: Page) {
+  if (meRouted.has(page)) await page.unrouteAll({ behavior: 'wait' })
+}
+// Lets the regression test delay the real handler and read how it ended.
+type MeProbe = { routed: () => void; held: () => Promise<void>; ended: (error?: unknown) => void }
+async function applyVariant(page: Page, variant: Variant, probe?: MeProbe) {
   if (variant === 'V1') return
+  meRouted.add(page)
   // No organization membership -> no saved-views scope: the real application renders the ColumnsView body.
-  await page.route(/\/me(\?|$)/, async intercepted => {
-    const response = await intercepted.fetch(); const body = await response.json()
-    await intercepted.fulfill({ response, json: { ...body, memberships: [] } })
+  await page.route(/\/me(\?|$)/, intercepted => {
+    probe?.routed()
+    const handled = (async () => {
+      const response = await intercepted.fetch(); await probe?.held(); const body = await response.json()
+      await intercepted.fulfill({ response, json: { ...body, memberships: [] } })
+    })()
+    return probe ? handled.then(() => probe.ended(), probe.ended) : handled
   })
 }
 async function expectIdentity(menu: Locator, copy: typeof en, variant: Variant, info: { attach: (name: string, options: { body: string; contentType: string }) => Promise<void> }) {
@@ -2665,6 +2677,37 @@ for (const language of ['en', 'cs'] as const) for (const width of [390, 900, 144
   const displayBox = await display.boundingBox()
   await page.screenshot({ path: `${output}/ui3-display-${language}-${width}-open.png`, animations: 'disabled' })
   await info.attach('ui3-control-style.json', { body: JSON.stringify({ language, width, style, displayBox }), contentType: 'application/json' })
+})
+
+test('V2 /me handler delayed past the test body: disposed without cleanup, completes with it', async ({ browser }) => {
+  // Each case owns its context, so the control's expected rejection stays inside it.
+  async function holdMe() {
+    const context = await browser.newContext(), page = await context.newPage()
+    let release!: () => void, holding!: () => void
+    const released = new Promise<void>(done => { release = done }), started = new Promise<void>(done => { holding = done })
+    let routed = 0, held = 0
+    const outcomes: unknown[] = []
+    await applyVariant(page, 'V2', { routed: () => { routed++ }, held: () => { held++; holding(); return released }, ended: error => { outcomes.push(error) } })
+    await page.goto(route); await started
+    await expect.poll(() => held, { message: 'every intercepted /me has its response' }).toBe(routed)
+    const ended = async () => { await expect.poll(() => outcomes.length).toBe(held); return outcomes }
+    return { context, page, release, ended }
+  }
+
+  const before = await holdMe()
+  await before.context.close(); before.release()
+  const errors = await before.ended()
+  for (const error of errors) expect(String(error)).toContain('Response has been disposed')
+  console.log(`[V2 /me handler] before: ${String(errors[0]).split('\n')[0]}`)
+
+  const after = await holdMe()
+  let cleaned = false
+  const cleanup = waitForMeHandlers(after.page).then(() => { cleaned = true })
+  await after.page.evaluate(() => 0) // A browser round trip: a cleanup that does not wait has finished by now.
+  expect(cleaned, 'cleanup waits for the held /me handler').toBe(false)
+  after.release(); await cleanup; await after.context.close()
+  for (const error of await after.ended()) expect(error).toBeUndefined()
+  console.log('[V2 /me handler] after: ok')
 })
 
 for (const language of ['en', 'cs'] as const) test(`UI4 visible export order ${language} CSV XLSX`, async ({ page }) => {
