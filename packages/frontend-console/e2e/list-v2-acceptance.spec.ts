@@ -727,7 +727,7 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
     const measurements = await group.locator.evaluateAll(elements => elements.map(element => {
       const measure = (node: Element) => {
         const style = getComputedStyle(node)
-        return { tag: node.tagName, text: node.textContent?.trim(), fontSize: style.fontSize, lineHeight: style.lineHeight }
+        return { tag: node.tagName, text: node.textContent?.trim(), badge: !!node.closest('[data-list-badge]'), fontSize: style.fontSize, lineHeight: style.lineHeight }
       }
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
       const text = []
@@ -745,7 +745,8 @@ for (const density of ['comfortable', 'compact'] as const) test(`#291: applied t
       if (group.name !== 'application access buttons') expect(measurement.text.length, label).toBeGreaterThan(0)
       for (const node of [measurement.root, ...measurement.text]) {
         // A1 7bd77c2 (#331): both densities use 12px / 17.76px, including nested text.
-        expect.soft({ fontSize: node.fontSize, lineHeight: node.lineHeight }, `${label} (${node.tag})`).toEqual({ fontSize: '12px', lineHeight: '17.76px' })
+        // #443: status badge text is 10px and keeps the row's line height.
+        expect.soft({ fontSize: node.fontSize, lineHeight: node.lineHeight }, `${label} (${node.tag})`).toEqual({ fontSize: node.badge ? '10px' : '12px', lineHeight: '17.76px' })
       }
     }
   }
