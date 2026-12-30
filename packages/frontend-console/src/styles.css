@@ -121,8 +121,15 @@ main:has([data-slot="list-page"]) { background-color: var(--canvas); }
 main:has([data-slot="list-page"]) h1 { font-weight: 400; }
 @media (min-width: 768px) {
   main:has([data-slot="list-page"]) h1 { font-size: var(--wb-heading-size); line-height: var(--wb-heading-line); letter-spacing: var(--wb-heading-tracking); }
-  [data-slot="sidebar-wrapper"]:has([data-slot="list-page"]) [data-slot="sidebar-menu"] { gap: .25rem; }
-  [data-slot="sidebar-wrapper"]:has([data-slot="list-page"]) [data-slot="sidebar-menu-button"] { min-height: 2.5rem; height: auto; padding: .625rem .75rem; font-size: .75rem; }
+}
+/* #443: one sidebar item size and one page heading size on every page. */
+@media (min-width: 768px) {
+  [data-slot="sidebar-wrapper"] [data-slot="sidebar-menu"] { gap: .25rem; }
+  [data-slot="sidebar-wrapper"] [data-slot="sidebar-menu-button"] { min-height: 2.5rem; height: auto; padding: .625rem .75rem; font-size: .75rem; }
+}
+main [data-resource-header] h1 { font-size: var(--wb-heading-size); line-height: var(--wb-heading-line); letter-spacing: var(--wb-heading-tracking); }
+@media (max-width: 767px) {
+  main [data-resource-header] h1 { font-size: var(--wb-heading-size-mobile); }
 }
 [data-slot="list-page"] { container-type: inline-size; container-name: list-page; }
 [data-slot="list-page"] [data-list-slot="toolbar"] { gap: 9px; min-height: 72px; padding: 16px 22px; }
@@ -390,9 +397,20 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
   .list-import-trigger[data-import-compact] > span { display: none; }
 }
 
-/* View follows Filters on desktop; the mobile actions row retains its own layout. */
+/* #443: View/Export end at the right edge on wide content and follow Filters
+   below the reference's 1150px content width; mobile keeps its own actions row. */
 @media (min-width: 768px) {
-  .list-v2-actions { margin-left: 0; }
+  @container console-frame (max-width: 1150px) {
+    .list-v2-actions { margin-left: 0; }
+  }
+  [data-list-slot="toolbar"] button { font-size: .75rem; }
+}
+/* #443: sortable header text starts where the cell value starts. The minimum
+   height keeps a 24px pointer target without the button's horizontal inset. */
+[data-list-density] th > div > button[data-slot="button"]:not([data-filter-trigger]) { min-height: 1.5rem; padding: 0; }
+[data-list-density] th > div.justify-start > button[data-slot="button"]:not([data-filter-trigger]) { justify-content: flex-start; text-align: left; }
+@media (max-width: 767px) {
+  .compact-data-table th > div.justify-start { align-items: flex-start; }
 }
 /* Fit both localized Actions labels inside the existing pinned column budget. */
 @media (max-width: 767px) {
