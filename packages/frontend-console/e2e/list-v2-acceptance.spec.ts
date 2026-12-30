@@ -1518,7 +1518,9 @@ for (const language of ['en', 'cs'] as const) for (const width of [768, 390, 360
       const reference = await baseSize(target)
       const available = await group.evaluate(element => element.clientWidth - parseFloat(getComputedStyle(element).paddingLeft) - parseFloat(getComputedStyle(element).paddingRight))
       if (reference.width <= available) expect.soft({ width: geometry.box.width, height: geometry.box.height }).toEqual(reference)
-      expect.soft(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth)
+      // #443: 12px tabs fit one row at 768px with the default root font.
+      if (width === 768 && font === 16) expect.soft(geometry.scrollWidth).toBe(geometry.clientWidth)
+      else expect.soft(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth)
       expect.soft(await page.locator('html').getAttribute('lang')).toBe(language)
       if (focus) { expect.soft(geometry.focused).toBe(true); expect.soft(geometry.focusVisible).toBe(true) }
     }
