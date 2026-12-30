@@ -821,6 +821,10 @@
       "reason": "Public provider API endpoint."
     },
     {
+      "value": "dash.cloudflare.com",
+      "reason": "Public provider dashboard; account-neutral investigation link in the D1 rows-read guide."
+    },
+    {
       "value": "registry.npmjs.org",
       "reason": "Public npm registry endpoint."
     },

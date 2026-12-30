@@ -2,7 +2,7 @@
 
 Cloudflare D1 bills `meta.rows_read` (rows *scanned*), which can far exceed rows returned. The SDK's
 query cost estimate (`QueryCost`) and billed rows read are separate signals; this guard covers the latter.
-See [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/). Related budgets: #301, #322, #324.
+See the Cloudflare D1 pricing documentation. Related budgets: #301, #322, #324.
 
 ## Per-operation measurement
 
@@ -52,20 +52,29 @@ data grows. Interactive call volume depends on users; no production telemetry wa
 
 ## Background polling and scheduled reads
 
-These are also measured by the fixture. They have no absolute baseline yet, so the suite only requires that
-their rows read do not grow with domain data; take absolute values from the CI artifact.
+Baselines from SDK CI run 52803740603 (head `05a1088a`), which also confirmed the seven baselines above
+unchanged. Rows read and statements are identical at 100 and 1000 rows. Each has an explicit budget by the
+same rule (baseline plus 20 %, at least 2 rows) and must not grow with domain data.
 
-| Report name | Code path | Call volume |
-| --- | --- | --- |
-| `poll-organization` | `useOrganization` (`packages/frontend-console/src/api/queries.ts`) → `GET /me?scope=organization` | every 2 s per visible tab |
-| `poll-capabilities` | `useCapabilities` (same file) → `GET /o/:org/capabilities` | every 30 s per visible tab |
-| `poll-console-model` | `useRuntimeModel` (`packages/frontend-console/src/api/runtime-model.ts`) → `GET /o/:org/console-model` | every 30 s per visible tab |
-| `scheduled-cron-tick` | `runWorkflows` (`packages/core/src/workflow-runtime.ts`) and `scheduledRelay` (`packages/core/src/relay.ts`: webhook dispatch, audit relay, `relayMetrics`), idle | 288 per day per environment |
-| `queue-consume-event` | `consumeEvents` (`packages/core/src/event-delivery.ts`), already cleaned-up event | per queued audit event |
+| Report name | rows_read @100 / @1000 | statements | budget | Code path | Call volume |
+| --- | --- | --- | --- | --- | --- |
+| `poll-organization` | 9 / 9 | 5 | 11 | `useOrganization` (`packages/frontend-console/src/api/queries.ts`) → `GET /me?scope=organization` | every 2 s per visible tab |
+| `poll-capabilities` | 9 / 9 | 5 | 11 | `useCapabilities` (same file) → `GET /o/:org/capabilities` | every 30 s per visible tab |
+| `poll-console-model` | 9 / 9 | 5 | 11 | `useRuntimeModel` (`packages/frontend-console/src/api/runtime-model.ts`) → `GET /o/:org/console-model` | every 30 s per visible tab |
+| `scheduled-cron-tick` | 18 / 18 | 10 | 22 | `runWorkflows` (`packages/core/src/workflow-runtime.ts`) and `scheduledRelay` (`packages/core/src/relay.ts`: webhook dispatch, audit relay, `relayMetrics`), idle | 288 per day per environment |
+| `queue-consume-event` | 0 / 0 | 1 | 2 | `consumeEvents` (`packages/core/src/event-delivery.ts`), already cleaned-up event | per queued audit event |
 
-Not measured: the workflow detail poll (`useWorkflowPolling` in `packages/frontend-console/src/api/workflows.ts`,
-every 3 s while a run is open, visible and not finished), and cron or queue work with pending runs, holds or
-events. The sample fixture registers no workflow. `useBuild` polls the `/build.json` asset every 30 s.
+These paths are also measured at both sizes, with a synthetic one-step workflow registered by the test. They
+have no baseline or budget yet (to be filled in from the CI artifact); only the no-growth check applies.
+
+| Report name | rows_read @100 / @1000 | Code path | Call volume |
+| --- | --- | --- | --- |
+| `workflow-detail-poll` | pending CI | `useWorkflowPolling` (`packages/frontend-console/src/api/workflows.ts`) → `GET /workflows/:id`, pending run | every 3 s while an unfinished run is open in a visible tab |
+| `cron-tick-pending` | pending CI | `scheduledRelay` with one due workflow run, webhook delivery and audit event | 288 per day per environment, depending on pending work |
+| `queue-consume-pending` | pending CI | `consumeEvents` delivering an outbox row | per queued audit event |
+
+Not measured: cron work with expired capacity holds, and larger pending backlogs. `useBuild` polls the
+`/build.json` asset every 30 s.
 
 ## Dashboard and alert (owner action)
 

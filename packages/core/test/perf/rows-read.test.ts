@@ -1,17 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { env } from 'cloudflare:workers'
+import { z } from 'zod'
 import sample from '../fixtures/sample/config'
 import { KernelRegistry } from '../../src/kernel/registry'
 import { resolveActor, requireScope } from '../../src/authorization'
 import type { Scope } from '../../src/types'
 import { executeQuery, type QueryLog } from '../../src/query/executor'
-import { setup, insertDomain, runtime, request } from '@workbasehq/test-support/helpers'
+import { setup, insertDomain, runtime, request, json } from '@workbasehq/test-support/helpers'
+import { makeEvent } from '../../src/audit-event'
+import { defineAtomicOperation, executeAtomic } from '../../src/execution/atomic'
 import { createApp } from '../../src/app'
 import { consumeEvents } from '../../src/event-delivery'
-import { runWorkflows } from '../../src/workflow-runtime'
+import { createWorkflowRegistry, runWorkflows } from '../../src/workflow-runtime'
 import { dispatchWebhooks, scheduledRelay } from '../../src/relay'
 import { relayMetrics } from '../../src/ops'
-import { SIZES, BASELINE, budgetFor, measure, assertWithinBudget, countingDb, type Operation } from './rows-read-budget'
+import { SIZES, BASELINE, budgetFor, measure, assertWithinBudget, countingDb, type Operation, type BackgroundOperation } from './rows-read-budget'
 
 // Rows-read regression guard. D1 bills `meta.rows_read` (rows scanned), not rows returned,
 // so every operation is measured as the sum over all its statements. Run: `bun run test:perf`.
@@ -36,7 +39,7 @@ async function seed(jobs: number) {
   for (let i = 0; i < rows.length; i += 50) await env.DB.batch(rows.slice(i, i + 50))
 }
 
-const operations: Record<Operation, () => Promise<QueryLog>> = {
+const operations: Record<Exclude<Operation, BackgroundOperation>, () => Promise<QueryLog>> = {
   'list-first-page': () => run({ entity: 'jobs', select: ['id', 'title'], limit: 20 }),
   'list-relation-labels': () => run({ entity: 'jobs', select: ['id', 'title'], limit: 20, include: { client: { select: ['id', 'name'] } } }),
   'list-filtered': () => run({ entity: 'jobs', select: ['id'], limit: 20, where: { priority: { eq: 'high' } } }),
@@ -52,23 +55,55 @@ const operations: Record<Operation, () => Promise<QueryLog>> = {
   },
 }
 
-// Remaining background D1 readers: console polls, the whole cron tick and the queue consumer. They have no
-// measured absolute baseline yet, so they are reported and must not grow with domain data.
+// Remaining background D1 readers: console polls, the cron tick and the queue consumer. All must not grow with
+// domain data; those with a CI-measured baseline must also stay within budget.
+
+// Synthetic single-step workflow, so detail polls and pending cron work have a real run to read.
+const perfCreate = defineAtomicOperation({
+  name: 'clients/perf_create', permission: { entity: 'clients', operation: 'create' },
+  input: z.object({ id: z.string() }),
+  plan: (ctx, input) => ({
+    rules: [{ name: 'create', statements: [{
+      sql: 'INSERT INTO clients (id,organization_id,name,created_at,updated_at) VALUES (?,?,?,?,?)',
+      bindings: [input.id, ctx.scope.organizationId, input.id, ctx.now, ctx.now], expectRows: 1,
+    }] }],
+    result: { status: 201, body: { id: input.id } },
+    event: { entity: 'clients', entityId: input.id, operation: 'client.perf_created' },
+  }),
+})
+const workflowConfig = { ...sample, commands: [...sample.commands, perfCreate.name] }
+const definitions = createWorkflowRegistry([{ name: 'clients/perf', version: '1', input: z.object({}), steps: [{
+  id: 'create', operation: perfCreate, sideEffect: false, policy: { maxAttempts: 2, backoffMs: 1000, timeoutMs: 3000, deadlineMs: 60000 },
+  run: ({ context, runId }) => executeAtomic(perfCreate, { id: `${runId}:create` }, context),
+}] }])
+async function startRun() {
+  const app = createApp(workflowConfig, runtime(), { workflows: definitions })
+  const response = await request(app, '/workflows/clients/perf', 'POST', { idempotencyKey: 'perf-run' })
+  expect(response.status).toBe(202)
+  return (await json(response) as { id: string }).id
+}
+/** An audit event committed to the outbox but not yet delivered. */
+async function pendingEvent() {
+  const event = makeEvent(kernel.config, scope, 'booking.created', 'jobs', 'perf-job-000000')
+  const row = { event_id: event.event_id, organization_id: event.organization_id, payload: JSON.stringify(event) }
+  await env.DB.prepare('INSERT INTO audit_outbox (event_id,organization_id,payload,created_at) VALUES (?,?,?,?)').bind(row.event_id, row.organization_id, row.payload, '2020-01-01T00:00:00.000Z').run()
+  return row
+}
 async function counted(call: (db: D1Database) => Promise<unknown>) {
   const { db, read } = countingDb(env.DB)
   await call(db)
   return read()
 }
-async function poll(path: string) {
+async function poll(path: string, config = sample, workflows?: typeof definitions) {
   const { db, read } = countingDb(env.DB)
-  const app = createApp(sample, { ...runtime(), DB: db })
+  const app = createApp(config, { ...runtime(), DB: db }, { workflows })
   expect((await request(app, path)).status).toBe(200) // Warm per-isolate caches; polls repeat on a warm Worker.
   const before = read()
   expect((await request(app, path)).status).toBe(200)
   const after = read()
   return { rowsRead: after.rowsRead - before.rowsRead, statements: after.statements - before.statements }
 }
-const background = {
+const background: Record<BackgroundOperation | 'workflow-detail-poll' | 'cron-tick-pending' | 'queue-consume-pending', () => Promise<{ rowsRead: number; statements: number }>> = {
   'poll-organization': () => poll('/me?scope=organization'),
   'poll-capabilities': () => poll('/o/org-a/capabilities'),
   'poll-console-model': () => poll('/o/org-a/console-model'),
@@ -82,13 +117,35 @@ const background = {
     await consumeEvents({ messages: [message] } as never, { ...runtime(), DB: db } as never, sample)
     expect(acked).toBe(1)
   }),
+  'workflow-detail-poll': async () => poll(`/workflows/${await startRun()}`, workflowConfig, definitions),
+  // One due workflow run, one due webhook delivery and one undelivered audit event older than the sweep age.
+  'cron-tick-pending': async () => {
+    const id = await startRun()
+    await pendingEvent()
+    await env.DB.prepare("INSERT INTO webhook_deliveries(event_id,organization_id,payload,state,next_attempt_at) VALUES ('perf-pending','org-a','{}','pending','2020-01-01T00:00:00.000Z')").run()
+    const result = await counted(db => scheduledRelay({ cron: '*/5 * * * *' },
+      { ...runtime(), DB: db, WEBHOOK_URL: 'http://localhost/hook', WEBHOOK_SERVICE: { fetch: async () => new Response(null, { status: 204 }) } } as never,
+      { config: workflowConfig, definitions }))
+    // Fail if the tick skipped the work it is meant to measure.
+    expect(await env.DB.prepare('SELECT status FROM workflow_runs WHERE id=?').bind(id).first('status')).toBe('completed')
+    expect(await env.DB.prepare("SELECT state FROM webhook_deliveries WHERE event_id='perf-pending'").first('state')).toBe('delivered')
+    return result
+  },
+  'queue-consume-pending': async () => {
+    const row = await pendingEvent()
+    let acked = 0
+    const result = await counted(db => consumeEvents({ messages: [{ body: row, ack: () => { acked++ }, retry: () => {} }] } as never, { ...runtime(), DB: db } as never, sample))
+    expect(acked).toBe(1)
+    expect(await env.DB.prepare('SELECT delivered_at FROM audit_outbox WHERE event_id=?').bind(row.event_id).first('delivered_at')).toBeTruthy()
+    return result
+  },
 }
 const report = (name: string, size: number, rowsRead: number | null | undefined, resultRows: number | null, statements: number) =>
   console.info(`perf ${JSON.stringify({ name, size, rowsRead, resultRows, statements })}`)
 
 for (const size of SIZES) describe(`${size} rows`, () => {
   beforeEach(async () => { await seed(size) })
-  it.each(Object.keys(operations) as Operation[])('%s stays within its rows-read budget', async name => {
+  it.each(Object.keys(operations) as (keyof typeof operations)[])('%s stays within its rows-read budget', async name => {
     const log = await operations[name]()
     report(name, size, log.rowsRead, log.resultRows, log.statementCount)
     expect(log.errorCode).toBeNull()
@@ -96,13 +153,14 @@ for (const size of SIZES) describe(`${size} rows`, () => {
   })
 })
 
-it.each(Object.keys(background) as (keyof typeof background)[])('%s is reported and does not grow with table size', async name => {
+it.each(Object.keys(background) as (keyof typeof background)[])('%s stays within any measured budget and does not grow with table size', async name => {
   const reads: number[] = []
   for (const size of SIZES) {
     await seed(size)
     const { rowsRead, statements } = await background[name]()
     expect(statements).toBeGreaterThan(0)
     report(name, size, rowsRead, null, statements)
+    if (name in BASELINE) assertWithinBudget(name as BackgroundOperation, size, { rowsRead, statementCount: statements, resultRows: 0 } as QueryLog)
     reads.push(rowsRead)
   }
   expect(reads[1], `rows_read ${reads.join(' -> ')}`).toBeLessThanOrEqual(reads[0] * 1.5 + 10)
@@ -116,6 +174,9 @@ it('keeps every budget within a small margin of its measured baseline', () => {
   }
   expect(() => assertWithinBudget('list-first-page', 100, { rowsRead: 27 } as QueryLog)).toThrow(/rows-read budget/)
   expect(() => assertWithinBudget('scheduled-relay-poll', 1000, { rowsRead: 5 } as QueryLog)).toThrow(/rows-read budget/)
+  expect(() => assertWithinBudget('poll-organization', 100, { rowsRead: 12 } as QueryLog)).toThrow(/rows-read budget/)
+  expect(() => assertWithinBudget('scheduled-cron-tick', 1000, { rowsRead: 23 } as QueryLog)).toThrow(/rows-read budget/)
+  expect(() => assertWithinBudget('queue-consume-event', 1000, { rowsRead: 3 } as QueryLog)).toThrow(/rows-read budget/)
 })
 
 it('trips the budget on a deliberate regression (unindexed scan, constant result size)', async () => {

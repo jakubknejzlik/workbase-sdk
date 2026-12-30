@@ -1,6 +1,7 @@
 import type { QueryLog } from '../../src/query/executor'
 
-export type Operation = 'list-first-page' | 'list-relation-labels' | 'list-filtered' | 'list-search' | 'list-total' | 'dashboard-count-by-status' | 'scheduled-relay-poll'
+export type BackgroundOperation = 'poll-organization' | 'poll-capabilities' | 'poll-console-model' | 'scheduled-cron-tick' | 'queue-consume-event'
+export type Operation = 'list-first-page' | 'list-relation-labels' | 'list-filtered' | 'list-search' | 'list-total' | 'dashboard-count-by-status' | 'scheduled-relay-poll' | BackgroundOperation
 /** Small and larger synthetic fixtures (job rows). */
 export const SIZES = [100, 1000] as const
 export type Size = (typeof SIZES)[number]
@@ -23,6 +24,12 @@ export const BASELINE: Record<Operation, Record<Size, number>> = {
   'list-total': { 100: 121, 1000: 1021 },
   'dashboard-count-by-status': { 100: 106, 1000: 1006 },
   'scheduled-relay-poll': { 100: 2, 1000: 2 },
+  // SDK CI run 52803740603 (head 05a1088a).
+  'poll-organization': { 100: 9, 1000: 9 },
+  'poll-capabilities': { 100: 9, 1000: 9 },
+  'poll-console-model': { 100: 9, 1000: 9 },
+  'scheduled-cron-tick': { 100: 18, 1000: 18 },
+  'queue-consume-event': { 100: 0, 1000: 0 },
 }
 /** Margin over the measurement: 20 %, at least 2 rows. Never raise it or a baseline to hide a regression:
  * inspect EXPLAIN QUERY PLAN first. */
