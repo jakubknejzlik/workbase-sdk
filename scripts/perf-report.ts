@@ -1,4 +1,4 @@
-// Collect `perf {...}` / `perf-regression-tripped {...}` lines from `WORKBASE_PERF_REPORT=1 bun run test:perf`
+// Collect `perf {...}` / `perf-regression-tripped {...}` lines from `bun run test:perf`
 // output (stdin) into a JSON artifact: bun scripts/perf-report.ts <out.json> < perf.log
 import { readFileSync, writeFileSync } from 'node:fs'
 const text = readFileSync(0, 'utf8')

@@ -101,7 +101,7 @@ const mergeStep: Step = {
 }
 const d1CheckStep: Step = {
   name: 'D1 rows-read perf check (per-operation metrics + deliberate regressions)',
-  run: 'set -o pipefail\nWORKBASE_PERF_REPORT=1 bun run test:perf 2>&1 | tee "$RUNNER_TEMP/perf.log"\nbun scripts/perf-report.ts "$RUNNER_TEMP/perf-report.json" < "$RUNNER_TEMP/perf.log"\n',
+  run: 'set -o pipefail\nbun run test:perf 2>&1 | tee "$RUNNER_TEMP/perf.log"\nbun scripts/perf-report.ts "$RUNNER_TEMP/perf-report.json" < "$RUNNER_TEMP/perf.log"\n',
 }
 const d1Upload: Step = {
   name: 'Upload D1 rows-read report',
@@ -410,10 +410,19 @@ describe('CI diagnostic upload security regressions', () => {
     expect(workflow('ci').parsed.jobs.check.steps.filter(step => step.name === diagnosticUploadName)).toHaveLength(1)
     assertCiWorkflowPolicy(workflow('ci'))
   })
+  it('accepts exactly one D1 rows-read report upload, in the quality job', () => {
+    const uploads = Object.entries(workflow('ci').parsed.jobs).flatMap(([job, { steps }]) => steps.filter(s => s.name === d1Upload.name).map(s => [job, s]))
+    expect(uploads).toEqual([['quality', d1Upload]])
+  })
   it.each(cases)('rejects %s', (_name, mutate) => {
     const parsed = structuredClone(workflow('ci').parsed)
     mutate(parsed)
     expect(() => assertCiWorkflowPolicy({ parsed, source: JSON.stringify(parsed) })).toThrow()
+  })
+  it('rejects the D1 report upload in the release workflow', () => {
+    const parsed = structuredClone(workflow('release').parsed)
+    parsed.jobs.release.steps.push(structuredClone(d1Upload))
+    expect(() => assertReleaseGate({ parsed, source: JSON.stringify(parsed) })).toThrow()
   })
   it('rejects the diagnostic upload in the release workflow', () => {
     const parsed = structuredClone(workflow('release').parsed)

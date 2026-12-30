@@ -89,7 +89,7 @@ jobs:
       - name: D1 rows-read perf check (per-operation metrics + deliberate regressions)
         run: |
           set -o pipefail
-          WORKBASE_PERF_REPORT=1 bun run test:perf 2>&1 | tee "$RUNNER_TEMP/perf.log"
+          bun run test:perf 2>&1 | tee "$RUNNER_TEMP/perf.log"
           bun scripts/perf-report.ts "$RUNNER_TEMP/perf-report.json" < "$RUNNER_TEMP/perf.log"
       - name: Upload D1 rows-read report
         if: always()

@@ -5,14 +5,17 @@ import { KernelRegistry } from '../../src/kernel/registry'
 import { resolveActor, requireScope } from '../../src/authorization'
 import type { Scope } from '../../src/types'
 import { executeQuery, type QueryLog } from '../../src/query/executor'
-import { setup, insertDomain, runtime } from '@workbasehq/test-support/helpers'
-import { dispatchWebhooks } from '../../src/relay'
+import { setup, insertDomain, runtime, request } from '@workbasehq/test-support/helpers'
+import { createApp } from '../../src/app'
+import { consumeEvents } from '../../src/event-delivery'
+import { runWorkflows } from '../../src/workflow-runtime'
+import { dispatchWebhooks, scheduledRelay } from '../../src/relay'
 import { relayMetrics } from '../../src/ops'
-import { SIZES, measure, assertWithinBudget, countingDb, type Operation } from './rows-read-budget'
+import { SIZES, BASELINE, budgetFor, measure, assertWithinBudget, countingDb, type Operation } from './rows-read-budget'
 
 // Rows-read regression guard. D1 bills `meta.rows_read` (rows scanned), not rows returned,
 // so every operation is measured as the sum over all its statements. Run: `bun run test:perf`.
-// Set WORKBASE_PERF_REPORT=1 to print the per-operation table (see docs/sdk/d1-rows-read.md).
+// Each measurement is printed as a `perf {...}` line for scripts/perf-report.ts (see docs/sdk/d1-rows-read.md).
 const kernel = new KernelRegistry(sample)
 let scope: Scope
 const run = (input: object, db: D1Database = env.DB): Promise<QueryLog> => measure(writeLog => executeQuery(kernel, scope, db, 'synthetic-perf-secret-32-characters', input, { writeLog }))
@@ -49,14 +52,70 @@ const operations: Record<Operation, () => Promise<QueryLog>> = {
   },
 }
 
+// Remaining background D1 readers: console polls, the whole cron tick and the queue consumer. They have no
+// measured absolute baseline yet, so they are reported and must not grow with domain data.
+async function counted(call: (db: D1Database) => Promise<unknown>) {
+  const { db, read } = countingDb(env.DB)
+  await call(db)
+  return read()
+}
+async function poll(path: string) {
+  const { db, read } = countingDb(env.DB)
+  const app = createApp(sample, { ...runtime(), DB: db })
+  expect((await request(app, path)).status).toBe(200) // Warm per-isolate caches; polls repeat on a warm Worker.
+  const before = read()
+  expect((await request(app, path)).status).toBe(200)
+  const after = read()
+  return { rowsRead: after.rowsRead - before.rowsRead, statements: after.statements - before.statements }
+}
+const background = {
+  'poll-organization': () => poll('/me?scope=organization'),
+  'poll-capabilities': () => poll('/o/org-a/capabilities'),
+  'poll-console-model': () => poll('/o/org-a/console-model'),
+  'scheduled-cron-tick': () => counted(async db => {
+    await runWorkflows({ ...runtime(), DB: db } as never, kernel.config, new Map())
+    await scheduledRelay({ cron: '*/5 * * * *' }, { ...runtime(), DB: db } as never, { config: sample })
+  }),
+  'queue-consume-event': () => counted(async db => {
+    let acked = 0
+    const message = { body: { event_id: 'perf-missing', organization_id: 'org-a', payload: '{}' }, ack: () => { acked++ }, retry: () => {} }
+    await consumeEvents({ messages: [message] } as never, { ...runtime(), DB: db } as never, sample)
+    expect(acked).toBe(1)
+  }),
+}
+const report = (name: string, size: number, rowsRead: number | null | undefined, resultRows: number | null, statements: number) =>
+  console.info(`perf ${JSON.stringify({ name, size, rowsRead, resultRows, statements })}`)
+
 for (const size of SIZES) describe(`${size} rows`, () => {
   beforeEach(async () => { await seed(size) })
   it.each(Object.keys(operations) as Operation[])('%s stays within its rows-read budget', async name => {
     const log = await operations[name]()
-    if (process.env.WORKBASE_PERF_REPORT) console.info(`perf ${JSON.stringify({ name, size, rowsRead: log.rowsRead, resultRows: log.resultRows, statements: log.statementCount })}`)
+    report(name, size, log.rowsRead, log.resultRows, log.statementCount)
     expect(log.errorCode).toBeNull()
     assertWithinBudget(name, size, log)
   })
+})
+
+it.each(Object.keys(background) as (keyof typeof background)[])('%s is reported and does not grow with table size', async name => {
+  const reads: number[] = []
+  for (const size of SIZES) {
+    await seed(size)
+    const { rowsRead, statements } = await background[name]()
+    expect(statements).toBeGreaterThan(0)
+    report(name, size, rowsRead, null, statements)
+    reads.push(rowsRead)
+  }
+  expect(reads[1], `rows_read ${reads.join(' -> ')}`).toBeLessThanOrEqual(reads[0] * 1.5 + 10)
+})
+
+it('keeps every budget within a small margin of its measured baseline', () => {
+  for (const name of Object.keys(BASELINE) as Operation[]) for (const size of SIZES) {
+    const log = (rowsRead: number) => ({ rowsRead } as QueryLog)
+    expect(() => assertWithinBudget(name, size, log(BASELINE[name][size]))).not.toThrow()
+    expect(() => assertWithinBudget(name, size, log(budgetFor(name, size) + 1))).toThrow(/rows-read budget/)
+  }
+  expect(() => assertWithinBudget('list-first-page', 100, { rowsRead: 27 } as QueryLog)).toThrow(/rows-read budget/)
+  expect(() => assertWithinBudget('scheduled-relay-poll', 1000, { rowsRead: 5 } as QueryLog)).toThrow(/rows-read budget/)
 })
 
 it('trips the budget on a deliberate regression (unindexed scan, constant result size)', async () => {

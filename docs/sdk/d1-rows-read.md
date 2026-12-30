@@ -13,38 +13,59 @@ customer data are logged. Consumers (Cleaning, Infodental) get this for free thr
 ## Automated check
 
 ```sh
-bun run test:perf                         # budgets + deliberate-regression checks
-WORKBASE_PERF_REPORT=1 bun run test:perf  # also prints one `perf {...}` line per operation and size
+bun run test:perf                      # budgets + deliberate-regression checks
+bun run test:perf --reporter=default   # under an AI agent: vitest otherwise hides output of passing tests
 ```
 
-Fixture: synthetic org with 10 clients and 100 / 1000 jobs (`packages/core/test/perf/rows-read.test.ts`).
-Operations: first page, relation labels (`include`), filtered list, search, `includeTotal`, and a dashboard
-count widget. Budgets live in `packages/core/test/perf/rows-read-budget.ts`. Flat operations must not grow
-with table size; proportional ones are capped at a multiple of the table. The suite also proves the budget
-trips for a regression with constant visible results (full scan, repeated reads) and fails closed when D1
-reports no `rows_read`. It also runs in the normal `vitest run`.
+Every run prints one `perf {...}` line per operation and fixture size (`name`, `size`, `rowsRead`,
+`resultRows`, `statements`). No flag is needed.
 
-Background/scheduled reads: the only D1 reads outside request handlers are the `*/5 * * * *` relay
-(`scheduledRelay` in `packages/core/src/relay.ts`: `dispatchWebhooks`, audit relay, `relayMetrics` in
-`packages/core/src/ops.ts`, `outboxStats` in `packages/core/src/audit.ts`) and workflow runs
-(`packages/core/src/workflow-runtime.ts`, started from the same cron). The fixture measures
-`scheduled-relay-poll` (webhook dispatch + relay metrics, with delivered history growing with fixture size)
-through a counting D1 wrapper. `grep -rn "scheduled\|setInterval\|alarm(" packages/*/src` found no other
-polling. Workflow-run reads are keyed by run id and are not yet in the fixture.
+Fixture: synthetic org with 10 clients and 100 / 1000 jobs, plus as many delivered webhook rows
+(`packages/core/test/perf/rows-read.test.ts`). Operations: first page, relation labels (`include`), filtered
+list, search, `includeTotal`, a dashboard count widget and the webhook part of the cron relay. Each has an
+explicit budget per size in `packages/core/test/perf/rows-read-budget.ts`: the measured baseline plus 20 %
+(at least 2 rows). The suite also proves the budget trips for a regression with constant visible results
+(full scan, repeated reads) and fails closed when D1 reports no `rows_read`. It also runs in the normal
+`vitest run`.
 
 CI (`SDK CI` → *D1 rows-read perf check*) prints the report, asserts the deliberate regressions trip the
 budget (`perf-regression-tripped` lines) and uploads `d1-rows-read-*` (`perf-report.json`, `perf.log`).
 
 ## Baseline
 
-Fill from `WORKBASE_PERF_REPORT=1 bun run test:perf` (to be recorded from the first CI/staging run; the
-author sandbox cannot start the Workers test pool, so the initial budgets are conservative analytic
-ceilings. They must be replaced by budgets derived from the first CI `perf-report.json` artifact; the PR
-quotes the measured numbers and run URL):
+Measured in the Workers test pool (local D1) on `wr/427` with `main` merged, recorded in Clarification 2 of
+issue #427. The CI artifact holds the values for the exact revision under test. Returned page rows follow from
+the fixture; the report prints them as `resultRows`.
 
-| Operation | rows_read @100 | rows_read @1000 | returned | statements |
-| --- | --- | --- | --- | --- |
-| _record from report_ | | | | |
+| Operation | rows_read @100 | rows_read @1000 | returned @100 / @1000 | statements | call volume |
+| --- | --- | --- | --- | --- | --- |
+| `list-first-page` | 21 | 21 | 20 / 20 | 1 | per list view or page change |
+| `list-relation-labels` | 113 | 113 | 20 / 20 | 2 | per list view with relation labels |
+| `list-filtered` | 61 | 61 | 20 / 20 | 1 | per filter change |
+| `list-search` | 100 | 141 | 15 / 20 | 1 | per search request |
+| `list-total` | 121 | 1021 | 20 / 20 | 2 | per list view that shows a total |
+| `dashboard-count-by-status` | 106 | 1006 | 1 / 1 | 2 | per widget per dashboard load |
+| `scheduled-relay-poll` | 2 | 2 | 0 / 0 | 5 | 288 per day per environment |
+
+`list-total` and `dashboard-count-by-status` read the whole filtered table, so they are the first to watch as
+data grows. Interactive call volume depends on users; no production telemetry was collected for this baseline.
+
+## Background polling and scheduled reads
+
+These are also measured by the fixture. They have no absolute baseline yet, so the suite only requires that
+their rows read do not grow with domain data; take absolute values from the CI artifact.
+
+| Report name | Code path | Call volume |
+| --- | --- | --- |
+| `poll-organization` | `useOrganization` (`packages/frontend-console/src/api/queries.ts`) → `GET /me?scope=organization` | every 2 s per visible tab |
+| `poll-capabilities` | `useCapabilities` (same file) → `GET /o/:org/capabilities` | every 30 s per visible tab |
+| `poll-console-model` | `useRuntimeModel` (`packages/frontend-console/src/api/runtime-model.ts`) → `GET /o/:org/console-model` | every 30 s per visible tab |
+| `scheduled-cron-tick` | `runWorkflows` (`packages/core/src/workflow-runtime.ts`) and `scheduledRelay` (`packages/core/src/relay.ts`: webhook dispatch, audit relay, `relayMetrics`), idle | 288 per day per environment |
+| `queue-consume-event` | `consumeEvents` (`packages/core/src/event-delivery.ts`), already cleaned-up event | per queued audit event |
+
+Not measured: the workflow detail poll (`useWorkflowPolling` in `packages/frontend-console/src/api/workflows.ts`,
+every 3 s while a run is open, visible and not finished), and cron or queue work with pending runs, holds or
+events. The sample fixture registers no workflow. `useBuild` polls the `/build.json` asset every 30 s.
 
 ## Dashboard and alert (owner action)
 
