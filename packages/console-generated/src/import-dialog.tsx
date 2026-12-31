@@ -84,7 +84,13 @@ function ImportWizard(props: Props & { definition: ImportDefinition; close: () =
   const [focusTarget, setFocusTarget] = useState<{ id: string }>()
   const issueId = (record: number, index: number) => `${prefix}-record-${record}-issue-${index}`
   const busy = controller?.settling || controller?.phase === 'validating' || controller?.phase === 'confirming' || controller?.phase === 'running'
-  useEffect(() => { if (error) globalError.current?.focus(); else heading.current?.focus() }, [step, error, controller?.phase, stopPrompt])
+  const rows = controller?.rows ?? [], counts = controller?.counts
+  const runningView = step === 'result' || !!controller && ['running', 'paused', 'stopped', 'completed'].includes(controller.phase)
+  const phaseText = controller?.settling && controller.phase === 'completed' ? 'running' : controller?.phase === 'completed' && (counts?.rejected ?? 0) > 0 ? 'partial' : controller?.phase
+  // `step` turns to 'result' only after the closing list refresh. The running view is already shown by then,
+  // so that change alone must not take focus from a control the user has reached.
+  const headingState = runningView ? phaseText : step
+  useEffect(() => { if (error) globalError.current?.focus(); else heading.current?.focus() }, [headingState, error, controller?.phase, stopPrompt])
   useEffect(() => {
     if (!focusTarget) return
     const target = document.getElementById(focusTarget.id)
@@ -130,13 +136,10 @@ function ImportWizard(props: Props & { definition: ImportDefinition; close: () =
     if (source && !controller?.rows.some(row => row.attempts)) { setStopPrompt(true); return }
     props.close()
   }
-  const rows = controller?.rows ?? [], counts = controller?.counts
   const organization = props.authority.organization?.()
   const organizationLabel = organization?.id === props.orgId ? organization.name || organization.id : props.orgId
   const actionable = rows.filter(row => row.state === 'pending').length
   const invalid = counts?.invalid ?? 0
-  const runningView = step === 'result' || !!controller && ['running', 'paused', 'stopped', 'completed'].includes(controller.phase)
-  const phaseText = controller?.settling && controller.phase === 'completed' ? 'running' : controller?.phase === 'completed' && (counts?.rejected ?? 0) > 0 ? 'partial' : controller?.phase
   const stepText = runningView ? t(`importPhase_${phaseText}`) : busy ? t(`importPhase_${controller?.phase}`) : t(`importStep_${step}`)
   return <FormDialog open onOpenChange={open => { if (!open) requestClose() }} title={<><span aria-hidden="true">{t('importTitle', { entity: t(`entity_${props.entity}`) })}</span><span className="sr-only">{t('importTitle', { entity: t(`entity_${props.entity}`) })} · {stopPrompt ? t('importStopTitle') : stepText}</span></>}
     description={t('importDescription') + ((step === 'choose' || step === 'mapping') ? ' ' + t('importOrganization', { org: organizationLabel }) : '')} maxWidth="sm:max-w-[760px]" closeLabel={t('close')}

@@ -17,6 +17,7 @@ import { magicSession } from '../../../scripts/identity-session.mjs'
 import { createServer } from '../src/server.ts'
 import type { CompositionChange } from '../src/schemas.ts'
 import { parseRuntimeSource } from '../src/composition/runtime-source.ts'
+import { withD1Retry } from './data/d1-retry.ts'
 
 const opsToken = randomBytes(32).toString('hex'), authSecret = randomBytes(32).toString('hex')
 const cleanups: (() => Promise<unknown>)[] = []
@@ -136,7 +137,8 @@ it('boots the MCP-promoted template composition and passes its functional contra
   expect(config.send_email).toBeUndefined()
   const proxy = await getPlatformProxy({ configPath, remoteBindings: false, persist: { path: join(root, '.wrangler/state/v3') } })
   cleanups.push(() => proxy.dispose())
-  const db = proxy.env.DB as unknown as D1Database
+  // The proxy and `wrangler dev` below are two workerd processes on one SQLite file.
+  const db = withD1Retry(proxy.env.DB as unknown as D1Database)
   await migrateInstance(sql => db.batch(splitStatements(sql).map(statement => db.prepare(statement))), await readMigrationFiles(join(root, 'migrations')), kernel)
   const { origin, stop } = await boot(root, true)
   expect((await fetch(origin + '/me')).status).toBe(401)
