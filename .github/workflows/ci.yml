@@ -15,6 +15,11 @@ on:
         default: false
 permissions:
   contents: read
+# A newer push to a pull request replaces its running CI. Runs on main and manual
+# runs have their own group, so they are never cancelled.
+concurrency:
+  group: sdk-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 # The suites run in parallel; `check` is the one required result and passes only
 # when every job below passed. Serial run 52811795129 took 173 min: MCP 79,
 # List v2 55, unit tests 28. The split runs the same tests: Vitest assigns every
@@ -109,6 +114,10 @@ jobs:
   unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [core, rest]
     steps:
       - *checkout
       - *node
@@ -116,7 +125,7 @@ jobs:
       - *gitleaks
       - *install
       - *chromium
-      - run: bun run test
+      - run: bun run test:unit-${{ matrix.suite }}
         env:
           WORKBASE_PRIVATE_TERMS: ${{ secrets.WORKBASE_PRIVATE_TERMS }}
   mcp:
@@ -125,7 +134,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     steps:
       - *checkout
       - *node
@@ -133,14 +142,14 @@ jobs:
       - *gitleaks
       - *install
       - *chromium
-      - run: bun run test:mcp --shard=${{ matrix.shard }}/3
+      - run: bun run test:mcp --shard=${{ matrix.shard }}/2
   list-v2:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - *checkout
       - *node

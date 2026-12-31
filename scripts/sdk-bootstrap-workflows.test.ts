@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 
 type Step = { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, string> }
 type Job = { strategy?: unknown; 'timeout-minutes'?: number; env?: Record<string, string>; 'runs-on': string; if?: string; permissions?: Record<string, string>; steps: Step[]; needs?: unknown }
-type Workflow = { env?: Record<string, string>; on: Record<string, any>; permissions: Record<string, string>; jobs: Record<string, Job> }
+type Workflow = { concurrency?: unknown; env?: Record<string, string>; on: Record<string, any>; permissions: Record<string, string>; jobs: Record<string, Job> }
 let root = process.env.SDK_BOOTSTRAP_EXPORT ?? process.cwd()
 let temporary: string | undefined
 beforeAll(() => {
@@ -103,7 +103,7 @@ const privateTermsCommands = ['bun run check:ci-invariants', 'bun run test', 'ba
 const privateEnv = { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
 const setupCommands = ['bun install --frozen-lockfile', 'bun x --no-install playwright install --with-deps chromium']
 const sequence = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
-const mcpShards = 3
+const mcpShards = 2
 /** Every suite of the CI gate, exactly: a job, a step, a shard or a credential cannot be added or dropped unnoticed. */
 const ciJobs: Record<string, { strategy?: unknown; steps: Step[] }> = {
   quality: { steps: [
@@ -115,7 +115,7 @@ const ciJobs: Record<string, { strategy?: unknown; steps: Step[] }> = {
     // Last, and only for workflow_dispatch with the input.
     ...optInSteps,
   ] },
-  unit: { steps: [{ run: 'bun run test', env: privateEnv }] },
+  unit: { strategy: { 'fail-fast': false, matrix: { suite: ['core', 'rest'] } }, steps: [{ run: 'bun run test:unit-${{ matrix.suite }}', env: privateEnv }] },
   mcp: { strategy: { 'fail-fast': false, matrix: { shard: sequence(mcpShards) } }, steps: [{ run: `bun run test:mcp --shard=\${{ matrix.shard }}/${mcpShards}` }] },
   'list-v2': { strategy: { 'fail-fast': false, matrix: { part: sequence(partCount) } }, steps: [
     { name: 'List v2 runtime diagnostics', run: `fc-list | sort\nnode --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); console.log("Chromium " + browser.version()); await browser.close()'\n` },
@@ -177,6 +177,7 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
   expect(parsed.on.workflow_dispatch).toEqual({ inputs: { application_access: { description: 'Also run the Application access browser configs (incl. compact) after console:build', type: 'boolean', default: false } } })
   expect(source).not.toContain('id-token')
   expect(parsed.env).toBeUndefined()
+  expect(parsed.concurrency).toEqual({ group: 'sdk-ci-${{ github.event.pull_request.number || github.run_id }}', 'cancel-in-progress': true })
   const { check, ...suites } = parsed.jobs
   expect(Object.keys(suites)).toEqual(Object.keys(ciJobs))
   const setup = suites.quality.steps.slice(0, 6)
@@ -221,6 +222,8 @@ describe('exported public bootstrap workflow policy', () => {
   })
   it('splits the serial scripts without dropping a suite', () => {
     const { scripts } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    expect(scripts.test).toBe('bun run test:unit-core && bun run test:unit-rest')
+    expect(scripts['test:unit-core']).toBe('vitest run')
     expect(scripts['test:list-v2-part']).toBe('bun scripts/list-v2-parts.ts')
     expect(scripts['test:list-v2-acceptance']).toBe('bun x --no-install playwright test --config packages/frontend-console/playwright.list-v2.config.ts && bun run test:list-v2-extras')
     expect(scripts['test:list-v2-extras']).toBe('bun run test:overflow-hint && bun run test:shared-parity')
@@ -376,6 +379,7 @@ describe('CI diagnostic upload security regressions', () => {
     ['check without a suite', document => { (document.jobs.check.needs as string[]).pop() }],
     ['check that runs only after success', document => { delete document.jobs.check.if }],
     ['check that accepts a skipped suite', document => { document.jobs.check.steps.at(-1)!.run = document.jobs.check.steps.at(-1)!.run!.replace('== "success"', '!= "failure"') }],
+    ['main runs that cancel each other', document => { (document.concurrency as any).group = 'sdk-ci-${{ github.ref }}' }],
     ['suite removed', document => { delete document.jobs.mcp }],
     ['shard removed', document => { (document.jobs.mcp.strategy as any).matrix.shard.pop() }],
     ['suite that may fail', document => { Object.assign(document.jobs.unit, { 'continue-on-error': true }) }],

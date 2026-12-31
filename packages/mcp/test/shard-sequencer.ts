@@ -23,10 +23,10 @@ const seconds: Record<string, number> = {
   'sdk-upgrade-worker.test.ts': 63,
 }
 const defaultSeconds = 10
+const cost = (file: string) => seconds[basename(file)] ?? defaultSeconds
 
 /** Vitest shards by path hash, which put 31 of 79 minutes into one of five shards. Assign the slowest file first to the lightest shard. */
 export function assignShards(files: string[], count: number): string[][] {
-  const cost = (file: string) => seconds[basename(file)] ?? defaultSeconds
   const shards = Array.from({ length: count }, () => ({ total: 0, files: [] as string[] }))
   for (const file of [...files].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : a > b ? 1 : 0))) {
     const lightest = shards.reduce((best, shard) => shard.total < best.total ? shard : best)
@@ -36,6 +36,10 @@ export function assignShards(files: string[], count: number): string[][] {
 }
 
 export default class WeightedSequencer extends BaseSequencer {
+  /** Start the slowest files first, so that no worker is left with one at the end. */
+  async sort(specifications: TestSpecification[]) {
+    return [...specifications].sort((a, b) => cost(b.moduleId) - cost(a.moduleId))
+  }
   async shard(specifications: TestSpecification[]) {
     const { index, count } = this.ctx.config.shard!
     const mine = new Set(assignShards([...new Set(specifications.map(specification => specification.moduleId))], count)[index - 1])
