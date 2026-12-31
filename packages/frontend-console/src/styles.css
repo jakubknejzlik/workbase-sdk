@@ -423,3 +423,17 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 @media (max-width: 767px) {
   [data-list-density] th.sticky { padding-inline: 7px; }
 }
+
+/* #314: list controls at the size and colour of the canonical reference. */
+[data-resource-actions] :is(button, a) { border-radius: 10px; }
+[data-resource-actions] :is(button, a) > svg { margin-right: 0; }
+@media (min-width: 768px) {
+  /* Mobile keeps 14px buttons and 16px inputs: smaller inputs make iOS zoom the page. */
+  [data-resource-actions] :is(button, a) { font-size: .75rem; }
+  [data-list-slot="toolbar"] input { font-size: .75rem; }
+}
+[data-list-slot="toolbar"] :is(input, button) { border-radius: 10px; }
+/* Block boxes: an inline checkbox sits on the text baseline, above the middle of the row. */
+[data-list-density] :is(th, td):first-child input[type="checkbox"] { display: block; width: 16px; height: 16px; margin: 0; }
+[data-list-density] th { background-color: #f6f7fd; }
+[data-list-density] th:is([aria-sort="ascending"], [aria-sort="descending"]), [data-list-density] th:is([aria-sort="ascending"], [aria-sort="descending"]) button { color: var(--foreground); }

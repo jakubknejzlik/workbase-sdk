@@ -301,6 +301,45 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
     })
   })
 
+  test(`${language} ${width}: list controls match the reference size and colour`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'list')
+      const measured = await page.evaluate(() => {
+        const font = (selector: string) => [...document.querySelectorAll(selector)].map(node => { const style = getComputedStyle(node); return { fontSize: style.fontSize, borderRadius: style.borderRadius } })
+        const middle = (node: Element) => { const box = node.getBoundingClientRect(); return box.top + box.height / 2 }
+        const boxes = [...document.querySelectorAll('thead tr, tbody tr')].slice(0, 4).map(row => {
+          const input = row.querySelector('input[type="checkbox"]')!, box = input.getBoundingClientRect()
+          const range = document.createRange(); range.selectNodeContents(row.children[1])
+          return { width: box.width, height: box.height, offset: middle(input) - (range.getBoundingClientRect().top + range.getBoundingClientRect().height / 2) }
+        })
+        const color = (node: Element) => getComputedStyle(node).color
+        const sorted = document.querySelector('th[aria-sort="ascending"] button')!, unsorted = document.querySelector('th:not([aria-sort="ascending"]) button')!
+        return {
+          actions: font('[data-resource-actions] :is(button, a)'), inputs: font('[data-list-slot="toolbar"] input'), buttons: font('[data-list-slot="toolbar"] button'), boxes,
+          header: [...new Set([...document.querySelectorAll('thead th')].map(node => getComputedStyle(node).backgroundColor))],
+          sorted: color(sorted), unsorted: color(unsorted), foreground: color(document.querySelector('main h1')!),
+        }
+      })
+      await evidence(info, `controls-${language}-${width}`, measured)
+      const desktop = width >= 768
+      expect(measured.actions, 'Import and Add').toEqual(Array(2).fill({ fontSize: desktop ? '12px' : '14px', borderRadius: '10px' }))
+      expect(measured.inputs.length, 'search and quick filter').toBeGreaterThanOrEqual(1)
+      for (const input of measured.inputs) expect.soft(input, 'toolbar input').toEqual({ fontSize: desktop ? '12px' : '16px', borderRadius: '10px' })
+      expect(measured.buttons.length, 'toolbar buttons').toBeGreaterThanOrEqual(3)
+      for (const button of measured.buttons) expect.soft(button.borderRadius, 'toolbar button radius').toBe('10px')
+      expect(measured.boxes).toHaveLength(4)
+      for (const box of measured.boxes) {
+        expect.soft([box.width, box.height], 'row checkbox size').toEqual([16, 16])
+        expect.soft(Math.abs(box.offset), 'row checkbox is centred on the text').toBeLessThanOrEqual(1)
+      }
+      expect.soft(measured.header, 'table header background').toEqual(['rgb(246, 247, 253)'])
+      expect.soft(measured.sorted, 'sorted column is emphasised').toBe(measured.foreground)
+      expect.soft(measured.unsorted, 'other columns stay quiet').not.toBe(measured.foreground)
+      await noPageOverflow(page, 'list')
+      if (width === 1440 || width === 390) await screenshot(page, info, `list-controls-${language}-${width}`)
+    })
+  })
+
   test(`${language} ${width}: header text starts at the value in every shared table`, async ({ browser }, info) => {
     await withPage(browser, language, width, async page => {
       const measure = async (name: string, table: Locator) => {
