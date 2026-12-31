@@ -8,6 +8,25 @@ placeholders so its generated manifests use the selected SDK version. See the
 [0.4.2 changelog](../../CHANGELOG.md), [0.4.0 migration notes](migration-0.4.0.md)
 and [runnable Workers configuration](../../packages/core/examples/README.md).
 
+## Patch releases: standing owner approval
+
+On 2026-12-31 the owner approved publishing patch releases without seeing the
+screenshots first. The approval is permanent and covers a release only when all
+of these are true:
+
+- The version changes only in the patch position (`x.y.Z`).
+- Every included change is a bug fix, a security fix, or a test, CI or
+  documentation change. An unapproved UI pattern, a new feature, a breaking
+  change or a migration that needs manual steps makes it a larger release.
+- Hosted CI is green on the exact release SHA.
+- An independent review approved that SHA.
+- When rendered UI changed since the last published version, an independent
+  visual reviewer recorded PASS on the combined-head screenshots.
+
+Publish a security fix as soon as these gates pass. If any condition is not met,
+the owner approves the release. Never move a published tag or replace a published
+version: fix a bad release with the next patch.
+
 ## Candidate scope
 
 Start at main `1554698fbc1dbfc132fde1f70de1ebde9dbed366` (SDK 0.4.1).
@@ -61,8 +80,10 @@ detail, widget table and row drilldown. Retain real PNGs named
 file, width, state and sha256. Inspect every image. Judge shell/sidebar geometry
 from viewport captures at the top and after scrolling to the end; label any
 full-page captures as content-only. Per-fix captures do not validate the combined
-release. Keep evidence for JARVIS to upload; the owner must see the combined
-head SHA and PNG set before publication.
+release. Keep evidence for JARVIS to upload with the combined head SHA. For a
+[patch release](#patch-releases-standing-owner-approval) an independent visual
+reviewer inspects it. For any other release the owner must see it before
+publication.
 
 ## Publication handoff (not performed during preparation)
 
@@ -73,8 +94,9 @@ included PRs and SHAs, and this status:
 > Publication pending: tag sdk-v0.4.2 after green CI, independent review and fresh rendered evidence
 
 Record the release PR URL and hosted CI run URL/conclusion as soon as they exist.
-Every mandatory gate must be green at the concrete release SHA. After owner
-visibility of the combined SHA/evidence, green hosted gates and independent
+Every mandatory gate must be green at the concrete release SHA. After the visual
+PASS of an independent reviewer (patch release) or owner visibility of the
+combined SHA/evidence (any other release), green hosted gates and independent
 review MERGE, the authorized decision session merges and pushes **one** real tag
 `sdk-v0.4.2` on the reviewed main commit. No tag, workflow dispatch (including
 dry run), merge, publication, deployment or consumer change occurs during
