@@ -99,6 +99,21 @@ const mergeStep: Step = {
   if: 'always()',
   run: 'bun scripts/merge-list-v2-evidence.ts "${{ runner.temp }}/list-v2-parts" "${{ runner.temp }}/list-v2-acceptance"',
 }
+const d1CheckStep: Step = {
+  name: 'D1 rows-read perf check (per-operation metrics + deliberate regressions)',
+  run: 'set -o pipefail\nbun run test:perf 2>&1 | tee "$RUNNER_TEMP/perf.log"\nbun scripts/perf-report.ts "$RUNNER_TEMP/perf-report.json" < "$RUNNER_TEMP/perf.log"\n',
+}
+const d1Upload: Step = {
+  name: 'Upload D1 rows-read report',
+  if: 'always()',
+  uses: diagnosticUploadAction,
+  with: {
+    name: 'd1-rows-read-${{ github.run_attempt }}',
+    path: '${{ runner.temp }}/perf-report.json\n${{ runner.temp }}/perf.log\n',
+    'retention-days': 14,
+    'if-no-files-found': 'warn',
+  },
+}
 const privateTermsCommands = ['bun run check:ci-invariants', 'bun run test', 'bash scripts/sdk-pack.sh', 'bun scripts/check-sdk-boundary.ts', 'bun scripts/scan-sdk-public.ts', 'bun scripts/smoke-mcp-template.ts --directory dist-sdk']
 const privateEnv = { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
 const setupCommands = ['bun install --frozen-lockfile', 'bun x --no-install playwright install --with-deps chromium']
@@ -112,6 +127,7 @@ const ciJobs: Record<string, { strategy?: unknown; steps: Step[] }> = {
     { name: 'List v2 overflow hint and shared parity', run: 'bun run console:build && bun run test:list-v2-extras', env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-v2-extras', ...privateEnv } },
     partUpload('Upload List v2 extras', 'list-v2-extras', 'list-v2-extras'),
     { name: 'List import instrumented budget', run: 'bun run test:list-import-budget', env: { LIST_V2_OUTPUT: '${{ runner.temp }}/list-import-budget' } },
+    d1CheckStep, d1Upload,
     // Last, and only for workflow_dispatch with the input.
     ...optInSteps,
   ] },
@@ -323,6 +339,7 @@ describe('CI diagnostic upload security regressions', () => {
   const upload = (document: Workflow) => document.jobs.check.steps.find(step => step.name === diagnosticUploadName)!
   const step = (document: Workflow, name: string) => document.jobs.quality.steps.find(s => s.name === name)!
   const access = (document: Workflow) => step(document, appAccessUpload.name!)
+  const d1 = (document: Workflow) => step(document, d1Upload.name!)
   const required = (document: Workflow) => document.jobs.unit.steps.at(-1)!
   const cases: [string, (document: Workflow) => void][] = [
     ['merge check removed', document => { document.jobs.check.steps = document.jobs.check.steps.filter(step => step.name !== mergeName) }],
@@ -359,6 +376,9 @@ describe('CI diagnostic upload security regressions', () => {
     ['compact run with private terms', document => { step(document, 'Application access compact browser run (opt-in)').env!.WORKBASE_PRIVATE_TERMS = '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }],
     ['access upload without dispatch condition', document => { access(document).if = 'always()' }],
     ['second diagnostic upload', document => { document.jobs.quality.steps.push(structuredClone(access(document))) }],
+    ['D1 report upload with a changed path', document => { d1(document).with!.path = '${{ runner.temp }}/**' }],
+    ['D1 report upload with an extra input', document => { d1(document).with!['include-hidden-files'] = true }],
+    ['duplicate D1 report upload', document => { document.jobs.quality.steps.push(structuredClone(d1(document))) }],
     ['opt-in input default true', document => { (document.on.workflow_dispatch as any).inputs.application_access.default = true }],
     ['download artifact', document => { document.jobs.quality.steps.push({ uses: 'actions/download-artifact@' + 'a'.repeat(40) }) }],
     ['download of another run', document => { document.jobs.check.steps[2].with!['run-id'] = 1 }],
@@ -390,10 +410,19 @@ describe('CI diagnostic upload security regressions', () => {
     expect(workflow('ci').parsed.jobs.check.steps.filter(step => step.name === diagnosticUploadName)).toHaveLength(1)
     assertCiWorkflowPolicy(workflow('ci'))
   })
+  it('accepts exactly one D1 rows-read report upload, in the quality job', () => {
+    const uploads = Object.entries(workflow('ci').parsed.jobs).flatMap(([job, { steps }]) => steps.filter(s => s.name === d1Upload.name).map(s => [job, s]))
+    expect(uploads).toEqual([['quality', d1Upload]])
+  })
   it.each(cases)('rejects %s', (_name, mutate) => {
     const parsed = structuredClone(workflow('ci').parsed)
     mutate(parsed)
     expect(() => assertCiWorkflowPolicy({ parsed, source: JSON.stringify(parsed) })).toThrow()
+  })
+  it('rejects the D1 report upload in the release workflow', () => {
+    const parsed = structuredClone(workflow('release').parsed)
+    parsed.jobs.release.steps.push(structuredClone(d1Upload))
+    expect(() => assertReleaseGate({ parsed, source: JSON.stringify(parsed) })).toThrow()
   })
   it('rejects the diagnostic upload in the release workflow', () => {
     const parsed = structuredClone(workflow('release').parsed)
