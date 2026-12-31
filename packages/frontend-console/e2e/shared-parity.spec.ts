@@ -41,6 +41,15 @@ async function open(page: Page, kind: Kind) {
   if (kind === 'list' || kind === 'members') await expect(page.locator('tbody [data-list-badge]').first()).toBeVisible()
   await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })
 }
+const relationSelector = '[data-context-list] [data-slot="data-table"]'
+async function openRelation(page: Page, width: Width) {
+  await page.goto('/o/org-a/e/team/south')
+  const relation = page.locator(relationSelector)
+  // The relation list shows cards below the md breakpoint.
+  await expect(width < 768 ? relation.locator('ul > li').first() : relation.locator('tbody td a').first()).toBeVisible()
+  await page.evaluate(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))) })
+  return relation
+}
 const settleAnimations = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))))
 async function noPageOverflow(page: Page, label: string) {
   expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${label}: page overflow`).toBeLessThanOrEqual(0)
@@ -95,8 +104,52 @@ const headerGeometry = (page: Page) => page.locator('[data-list-density] table')
   })
 })
 
-async function headerFocusRing(page: Page) {
-  const button = page.locator('[data-list-density] thead th > div.justify-start > button:not([data-filter-trigger])').first()
+// #448: every left-aligned title, sortable or plain, against the first value in its column.
+const sharedHeaderGeometry = (table: Locator) => table.evaluate(table => {
+  const rows = [...table.querySelectorAll('tbody tr')]
+  const valueLeft = (cell: Element) => {
+    const lefts = [...cell.querySelectorAll('[data-list-badge], svg')].map(node => node.getBoundingClientRect()).filter(box => box.width > 1).map(box => box.left)
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue
+      const range = document.createRange(); range.selectNodeContents(node)
+      const box = range.getBoundingClientRect()
+      if (box.width > 1) lefts.push(box.left)
+    }
+    return lefts.length ? Math.min(...lefts) : null
+  }
+  return [...table.querySelectorAll('thead th')].flatMap((header, index) => {
+    const sortable = header.querySelector(':scope > div.justify-start > button:not([data-filter-trigger]) span[id]')
+    const title = sortable ?? header.querySelector(':scope > div.justify-start > span[id]')
+    if (!title) return []
+    const range = document.createRange(); range.selectNodeContents(title)
+    const value = rows.map(row => valueLeft(row.children[index])).find(left => left !== null) ?? null
+    return [{ column: title.textContent!, sortable: !!sortable, header: range.getBoundingClientRect().left, value }]
+  })
+})
+
+/** #448 control: puts the header rules of this page back to base 8de88fe. Returns how many rules it undid. */
+const undoHeaderRule = (page: Page) => page.evaluate(() => {
+  let undone = 0
+  const visit = (owner: CSSStyleSheet | CSSGroupingRule) => {
+    for (let index = owner.cssRules.length - 1; index >= 0; index--) {
+      const rule = owner.cssRules[index]
+      if (rule instanceof CSSStyleRule && rule.selectorText.startsWith('[data-slot="data-table"] th > div.justify-start > :is(')) {
+        owner.deleteRule(index)
+        // The declaration the #448 rule replaced.
+        owner.insertRule('[data-list-density] th > div.justify-start > button[data-slot="button"]:not([data-filter-trigger]) { justify-content: flex-start; text-align: left; }', index)
+        undone++
+      } else if (rule instanceof CSSGroupingRule) visit(rule)
+    }
+  }
+  for (const sheet of document.styleSheets) visit(sheet)
+  return undone
+})
+
+const headerFocusRing = (page: Page, root = '[data-list-density]') => focusRing(page, page.locator(`${root} thead th > div.justify-start > button:not([data-filter-trigger])`).first())
+
+async function focusRing(page: Page, button: Locator) {
+  await button.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'center' }))
   await button.focus()
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Tab')
@@ -175,6 +228,40 @@ async function sidebarItems(page: Page, width: Width, language: 'en' | 'cs') {
   return items.evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.textContent!.trim(), { fontSize: getComputedStyle(node).fontSize, height: node.getBoundingClientRect().height }])))
 }
 
+test('cs 1440: header alignment control, before and after the #448 rule', async ({ browser }, info) => {
+  await withPage(browser, 'cs', 1440, async page => {
+    const compare = async (name: 'members' | 'relation', table: Locator, sortable: boolean, baseOffset: number) => {
+      const after = await sharedHeaderGeometry(table)
+      expect(await undoHeaderRule(page), `${name}: the control found the rule to undo`).toBe(1)
+      // The shared button has `transition-all`: flush styles so the padding
+      // transition starts, then measure after it ends.
+      await table.evaluate(table => table.getBoundingClientRect())
+      await settleAnimations(page)
+      const before = await sharedHeaderGeometry(table)
+      await evidence(info, `header-before-cs-1440-${name}`, before)
+      await evidence(info, `header-after-cs-1440-${name}`, after)
+      const measured = before.filter(column => column.sortable === sortable)
+      expect(measured.length, `${name}: ${sortable ? 'sortable' : 'plain'} columns in the control`).toBeGreaterThanOrEqual(1)
+      for (const column of measured) {
+        expect(column.value, `${name} ${column.column}: a value was measured`).not.toBeNull()
+        const offset = column.header - column.value!
+        expect.soft(Math.abs(offset), `before ${name} ${column.column}: the 1 px check fails`).toBeGreaterThan(1)
+        expect.soft(Math.abs(offset - baseOffset), `before ${name} ${column.column}: base offset ${baseOffset} px`).toBeLessThanOrEqual(1)
+      }
+      expect(after.map(column => column.column), `${name}: the same columns before and after`).toEqual(before.map(column => column.column))
+      for (const column of after) {
+        expect(column.value, `${name} ${column.column}: a value was measured`).not.toBeNull()
+        expect.soft(Math.abs(column.header - column.value!), `after ${name} ${column.column}: header x equals value x`).toBeLessThanOrEqual(1)
+      }
+    }
+
+    await open(page, 'members')
+    await compare('members', page.locator('[data-slot="data-table"] table'), false, 8)
+    const relation = await openRelation(page, 1440)
+    await compare('relation', relation.locator('table'), true, 16)
+  })
+})
+
 for (const language of ['en', 'cs'] as const) for (const width of widths) {
   const copy = language === 'cs' ? cs : en
 
@@ -211,6 +298,105 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
         expect.soft([...new Set(toolbar.buttonFonts)], `${kind}: toolbar button text`).toEqual([width >= 768 ? '12px' : '14px'])
         await noPageOverflow(page, kind)
       }
+    })
+  })
+
+  test(`${language} ${width}: list controls match the reference size and colour`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'list')
+      const measured = await page.evaluate(() => {
+        const font = (selector: string) => [...document.querySelectorAll(selector)].map(node => { const style = getComputedStyle(node); return { fontSize: style.fontSize, borderRadius: style.borderRadius } })
+        const middle = (node: Element) => { const box = node.getBoundingClientRect(); return box.top + box.height / 2 }
+        const boxes = [...document.querySelectorAll('thead tr, tbody tr')].slice(0, 4).map(row => {
+          const input = row.querySelector('input[type="checkbox"]')!, box = input.getBoundingClientRect()
+          const range = document.createRange(); range.selectNodeContents(row.children[1])
+          const cell = input.closest('th, td')!, cellBox = cell.getBoundingClientRect(), padding = getComputedStyle(cell)
+          // Size alone hides clipping: the box must fit the cell's content width, and no wrapper may cut it.
+          const clipped = [...(function* () { for (let node = input.parentElement!; node !== cell.parentElement; node = node.parentElement!) yield node })()].filter(node => {
+            const outer = node.getBoundingClientRect()
+            return getComputedStyle(node).overflowX !== 'visible' && (outer.left > box.left || outer.right < box.right || outer.top > box.top || outer.bottom < box.bottom)
+          }).length
+          return { clipped, left: box.left - cellBox.left - parseFloat(padding.paddingLeft), right: cellBox.right - parseFloat(padding.paddingRight) - box.right, width: box.width, height: box.height, offset: middle(input) - (range.getBoundingClientRect().top + range.getBoundingClientRect().height / 2) }
+        })
+        const color = (node: Element) => getComputedStyle(node).color
+        const sorted = document.querySelector('th[aria-sort="ascending"] button')!, unsorted = document.querySelector('th:not([aria-sort="ascending"]) button')!
+        return {
+          actions: font('[data-resource-actions] :is(button, a)'), inputs: font('[data-list-slot="toolbar"] input'), buttons: font('[data-list-slot="toolbar"] button'), boxes,
+          header: [...new Set([...document.querySelectorAll('thead th')].map(node => getComputedStyle(node).backgroundColor))],
+          sorted: color(sorted), unsorted: color(unsorted), foreground: color(document.querySelector('main h1')!),
+        }
+      })
+      await evidence(info, `controls-${language}-${width}`, measured)
+      const desktop = width >= 768
+      expect(measured.actions, 'Import and Add').toEqual(Array(2).fill({ fontSize: desktop ? '12px' : '14px', borderRadius: '9px' }))
+      expect(measured.inputs.length, 'search and quick filter').toBeGreaterThanOrEqual(1)
+      for (const input of measured.inputs) expect.soft(input, 'toolbar input').toEqual({ fontSize: desktop ? '12px' : '16px', borderRadius: '9px' })
+      expect(measured.buttons.length, 'toolbar buttons').toBeGreaterThanOrEqual(3)
+      for (const button of measured.buttons) expect.soft(button.borderRadius, 'toolbar button radius').toBe('9px')
+      expect(measured.boxes).toHaveLength(4)
+      for (const box of measured.boxes) {
+        expect.soft([box.width, box.height], 'row checkbox size').toEqual([16, 16])
+        expect.soft(box.clipped, 'row checkbox is not clipped').toBe(0)
+        expect.soft(Math.min(box.left, box.right), 'row checkbox fits inside the cell').toBeGreaterThanOrEqual(-.5)
+        expect.soft(Math.abs(box.offset), 'row checkbox is centred on the text').toBeLessThanOrEqual(1)
+      }
+      expect.soft(measured.header, 'table header background').toEqual(['rgb(246, 247, 253)'])
+      expect.soft(measured.sorted, 'sorted column is emphasised').toBe(measured.foreground)
+      expect.soft(measured.unsorted, 'other columns stay quiet').not.toBe(measured.foreground)
+      await noPageOverflow(page, 'list')
+      if (width !== 1280) await screenshot(page, info, `list-controls-${language}-${width}`)
+    })
+  })
+
+  test(`${language} ${width}: header text starts at the value in every shared table`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      const measure = async (name: string, table: Locator) => {
+        await expect(table).toBeVisible()
+        const columns = await sharedHeaderGeometry(table)
+        await evidence(info, `header-${language}-${width}-${name}`, columns)
+        for (const column of columns) {
+          expect(column.value, `${name} ${column.column}: a value was measured`).not.toBeNull()
+          expect.soft(Math.abs(column.header - column.value!), `${name} ${column.column}: header x equals value x`).toBeLessThanOrEqual(1)
+        }
+        return columns
+      }
+
+      await open(page, 'list')
+      // Measure the loaded trigger, not the loading text that stands in for it.
+      const access = page.locator('tbody tr').first().locator('[data-row-access-trigger]')
+      await expect(access).toBeEnabled()
+      const list = await measure('list', page.locator('[data-slot="data-table"] table'))
+      expect(list.filter(column => column.sortable).length, 'sortable list columns').toBeGreaterThanOrEqual(3)
+      expect(list.filter(column => !column.sortable).length, 'plain list columns').toBeGreaterThanOrEqual(1)
+      expect(list.map(column => column.column), 'application access column').toContain(copy.rowAccess)
+      if (width === 1440) await screenshot(page, info, `header-list-${language}-${width}`)
+      const accessRing = await focusRing(page, access)
+      expect.soft(accessRing.spread, 'access trigger focus ring is drawn').toBeGreaterThan(0)
+      expect.soft(accessRing.clipped, 'access trigger focus ring is not clipped').toEqual([])
+      const target = (await access.boundingBox())!
+      expect.soft(Math.min(target.width, target.height), 'access trigger pointer target').toBeGreaterThanOrEqual(24)
+
+      await open(page, 'members')
+      const members = await measure('members', page.locator('[data-slot="data-table"] table'))
+      expect(members.filter(column => !column.sortable).length, 'plain Members columns').toBeGreaterThanOrEqual(1)
+      expect(members.length, 'left-aligned Members columns').toBe(4)
+      if (width === 1440) await screenshot(page, info, `header-members-${language}-${width}`)
+
+      const relation = await openRelation(page, width)
+      if (width < 768) {
+        await expect(relation.locator('table')).toBeHidden()
+        return
+      }
+      await expect(relation, 'the relation table keeps its own list styling').not.toHaveAttribute('data-list-density')
+      const columns = await measure('relation', relation.locator('table'))
+      expect(columns.filter(column => column.sortable).length, 'sortable relation columns').toBeGreaterThanOrEqual(1)
+      if (width === 1440) await screenshot(page, info, `header-relation-${language}-${width}`)
+      const ring = await headerFocusRing(page, relationSelector)
+      expect.soft(ring.spread, 'relation header focus ring is drawn').toBeGreaterThan(0)
+      expect.soft(ring.clipped, 'relation header focus ring is not clipped').toEqual([])
+      const targets = await relation.locator('thead th > div > button:not([data-filter-trigger])').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect()).map(box => ({ width: box.width, height: box.height })))
+      expect(targets.length).toBeGreaterThanOrEqual(1)
+      for (const target of targets) { expect.soft(target.width, 'pointer target width').toBeGreaterThanOrEqual(24); expect.soft(target.height, 'pointer target height').toBeGreaterThanOrEqual(24) }
     })
   })
 

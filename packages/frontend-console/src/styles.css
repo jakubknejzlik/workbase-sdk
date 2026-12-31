@@ -408,7 +408,14 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 /* #443: sortable header text starts where the cell value starts. The minimum
    height keeps a 24px pointer target without the button's horizontal inset. */
 [data-list-density] th > div > button[data-slot="button"]:not([data-filter-trigger]) { min-height: 1.5rem; padding: 0; }
-[data-list-density] th > div.justify-start > button[data-slot="button"]:not([data-filter-trigger]) { justify-content: flex-start; text-align: left; }
+/* #448: the same start for every left-aligned header, sortable or plain, in every
+   shared DataTable. Only the inline inset goes, so header height is unchanged. */
+[data-slot="data-table"] th > div.justify-start > :is(button[data-slot="button"]:not([data-filter-trigger]), span[id]) { min-height: 1.5rem; padding-inline: 0; justify-content: flex-start; text-align: left; }
+/* #448: the application access text starts at its header. The trigger's inset,
+   status dot and gap (4 + 8 + 4px) hang in the cell padding; the equal end
+   margin keeps the column width, and the unclipped cell keeps the focus ring. */
+[data-slot="data-table"] td:has([data-row-access-trigger]) { overflow: visible; }
+[data-slot="data-table"] td [data-row-access-trigger] { order: -1; margin-inline: -1rem 1rem; }
 @media (max-width: 767px) {
   .compact-data-table th > div.justify-start { align-items: flex-start; }
 }
@@ -416,3 +423,23 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 @media (max-width: 767px) {
   [data-list-density] th.sticky { padding-inline: 7px; }
 }
+
+/* #314: list controls at the size and colour of the canonical reference. */
+[data-resource-actions] :is(button, a) { border-radius: 9px; }
+[data-resource-actions] :is(button, a) > svg { margin-right: 0; }
+@media (min-width: 768px) {
+  /* Mobile keeps 14px buttons and 16px inputs: smaller inputs make iOS zoom the page. */
+  [data-resource-actions] :is(button, a) { font-size: .75rem; }
+  [data-list-slot="toolbar"] input { font-size: .75rem; }
+}
+[data-list-slot="toolbar"] :is(input, button) { border-radius: 9px; }
+/* Block boxes: an inline checkbox sits on the text baseline, above the middle of the row. */
+[data-list-density] :is(th, td):first-child input[type="checkbox"] { display: block; width: 16px; height: 16px; margin: 0; }
+/* The cell clips at its padding, so the label wrapper must not cut the box or its focus ring. */
+[data-list-density] td:first-child > div:has(> input[type="checkbox"]) { overflow: visible; }
+@media (max-width: 1023px) {
+  /* 11px and 15px insets leave 14px in the 40px column; the reference column is 51px here. */
+  [data-list-density] table:has(th:first-child > input[type="checkbox"]) > colgroup > col:first-child { width: 51px; }
+}
+[data-list-density] th { background-color: #f6f7fd; }
+[data-list-density] th:is([aria-sort="ascending"], [aria-sort="descending"]), [data-list-density] th:is([aria-sort="ascending"], [aria-sort="descending"]) button { color: var(--foreground); }
