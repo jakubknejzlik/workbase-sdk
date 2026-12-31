@@ -86,8 +86,9 @@ Production configuration is out of scope for this change. To enable:
    database per environment so staging and production are separate). Investigate link:
    `https://dash.cloudflare.com/?to=/:account/workers/d1/databases/<database_id>/metrics`.
 2. Query script: `CLOUDFLARE_ACCOUNT_ID=… CLOUDFLARE_API_TOKEN=… bun scripts/d1-rows-read.ts 7`
-   (`scripts/d1-rows-read.ts`, GraphQL `d1AnalyticsAdaptiveGroups`) prints daily rows read per `databaseId`
-   with the ratio to the trailing median and a `warn`/`page` level.
+   (`scripts/d1-rows-read.ts`, GraphQL `d1AnalyticsAdaptiveGroups`) prints one line per `databaseId`: the last
+   complete UTC day (`latest`), its ratio to the median of the 7 days before it and an `ok`/`warn`/`page` level
+   (`no-baseline` without earlier days). The partial current day is shown as `today` and is not classified.
 3. Notifications → Add → *Usage-based billing* / D1 usage notification per environment, plus a GraphQL
    Analytics check (`d1AnalyticsAdaptiveGroups`, `sum { rowsRead }`, dimension `databaseId`) comparing the
    daily total to the trailing 7-day median.
@@ -95,8 +96,38 @@ Production configuration is out of scope for this change. To enable:
    read, page at 3×, or any single hour above 5× its median.
 5. Responder: the Workbase SDK maintainer on call (repository owner). First step on a signal: filter the
    `query` log events by `rowsRead` / `resultRows` to find the operation, then `EXPLAIN QUERY PLAN`.
-6. Verify in staging by running the perf suite's regression scenario against the staging D1 and confirming
-   the metric and notification fire. Not performed in this PR (no Cloudflare access): the operator verifies the hosted signal in the authorized test environment after merge and records it on the issue.
+6. Verify the hosted signal as described below. Not performed in this PR (no Cloudflare access): the operator
+   does it in the authorized test environment after merge and records it on the issue.
+
+### Verifying the signal (operator)
+
+Use a new, disposable D1 database in the authorized test account. Never use a production or application
+database. Do not use the perf suite: it runs only on local D1 and its seed deletes data. The run takes three
+UTC days, because the script compares complete days.
+
+```sh
+export CLOUDFLARE_ACCOUNT_ID=…   # test account
+export CLOUDFLARE_API_TOKEN=…    # D1:Edit and Account Analytics:Read
+db=workbase-rows-read-signal
+q='SELECT COUNT(*) FROM signal WHERE n % 7 = 3'   # unindexed: scans all 100000 rows
+
+# Day 1: create the database (note the printed database_id), then one scan as the baseline.
+bun x --no-install wrangler d1 create $db
+bun x --no-install wrangler d1 execute $db --remote --command "CREATE TABLE signal(n INTEGER)"
+bun x --no-install wrangler d1 execute $db --remote --command "WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM s WHERE n<100000) INSERT INTO signal SELECT n FROM s"
+bun x --no-install wrangler d1 execute $db --remote --json --command "$q"   # meta.rows_read is about 100000
+
+# Day 2: the controlled spike.
+for i in $(seq 20); do bun x --no-install wrangler d1 execute $db --remote --command "$q"; done
+
+# Day 3: check the signal, then clean up.
+bun scripts/d1-rows-read.ts
+bun x --no-install wrangler d1 delete $db
+```
+
+Expected on day 3: the line for that `database_id` has `latest.rowsRead` of at least 2000000, `ratio` of at
+least 3 and `level` `page`. Record that line on the issue. If the notification from step 3 could be configured
+for the test account, also record whether it fired.
 
 ## Index changes
 

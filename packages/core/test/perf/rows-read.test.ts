@@ -188,18 +188,22 @@ it('keeps every budget within a small margin of its measured baseline', () => {
 
 it('trips the budget on a deliberate regression (unindexed scan, constant result size)', async () => {
   await seed(SIZES[1])
-  // Same visible result (20 rows) as the first page, but forced through an unindexed text sort-free scan.
+  // An unindexed text search with no match: nothing visible, yet every row is scanned.
   const scan = await run({ entity: 'jobs', select: ['id'], limit: 20, search: { text: 'zzz-no-match-but-scans', fields: ['title'] } })
   expect(scan.resultRows).toBe(0)
   expect(() => assertWithinBudget('list-first-page', SIZES[1], scan)).toThrow(/rows-read budget/)
   console.info(`perf-regression-tripped ${JSON.stringify({ name: 'unindexed-scan', rowsRead: scan.rowsRead, resultRows: scan.resultRows, budget: 'list-first-page' })}`)
 })
-it('trips the budget on repeated reads (statement multiplier, constant result size)', async () => {
+it('trips the budget on repeated reads (N+1-style, constant result size)', async () => {
   await seed(SIZES[0])
-  const once = await operations['list-first-page']()
-  const repeated: QueryLog = { ...once, rowsRead: (once.rowsRead ?? 0) * 10, statementCount: once.statementCount * 10 }
+  // Execute the same page query again and again; only one page of the result stays visible.
+  const logs: QueryLog[] = []
+  for (let i = 0; i < 10; i++) logs.push(await operations['list-first-page']())
+  const sum = (value: (log: QueryLog) => number) => logs.reduce((total, log) => total + value(log), 0)
+  const repeated: QueryLog = { ...logs[0], rowsRead: sum(log => log.rowsRead ?? NaN), statementCount: sum(log => log.statementCount) }
+  expect(repeated.resultRows).toBe(20)
   expect(() => assertWithinBudget('list-first-page', SIZES[0], repeated)).toThrow(/rows-read budget/)
-  console.info(`perf-regression-tripped ${JSON.stringify({ name: 'repeated-reads', rowsRead: repeated.rowsRead, statements: repeated.statementCount, budget: 'list-first-page' })}`)
+  console.info(`perf-regression-tripped ${JSON.stringify({ name: 'repeated-reads', rowsRead: repeated.rowsRead, resultRows: repeated.resultRows, statements: repeated.statementCount, budget: 'list-first-page' })}`)
 })
 it('fails closed when D1 reports no rows_read', () => {
   expect(() => assertWithinBudget('list-first-page', SIZES[0], { rowsRead: null } as QueryLog)).toThrow(/rows_read/)
