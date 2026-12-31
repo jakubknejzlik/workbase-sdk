@@ -12,6 +12,7 @@ export default defineConfig({
     pool: 'forks', isolate: true, maxWorkers: 3,
     execArgv: ['--max-old-space-size=6144'],
     globalSetup: [resolveDevModule('packages/mcp/test/temp-state-setup.ts')],
+    setupFiles: [resolveDevModule('packages/mcp/test/file-state-setup.ts')],
     projects: [
       { extends: true, test: { name: 'sdk', include: ['packages/mcp/test/**/*.test.ts'] } },
       ...(existsSync('apps/sdk-regressions/mcp') ? [{ extends: true as const, test: { name: 'private', include: ['apps/sdk-regressions/mcp/**/*.mcp.ts'], env: { WORKBASE_MCP_DEV_MODULE: resolveDevModule('packages/mcp/dev/fixture-plugins.ts') } } }] : []),
