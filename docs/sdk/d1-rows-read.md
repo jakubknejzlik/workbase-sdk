@@ -8,7 +8,7 @@ See the Cloudflare D1 pricing documentation. Related budgets: #301, #322, #324.
 
 `executeQuery` sums `meta.rows_read` across **all** statements of an operation and emits it as `rowsRead`
 in the `query` log event, next to `resultRows`, `statementCount` and `estimatedCost`. No SQL, bindings or
-customer data are logged. Consumers (Cleaning, Infodental) get this for free through the shared query path.
+customer data are logged. Applications built on the SDK get this for free through the shared query path.
 
 ## Automated check
 
@@ -45,16 +45,18 @@ the fixture; the report prints them as `resultRows`.
 | `list-search` | 100 | 141 | 15 / 20 | 1 | per search request |
 | `list-total` | 121 | 1021 | 20 / 20 | 2 | per list view that shows a total |
 | `dashboard-count-by-status` | 106 | 1006 | 1 / 1 | 2 | per widget per dashboard load |
-| `scheduled-relay-poll` | 2 | 2 | 0 / 0 | 5 | 288 per day per environment |
+| `scheduled-relay-poll` | 2 | 2 | see report | 5 | 288 per day per environment |
 
 `list-total` and `dashboard-count-by-status` read the whole filtered table, so they are the first to watch as
 data grows. Interactive call volume depends on users; no production telemetry was collected for this baseline.
 
 ## Background polling and scheduled reads
 
-Baselines from SDK CI run 52803740603 (head `05a1088a`), which also confirmed the seven baselines above
+Baselines from [SDK CI run 52803740603](https://github.com/jakubknejzlik/workbase-sdk/actions/runs/52803740603)
+(head `05a1088a`), which also confirmed the seven baselines above
 unchanged. Rows read and statements are identical at 100 and 1000 rows. Each has an explicit budget by the
-same rule (baseline plus 20 %, at least 2 rows) and must not grow with domain data.
+same rule (baseline plus 20 %, at least 2 rows) and must not grow with domain data. Rows returned by D1 across
+all statements of each background path (`resultRows`) are in the CI report; they are not yet recorded here.
 
 | Report name | rows_read @100 / @1000 | statements | budget | Code path | Call volume |
 | --- | --- | --- | --- | --- | --- |

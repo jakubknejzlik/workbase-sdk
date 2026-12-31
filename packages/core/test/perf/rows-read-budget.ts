@@ -41,21 +41,21 @@ export function assertWithinBudget(name: Operation, size: Size, log: QueryLog) {
   if (log.rowsRead > max) throw new Error(`${name} at ${size} rows exceeded rows-read budget: ${log.rowsRead} > ${max} (statements ${log.statementCount}, result rows ${log.resultRows})`)
 }
 
-/** Wrap a D1 binding and sum meta.rows_read over every statement (run/all/first/batch) of a non-executeQuery path. */
-export function countingDb(db: D1Database): { db: D1Database; read: () => { rowsRead: number; statements: number } } {
-  let rowsRead = 0; let statements = 0
+/** Wrap a D1 binding and sum meta.rows_read and returned rows over every statement (run/all/first/batch) of a non-executeQuery path. */
+export function countingDb(db: D1Database): { db: D1Database; read: () => { rowsRead: number; statements: number; resultRows: number } } {
+  let rowsRead = 0; let statements = 0; let resultRows = 0
   const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
-  const add = (meta?: { rows_read?: number }) => { statements++; rowsRead += meta?.rows_read ?? 0 }
+  const add = (r: { meta?: { rows_read?: number }; results?: unknown[] }) => { statements++; rowsRead += r.meta?.rows_read ?? 0; resultRows += r.results?.length ?? 0 }
   const wrap = (stmt: D1PreparedStatement): D1PreparedStatement => { const wrapped = new Proxy(stmt, { get(t, k) {
     if (k === 'bind') return (...a: unknown[]) => wrap(t.bind(...a))
-    if (k === 'run' || k === 'all') return async () => { const r = await (t as any)[k](); add(r.meta); return r }
-    if (k === 'first') return async (col?: string) => { const r = await t.all(); add(r.meta); const row = r.results[0] ?? null; return col ? (row as any)?.[col] ?? null : row }
+    if (k === 'run' || k === 'all') return async () => { const r = await (t as any)[k](); add(r); return r }
+    if (k === 'first') return async (col?: string) => { const r = await t.all(); add(r); const row = r.results[0] ?? null; return col ? (row as any)?.[col] ?? null : row }
     const v = (t as any)[k]; return typeof v === 'function' ? v.bind(t) : v
   } }); originals.set(wrapped, stmt); return wrapped }
   const proxy = new Proxy(db, { get(t, k) {
     if (k === 'prepare') return (q: string) => wrap(t.prepare(q))
-    if (k === 'batch') return async (s: D1PreparedStatement[]) => { const r = await t.batch(s.map(x => originals.get(x) ?? x)); r.forEach(x => add(x.meta)); return r }
+    if (k === 'batch') return async (s: D1PreparedStatement[]) => { const r = await t.batch(s.map(x => originals.get(x) ?? x)); r.forEach(add); return r }
     const v = (t as any)[k]; return typeof v === 'function' ? v.bind(t) : v
   } })
-  return { db: proxy, read: () => ({ rowsRead, statements }) }
+  return { db: proxy, read: () => ({ rowsRead, statements, resultRows }) }
 }

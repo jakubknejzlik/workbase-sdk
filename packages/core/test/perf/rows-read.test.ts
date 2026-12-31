@@ -50,8 +50,8 @@ const operations: Record<Exclude<Operation, BackgroundOperation>, () => Promise<
   'scheduled-relay-poll': async () => {
     const { db, read } = countingDb(env.DB)
     await dispatchWebhooks({ ...runtime(), DB: db } as never); await relayMetrics({ ...runtime(), DB: db } as never)
-    const { rowsRead, statements } = read()
-    return { rowsRead, statementCount: statements, resultRows: 0, errorCode: null } as QueryLog
+    const { rowsRead, statements, resultRows } = read()
+    return { rowsRead, statementCount: statements, resultRows, errorCode: null } as QueryLog
   },
 }
 
@@ -101,9 +101,9 @@ async function poll(path: string, config = sample, workflows?: typeof definition
   const before = read()
   expect((await request(app, path)).status).toBe(200)
   const after = read()
-  return { rowsRead: after.rowsRead - before.rowsRead, statements: after.statements - before.statements }
+  return { rowsRead: after.rowsRead - before.rowsRead, statements: after.statements - before.statements, resultRows: after.resultRows - before.resultRows }
 }
-const background: Record<BackgroundOperation | 'workflow-detail-poll' | 'cron-tick-pending' | 'queue-consume-pending', () => Promise<{ rowsRead: number; statements: number }>> = {
+const background: Record<BackgroundOperation | 'workflow-detail-poll' | 'cron-tick-pending' | 'queue-consume-pending', () => Promise<{ rowsRead: number; statements: number; resultRows: number }>> = {
   'poll-organization': () => poll('/me?scope=organization'),
   'poll-capabilities': () => poll('/o/org-a/capabilities'),
   'poll-console-model': () => poll('/o/org-a/console-model'),
@@ -140,7 +140,7 @@ const background: Record<BackgroundOperation | 'workflow-detail-poll' | 'cron-ti
     return result
   },
 }
-const report = (name: string, size: number, rowsRead: number | null | undefined, resultRows: number | null, statements: number) =>
+const report = (name: string, size: number, rowsRead: number | null | undefined, resultRows: number, statements: number) =>
   console.info(`perf ${JSON.stringify({ name, size, rowsRead, resultRows, statements })}`)
 
 for (const size of SIZES) describe(`${size} rows`, () => {
@@ -157,13 +157,20 @@ it.each(Object.keys(background) as (keyof typeof background)[])('%s stays within
   const reads: number[] = []
   for (const size of SIZES) {
     await seed(size)
-    const { rowsRead, statements } = await background[name]()
+    const { rowsRead, statements, resultRows } = await background[name]()
     expect(statements).toBeGreaterThan(0)
-    report(name, size, rowsRead, null, statements)
-    if (name in BASELINE) assertWithinBudget(name as BackgroundOperation, size, { rowsRead, statementCount: statements, resultRows: 0 } as QueryLog)
+    report(name, size, rowsRead, resultRows, statements)
+    if (name in BASELINE) assertWithinBudget(name as BackgroundOperation, size, { rowsRead, statementCount: statements, resultRows } as QueryLog)
     reads.push(rowsRead)
   }
   expect(reads[1], `rows_read ${reads.join(' -> ')}`).toBeLessThanOrEqual(reads[0] * 1.5 + 10)
+})
+
+it('counts returned rows across run, all, first and batch statements', async () => {
+  const { db, read } = countingDb(env.DB)
+  const two = () => db.prepare('SELECT 1 AS n UNION ALL SELECT 2')
+  await two().run(); await two().all(); await two().first(); await db.batch([two(), two()])
+  expect(read()).toMatchObject({ statements: 5, resultRows: 10 })
 })
 
 it('keeps every budget within a small margin of its measured baseline', () => {
