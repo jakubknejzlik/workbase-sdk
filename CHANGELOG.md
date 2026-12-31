@@ -15,13 +15,21 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
   default; a list enables it with `export: true`. (PR #417, #418)
 - Page actions, a detail primary action, two-stack detail layouts, collapsed
   form sections and widget drilldowns in the console configuration. All are
-  optional. (PR #416, #420)
+  optional. (PR #388, #416, #420)
 - MCP tools `list_docs`, `read_doc` and `capabilities`, and a separate stdio
-  server for agent feedback, started with `workbase-mcp feedback`. (PR #388,
-  #419)
+  server for agent feedback, started with `workbase-mcp feedback`. (PR #388)
 
 ### Changed
 
+- `@workbasehq/plugins/console/ui/react` now loads the console stylesheet and
+  the bundled font automatically. Existing imports of
+  `@workbasehq/plugins/console/ui/styles.css` still work. (PR #419)
+- **Action for hosts that serve `/invitation`:** import
+  `@workbasehq/plugins/console/ui/react` statically, before any console-styled
+  content renders. A dynamic import after that content is not supported, because
+  a font request could send the invitation URL as its Referer. See
+  [Default visual foundation](packages/plugins/console/ui/README.md#default-visual-foundation).
+  (PR #419)
 - The list toolbar has one View panel for columns, density and saved views.
   (PR #407, #445)
 - List controls, header alignment, tabs, badges, sidebar, footer and the
@@ -32,6 +40,10 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
 
 - Upgrade ts-query to 0.16.1, which fixes a SQL injection in string values
   (GHSA-3rf4-m5r7-f72c). (PR #442)
+- Treat a filter on a field that shares its name with a relation by the type of
+  its value, so scalar and reference filters no longer collide. (PR #388)
+- Keep list queries with a total within the query budget by reading only the
+  columns they need. (PR #388)
 - Keep the relation reads of a record detail within the query budget. (PR #437)
 - Keep an open draft in the list access dialog when the console model
   refreshes. (PR #398)
