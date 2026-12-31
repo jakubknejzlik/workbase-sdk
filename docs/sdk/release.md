@@ -8,6 +8,70 @@ placeholders so its generated manifests use the selected SDK version. See the
 [0.5.0 changelog](../../CHANGELOG.md), [0.4.0 migration notes](migration-0.4.0.md)
 and [runnable Workers configuration](../../packages/core/examples/README.md).
 
+## Automated patch releases
+
+Patch releases use this automated path. Minor and major releases are prepared and
+tagged by hand. Prepare keeps the following block current.
+
+<!-- release-version:start -->
+Latest prepared version: **0.5.0** for `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`, release tag `sdk-v0.5.0`, publisher check
+`--expect-version 0.5.0`. See the [changelog](../../CHANGELOG.md).
+<!-- release-version:end -->
+
+`release.yml` stays the only workflow that publishes. Two workflows feed it.
+
+**Prepare** ([release-prepare.yml](../../.github/workflows/release-prepare.yml),
+[script](../../scripts/release-prepare.ts)) runs on Monday and Thursday and by
+hand. It does nothing when `main` has no change in the published packages since
+the last `sdk-v*` tag, or when the version on `main` is not tagged yet. Otherwise
+it opens or updates the one release PR from `release/patch`: patch bump,
+`CHANGELOG.md` section, the version block of this section, and every included PR
+and SHA. It then starts `ci.yml` on that branch.
+
+It refuses a patch when a change in the published packages is marked as breaking
+or as a feature: a `feat:` or `!:` title, a `BREAKING CHANGE:` footer, a
+`breaking`, `feature` or `enhancement` label on the PR or the issue it closes, or
+such a mark under `Unreleased` in the changelog. An unmarked change is not
+detected; the reviewer of the release PR checks the
+[standing approval](#patch-releases-standing-owner-approval) conditions. Merging
+the release PR is the decision to publish.
+
+**Publish** ([release-publish.yml](../../.github/workflows/release-publish.yml),
+[script](../../scripts/release-publish.ts)) runs when `SDK CI` finishes on
+`main`. Only for the merge commit of a release PR: it requires a green push run of
+that exact SHA (and says whether it is missing, running or red), creates
+`sdk-v<version>` on it and dispatches `release.yml` on the tag. A tag made with
+the workflow token starts no workflow, so the dispatch is needed. `release.yml`
+installs the checked archives into a clean consumer before it publishes. An
+existing tag is never moved, and an existing `release.yml` run for the tag is not
+started again.
+
+Dry run, which writes nothing: dispatch the prepare workflow with `dry_run`, or
+run `GITHUB_REPOSITORY=<owner/name> bun scripts/release-prepare.ts --dry-run`
+with an authenticated `gh`. Add `--offline` to skip the label lookup.
+
+Repository settings the maintainer has to provide:
+
+- Settings → Actions → General → allow GitHub Actions to create and approve pull
+  requests. Without it the release PR cannot be opened.
+- Any tag rule for `sdk-v*` must let GitHub Actions create the tag.
+
+### How to stop it
+
+- One release: close the release PR. It is not reopened until `main` changes.
+- Everything: disable `SDK patch release prepare` and `SDK patch release publish`
+  under Actions (or `gh workflow disable`).
+- After the merge but before CI is green: disable the publish workflow.
+
+### Recovery
+
+- CI of the merge commit failed by chance: rerun it; publish follows.
+- It failed for a real reason: revert the release PR. The next prepare run then
+  builds a new release that includes the fix.
+- Publish itself failed: dispatch the publish workflow with the merge SHA.
+- `release.yml` failed: rerun that run. Published versions are skipped.
+
 ## Patch releases: standing owner approval
 
 On 2026-12-31 the owner approved publishing patch releases without seeing the
