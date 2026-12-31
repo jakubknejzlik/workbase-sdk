@@ -74,13 +74,19 @@ async function sqliteFiles(dir: string): Promise<string[]> {
 }
 /** Wrangler starts a new local D1 server for every migration file. Join runs of
  * generated plugin and ledger batches, which have no migration file of their own;
- * each domain migration keeps its own file. Order and SQL are unchanged. */
+ * each domain migration keeps its own file. Order and SQL are unchanged.
+ * Each file is one transaction. Deferred foreign keys are checked at its end, so
+ * a batch that defers them stays alone: a later batch must not hide its violation. */
 export function migrationFiles(statements: readonly { sql: string; name: string }[]) {
-  const files: { sql: string; name: string }[] = []
+  const files: { sql: string; name: string; joinable: boolean }[] = []
+  let deferrable = false
   for (const { sql, name } of statements) {
+    // A deferrable constraint affects every batch from its declaration on.
+    deferrable ||= /\bdeferrable\b/i.test(sql)
+    const joinable = name === 'ledger' && !deferrable && !/\bdefer_foreign_keys\b/i.test(sql)
     const last = files.at(-1)
-    if (name === 'ledger' && last?.name === 'ledger') last.sql += sql + '\n;\n'
-    else files.push({ name, sql: sql + '\n;\n' })
+    if (joinable && last?.joinable) last.sql += sql + '\n;\n'
+    else files.push({ name, sql: sql + '\n;\n', joinable })
   }
   return files.map((file, i) => ({ name: `${String(i + 1).padStart(4, '0')}_${file.name}.sql`, sql: file.sql }))
 }

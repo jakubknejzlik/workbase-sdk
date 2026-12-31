@@ -16,3 +16,8 @@ it('joins adjacent generated batches in order and keeps every domain migration i
 it('leaves domain migrations that follow each other separate', () => {
   expect(migrationFiles([{ name: '0001_r1_sql', sql: 'A' }, { name: '0001_r1_sql', sql: 'B' }])).toHaveLength(2)
 })
+it('keeps a batch that defers foreign keys in its own transaction', () => {
+  const ledger = (...batches: string[]) => migrationFiles(batches.map(sql => ({ name: 'ledger', sql }))).map(file => file.sql.split('\n;\n').filter(Boolean))
+  expect(ledger('A', 'B', 'PRAGMA defer_foreign_keys = ON; C', 'D', 'E')).toEqual([['A', 'B'], ['PRAGMA defer_foreign_keys = ON; C'], ['D', 'E']])
+  expect(ledger('A', 'B', 'x REFERENCES y DEFERRABLE INITIALLY DEFERRED', 'C', 'D')).toEqual([['A', 'B'], ['x REFERENCES y DEFERRABLE INITIALLY DEFERRED'], ['C'], ['D']])
+})
