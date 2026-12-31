@@ -248,7 +248,12 @@ it('authored action input is strict, keeps the path id and runs field transforms
     plan: (_ctx: unknown, input: { id: string; value: string }) => ({ rules: [{ name: 'set', statements: [{ sql: 'UPDATE record SET state=?,version=version+1 WHERE id=?', bindings: [input.value, input.id], expectRows: 1 as const }] }],
       event: { entity: 'record', entityId: input.id, operation: 'record.changed' }, result: { status: 200, body: { value: input.value } } }),
   }
-  await reset()
+  // beforeEach has just filled this database for another config. Now and then the
+  // reset right after that leaves the old tables in place, so repeat it until it is empty.
+  await vi.waitFor(async () => {
+    await reset()
+    expect(await env.DB.prepare("SELECT count(*) AS count FROM sqlite_master WHERE name='_migrations'").first('count')).toBe(0)
+  }, { timeout: 10000 })
   const inputless = { ...closeRecord, name: 'record/inputless' }
   const config = actionFixture({ change: { command: command.name }, touch: { command: inputless.name } }, [command, inputless] as any)
   await bootstrap(env.DB, config)

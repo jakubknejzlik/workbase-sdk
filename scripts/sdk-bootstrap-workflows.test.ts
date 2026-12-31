@@ -103,7 +103,7 @@ const privateTermsCommands = ['bun run check:ci-invariants', 'bun run test', 'ba
 const privateEnv = { WORKBASE_PRIVATE_TERMS: '${{ secrets.WORKBASE_PRIVATE_TERMS }}' }
 const setupCommands = ['bun install --frozen-lockfile', 'bun x --no-install playwright install --with-deps chromium']
 const sequence = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
-const mcpShards = 2
+const mcpShards = 3
 /** Every suite of the CI gate, exactly: a job, a step, a shard or a credential cannot be added or dropped unnoticed. */
 const ciJobs: Record<string, { strategy?: unknown; steps: Step[] }> = {
   quality: { steps: [

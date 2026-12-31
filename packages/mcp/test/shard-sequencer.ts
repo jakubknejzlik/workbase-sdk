@@ -1,26 +1,31 @@
 import { basename } from 'node:path'
 import { BaseSequencer, type TestSpecification } from 'vitest/node'
 
-/** Seconds per slow file, from SDK CI run 52811795129. They only balance shards: a stale or missing entry costs time, never coverage. */
+/** Seconds per slow file, from SDK CI run 52868607146. They only balance shards: a stale or missing entry costs time, never coverage. */
 const seconds: Record<string, number> = {
-  'initial-composition-workflow.test.ts': 479,
-  'submit-change.test.ts': 392,
-  'sdk-upgrade.test.ts': 392,
-  'local-target.test.ts': 375,
-  'v3-instance-display-name.test.ts': 292,
-  'initialization.test.ts': 291,
-  'constraints.test.ts': 231,
-  'sdk-upgrade-promotion.test.ts': 231,
-  'composition-roles.test.ts': 220,
-  'presentation.test.ts': 208,
-  'composition.test.ts': 159,
-  'dependency-transaction.test.ts': 155,
-  'contract.test.ts': 139,
-  'composition-access.test.ts': 113,
-  'stdio-github-target.test.ts': 112,
-  'bootstrap-composition.test.ts': 78,
-  'stdio-openapi.test.ts': 72,
-  'sdk-upgrade-worker.test.ts': 63,
+  'initial-composition-workflow.test.ts': 522,
+  'local-target.test.ts': 467,
+  'sdk-upgrade.test.ts': 376,
+  'initialization.test.ts': 370,
+  'sdk-upgrade-promotion.test.ts': 298,
+  'submit-change.test.ts': 270,
+  'v3-instance-display-name.test.ts': 250,
+  'constraints.test.ts': 209,
+  'presentation.test.ts': 206,
+  'composition-roles.test.ts': 203,
+  'dependency-transaction.test.ts': 194,
+  'composition.test.ts': 135,
+  'composition-access.test.ts': 127,
+  'bootstrap-composition.test.ts': 105,
+  'stdio-github-target.test.ts': 93,
+  'sdk-upgrade-worker.test.ts': 80,
+  'stdio-openapi.test.ts': 75,
+  'contract.test.ts': 72,
+  'initial-composition-plan.test.ts': 60,
+  'restart-recovery.test.ts': 57,
+  'composition-functional.test.ts': 51,
+  'sdk-upgrade-process.test.ts': 48,
+  'v3-languages.test.ts': 44,
 }
 const defaultSeconds = 10
 const cost = (file: string) => seconds[basename(file)] ?? defaultSeconds

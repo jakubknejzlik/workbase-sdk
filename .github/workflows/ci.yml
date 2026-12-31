@@ -134,7 +134,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *node
@@ -142,7 +142,7 @@ jobs:
       - *gitleaks
       - *install
       - *chromium
-      - run: bun run test:mcp --shard=${{ matrix.shard }}/2
+      - run: bun run test:mcp --shard=${{ matrix.shard }}/3
   list-v2:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
