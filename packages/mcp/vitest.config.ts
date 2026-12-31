@@ -8,8 +8,9 @@ export default defineConfig({
     environment: 'node',
     // Public ubuntu-24.04: 4 CPUs / 16 GB RAM. Heavy files need more than
     // the default ~4 GiB heap; isolated forks reclaim memory between files.
-    // Only sdk-upgrade.test.ts comes near 5 GiB, so three forks fit.
-    pool: 'forks', isolate: true, maxWorkers: 3,
+    // Only sdk-upgrade.test.ts comes near 5 GiB, so three forks fit in CI.
+    // Local machines may have less memory; use --maxWorkers there.
+    pool: 'forks', isolate: true, maxWorkers: process.env.CI ? 3 : 1,
     execArgv: ['--max-old-space-size=6144'],
     globalSetup: [resolveDevModule('packages/mcp/test/temp-state-setup.ts')],
     setupFiles: [resolveDevModule('packages/mcp/test/file-state-setup.ts')],
