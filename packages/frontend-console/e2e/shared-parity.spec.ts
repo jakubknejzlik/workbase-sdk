@@ -268,7 +268,11 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
       const headings: Partial<Record<Kind, string>> = {}
       for (const kind of Object.keys(paths) as Kind[]) {
         await open(page, kind)
-        headings[kind] = await page.locator('main h1').evaluate(node => getComputedStyle(node).fontSize)
+        // The heading can remount while the page settles; a detached node has no computed size.
+        await expect(async () => {
+          headings[kind] = await page.locator('main h1').evaluate(node => getComputedStyle(node).fontSize)
+          expect(headings[kind], `${kind} H1 is attached`).not.toBe('')
+        }).toPass({ timeout: 10_000 })
         await noPageOverflow(page, kind)
         if (width === 1440 || width === 390) await screenshot(page, info, `${kind}-${language}-${width}`)
         items[kind] = await sidebarItems(page, width, language)

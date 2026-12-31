@@ -11,7 +11,7 @@ import { mergeListV2Evidence } from '../merge-list-v2-evidence'
 const main = 'list-v2-acceptance.spec.ts'
 const all = [
   'list-import-acceptance.spec.ts › import', `${main} › paging`, `${main} › search`, `${main} › #265 tabs reveal: en`, `${main} › export`,
-  `${main} › Export multi-page runtime › rows`, `${main} › after the multi-page runtime`,
+  `${main} › Export multi-page runtime › rows`, `${main} › after the multi-page runtime`, `${main} › UI4 B10 multi-page 453 display supplement › labels`,
 ]
 let root: string, source: string, destination: string
 beforeEach(() => {
@@ -42,14 +42,14 @@ function writePart(part: number, selected: string[], ran = selected, overrides: 
 
 it('starts parts only where the runtime data is the same as in a serial run', () => {
   const parts = splitParts(all)
-  expect(parts).toEqual([all.slice(1, 3), all.slice(3, 5), [all[0], ...all.slice(5)]])
+  expect(parts).toEqual([all.slice(1, 3), all.slice(3, 5), all.slice(5, 7), [all[0], ...all.slice(7)]])
   expect(() => splitParts(all.filter(title => !title.includes('#265')))).toThrow('boundaries not found')
   expect(() => splitParts([...all.slice(5), ...all.slice(0, 5)])).toThrow('boundaries not found')
 })
 it('reads the Playwright listing and rejects an incomplete or ambiguous one', () => {
   const line = (title: string) => `  ${title.replace('.spec.ts', '.spec.ts:10:3')}`
   expect(parseListing([...all.map(line), `Total: ${all.length} tests in 2 files`].join('\n'))).toEqual(all)
-  expect(() => parseListing([...all.map(line), 'Total: 8 tests in 2 files'].join('\n'))).toThrow('incomplete')
+  expect(() => parseListing([...all.map(line), 'Total: 9 tests in 2 files'].join('\n'))).toThrow('incomplete')
   expect(() => parseListing([line(all[0]), line(all[0]), 'Total: 2 tests in 1 file'].join('\n'))).toThrow('duplicate')
 })
 it('merges all parts and the extras into one verified tree', () => {

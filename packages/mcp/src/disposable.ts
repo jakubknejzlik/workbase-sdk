@@ -72,6 +72,21 @@ async function sqliteFiles(dir: string): Promise<string[]> {
   }
   return found
 }
+/** Wrangler starts a new local D1 server for every migration file. Join runs of
+ * generated plugin and ledger batches, which have no migration file of their own;
+ * each domain migration keeps its own file. Order and SQL are unchanged. */
+export function migrationFiles(statements: readonly { sql: string; name: string }[]) {
+  const files: { sql: string; name: string }[] = []
+  for (const { sql, name } of statements) {
+    const last = files.at(-1)
+    if (name === 'ledger' && last?.name === 'ledger') last.sql += sql + '\n;\n'
+    else files.push({ name, sql: sql + '\n;\n' })
+  }
+  return files.map((file, i) => ({ name: `${String(i + 1).padStart(4, '0')}_${file.name}.sql`, sql: file.sql }))
+}
+async function writeMigrations(directory: string, statements: readonly { sql: string; name: string }[]) {
+  for (const file of migrationFiles(statements)) await writeFile(join(directory, file.name), file.sql)
+}
 export function compare(expected: ReturnType<typeof snapshot>, actual: ReturnType<typeof snapshot>) {
   const diffs: unknown[] = []
   for (const name of new Set([...expected.map(r => r.name), ...actual.map(r => r.name)])) {
@@ -90,9 +105,7 @@ export async function applyDisposable(bundle: Bundle, prepared: Prepared, expect
     if (number > 9999) throw new WorkflowError('migration_limit', 'Migration number exceeds four digits')
     const proposal = { name: `${String(number).padStart(4, '0')}_proposal.sql`, sql: prepared.sql, syntheticRevision: prepared.target.revision }
     if (prepared.composition) {
-      for (const [i, statement] of prepared.composition.statements.entries()) {
-        await writeFile(join(migrations, `${String(i + 1).padStart(4, '0')}_${statement.name}.sql`), statement.sql + '\n;\n')
-      }
+      await writeMigrations(migrations, prepared.composition.statements)
     } else {
       // Capture domain SQL and the deployment-owned migration batches, including
       // the legacy Model B repair, then execute those exact bytes in D1.
@@ -103,9 +116,7 @@ export async function applyDisposable(bundle: Bundle, prepared: Prepared, expect
         await replayInstance(db, [...bundle.migrations, proposal], engine, { mode: 'synthetic', record })
         if (!usesBaseline(bundle.config)) await replayLegacyMigrations(db, engine, record)
       } finally { db.close() }
-      for (const [i, statement] of statements.entries()) {
-        await writeFile(join(migrations, `${String(i + 1).padStart(4, '0')}_${statement.name}.sql`), statement.sql + '\n;\n')
-      }
+      await writeMigrations(migrations, statements)
     }
     const config = join(scratch, 'wrangler.json')
     await writeFile(config, JSON.stringify({ name: 'workbase-mcp-disposable', compatibility_date: '2026-08-01',

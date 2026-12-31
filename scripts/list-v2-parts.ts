@@ -11,7 +11,8 @@ import { join, resolve } from 'node:path'
 const starts = [
   { file: 'list-v2-acceptance.spec.ts', title: '' }, // baseline fixture, set up by the file
   { file: 'list-v2-acceptance.spec.ts', title: '#265 tabs reveal' }, // same fixture, second half
-  { file: 'list-v2-acceptance.spec.ts', title: 'Export multi-page runtime › ' }, // seeds the multi-page fixture used until the end of the file
+  { file: 'list-v2-acceptance.spec.ts', title: 'Export multi-page runtime › ' }, // seeds the multi-page fixture used by the tests after it
+  { file: 'list-v2-acceptance.spec.ts', title: 'UI4 B10 multi-page 453 display supplement › ' }, // seeds the same fixture again, like every suite after it
 ]
 export const partCount = starts.length
 
