@@ -33,9 +33,10 @@ budget (`perf-regression-tripped` lines) and uploads `d1-rows-read-*` (`perf-rep
 
 ## Baseline
 
-Measured in the Workers test pool (local D1) on `wr/427` with `main` merged, recorded in Clarification 2 of
-issue #427. The CI artifact holds the values for the exact revision under test. Returned page rows follow from
-the fixture; the report prints them as `resultRows`.
+Measured in the Workers test pool (local D1) on the synthetic fixture. Values come from the `d1-rows-read-1`
+artifact of [SDK CI run 52888686919](https://github.com/jakubknejzlik/workbase-sdk/actions/runs/52888686919)
+(head `37a0a322`), which confirmed the rows read and statements recorded earlier. The CI artifact of each run
+holds the values for the exact revision under test.
 
 | Operation | rows_read @100 | rows_read @1000 | returned @100 / @1000 | statements | call volume |
 | --- | --- | --- | --- | --- | --- |
@@ -45,35 +46,29 @@ the fixture; the report prints them as `resultRows`.
 | `list-search` | 100 | 141 | 15 / 20 | 1 | per search request |
 | `list-total` | 121 | 1021 | 20 / 20 | 2 | per list view that shows a total |
 | `dashboard-count-by-status` | 106 | 1006 | 1 / 1 | 2 | per widget per dashboard load |
-| `scheduled-relay-poll` | 2 | 2 | see report | 5 | 288 per day per environment |
+| `scheduled-relay-poll` | 2 | 2 | 3 / 3 | 5 | 288 per day per environment |
 
 `list-total` and `dashboard-count-by-status` read the whole filtered table, so they are the first to watch as
 data grows. Interactive call volume depends on users; no production telemetry was collected for this baseline.
 
 ## Background polling and scheduled reads
 
-Baselines from [SDK CI run 52803740603](https://github.com/jakubknejzlik/workbase-sdk/actions/runs/52803740603)
-(head `05a1088a`), which also confirmed the seven baselines above
-unchanged. Rows read and statements are identical at 100 and 1000 rows. Each has an explicit budget by the
-same rule (baseline plus 20 %, at least 2 rows) and must not grow with domain data. Rows returned by D1 across
-all statements of each background path (`resultRows`) are in the CI report; they are not yet recorded here.
+Baselines from the same [SDK CI run 52888686919](https://github.com/jakubknejzlik/workbase-sdk/actions/runs/52888686919).
+Rows read, returned rows and statements are identical at 100 and 1000 rows. Returned rows (`resultRows`) are
+summed across all statements of the path. Each path has an explicit budget by the same rule (baseline plus
+20 %, at least 2 rows) and must not grow with domain data. The pending-work paths are measured with a synthetic
+one-step workflow registered by the test.
 
-| Report name | rows_read @100 / @1000 | statements | budget | Code path | Call volume |
-| --- | --- | --- | --- | --- | --- |
-| `poll-organization` | 9 / 9 | 5 | 11 | `useOrganization` (`packages/frontend-console/src/api/queries.ts`) → `GET /me?scope=organization` | every 2 s per visible tab |
-| `poll-capabilities` | 9 / 9 | 5 | 11 | `useCapabilities` (same file) → `GET /o/:org/capabilities` | every 30 s per visible tab |
-| `poll-console-model` | 9 / 9 | 5 | 11 | `useRuntimeModel` (`packages/frontend-console/src/api/runtime-model.ts`) → `GET /o/:org/console-model` | every 30 s per visible tab |
-| `scheduled-cron-tick` | 18 / 18 | 10 | 22 | `runWorkflows` (`packages/core/src/workflow-runtime.ts`) and `scheduledRelay` (`packages/core/src/relay.ts`: webhook dispatch, audit relay, `relayMetrics`), idle | 288 per day per environment |
-| `queue-consume-event` | 0 / 0 | 1 | 2 | `consumeEvents` (`packages/core/src/event-delivery.ts`), already cleaned-up event | per queued audit event |
-
-These paths are also measured at both sizes, with a synthetic one-step workflow registered by the test. They
-have no baseline or budget yet (to be filled in from the CI artifact); only the no-growth check applies.
-
-| Report name | rows_read @100 / @1000 | Code path | Call volume |
-| --- | --- | --- | --- |
-| `workflow-detail-poll` | pending CI | `useWorkflowPolling` (`packages/frontend-console/src/api/workflows.ts`) → `GET /workflows/:id`, pending run | every 3 s while an unfinished run is open in a visible tab |
-| `cron-tick-pending` | pending CI | `scheduledRelay` with one due workflow run, webhook delivery and audit event | 288 per day per environment, depending on pending work |
-| `queue-consume-pending` | pending CI | `consumeEvents` delivering an outbox row | per queued audit event |
+| Report name | rows_read @100 / @1000 | returned @100 / @1000 | statements | budget | Code path | Call volume |
+| --- | --- | --- | --- | --- | --- | --- |
+| `poll-organization` | 9 / 9 | 4 / 4 | 5 | 11 | `useOrganization` (`packages/frontend-console/src/api/queries.ts`) → `GET /me?scope=organization` | every 2 s per visible tab |
+| `poll-capabilities` | 9 / 9 | 4 / 4 | 5 | 11 | `useCapabilities` (same file) → `GET /o/:org/capabilities` | every 30 s per visible tab |
+| `poll-console-model` | 9 / 9 | 4 / 4 | 5 | 11 | `useRuntimeModel` (`packages/frontend-console/src/api/runtime-model.ts`) → `GET /o/:org/console-model` | every 30 s per visible tab |
+| `scheduled-cron-tick` | 18 / 18 | 3 / 3 | 10 | 22 | `runWorkflows` (`packages/core/src/workflow-runtime.ts`) and `scheduledRelay` (`packages/core/src/relay.ts`: webhook dispatch, audit relay, `relayMetrics`), idle | 288 per day per environment |
+| `queue-consume-event` | 0 / 0 | 0 / 0 | 1 | 2 | `consumeEvents` (`packages/core/src/event-delivery.ts`), already cleaned-up event | per queued audit event |
+| `workflow-detail-poll` | 17 / 17 | 10 / 10 | 11 | 21 | `useWorkflowPolling` (`packages/frontend-console/src/api/workflows.ts`) → `GET /workflows/:id`, pending run | every 3 s while an unfinished run is open in a visible tab |
+| `cron-tick-pending` | 91 / 91 | 20 / 20 | 62 | 110 | `scheduledRelay` with one due workflow run, webhook delivery and audit event | 288 per day per environment, depending on pending work |
+| `queue-consume-pending` | 5 / 5 | 2 / 2 | 4 | 7 | `consumeEvents` delivering an outbox row | per queued audit event |
 
 Not measured: cron work with expired capacity holds, and larger pending backlogs. `useBuild` polls the
 `/build.json` asset every 30 s.
@@ -93,7 +88,7 @@ Production configuration is out of scope for this change. To enable:
    Analytics check (`d1AnalyticsAdaptiveGroups`, `sum { rowsRead }`, dimension `databaseId`) comparing the
    daily total to the trailing 7-day median.
 4. Thresholds (starting point, adjust from the baseline): warn at 1.5× the trailing 7-day median daily rows
-   read, page at 3×, or any single hour above 5× its median.
+   read and page at 3×.
 5. Responder: the Workbase SDK maintainer on call (repository owner). First step on a signal: filter the
    `query` log events by `rowsRead` / `resultRows` to find the operation, then `EXPLAIN QUERY PLAN`.
 6. Verify the hosted signal as described below. Not performed in this PR (no Cloudflare access): the operator

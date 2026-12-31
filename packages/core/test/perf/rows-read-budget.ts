@@ -1,6 +1,6 @@
 import type { QueryLog } from '../../src/query/executor'
 
-export type BackgroundOperation = 'poll-organization' | 'poll-capabilities' | 'poll-console-model' | 'scheduled-cron-tick' | 'queue-consume-event'
+export type BackgroundOperation = 'poll-organization' | 'poll-capabilities' | 'poll-console-model' | 'scheduled-cron-tick' | 'queue-consume-event' | 'workflow-detail-poll' | 'cron-tick-pending' | 'queue-consume-pending'
 export type Operation = 'list-first-page' | 'list-relation-labels' | 'list-filtered' | 'list-search' | 'list-total' | 'dashboard-count-by-status' | 'scheduled-relay-poll' | BackgroundOperation
 /** Small and larger synthetic fixtures (job rows). */
 export const SIZES = [100, 1000] as const
@@ -24,12 +24,15 @@ export const BASELINE: Record<Operation, Record<Size, number>> = {
   'list-total': { 100: 121, 1000: 1021 },
   'dashboard-count-by-status': { 100: 106, 1000: 1006 },
   'scheduled-relay-poll': { 100: 2, 1000: 2 },
-  // SDK CI run 52803740603 (head 05a1088a).
+  // Background paths: SDK CI run 52888686919 (head 37a0a322).
   'poll-organization': { 100: 9, 1000: 9 },
   'poll-capabilities': { 100: 9, 1000: 9 },
   'poll-console-model': { 100: 9, 1000: 9 },
   'scheduled-cron-tick': { 100: 18, 1000: 18 },
   'queue-consume-event': { 100: 0, 1000: 0 },
+  'workflow-detail-poll': { 100: 17, 1000: 17 },
+  'cron-tick-pending': { 100: 91, 1000: 91 },
+  'queue-consume-pending': { 100: 5, 1000: 5 },
 }
 /** Margin over the measurement: 20 %, at least 2 rows. Never raise it or a baseline to hide a regression:
  * inspect EXPLAIN QUERY PLAN first. */

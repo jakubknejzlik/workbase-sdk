@@ -56,7 +56,7 @@ const operations: Record<Exclude<Operation, BackgroundOperation>, () => Promise<
 }
 
 // Remaining background D1 readers: console polls, the cron tick and the queue consumer. All must not grow with
-// domain data; those with a CI-measured baseline must also stay within budget.
+// domain data and must stay within budget.
 
 // Synthetic single-step workflow, so detail polls and pending cron work have a real run to read.
 const perfCreate = defineAtomicOperation({
@@ -103,7 +103,7 @@ async function poll(path: string, config = sample, workflows?: typeof definition
   const after = read()
   return { rowsRead: after.rowsRead - before.rowsRead, statements: after.statements - before.statements, resultRows: after.resultRows - before.resultRows }
 }
-const background: Record<BackgroundOperation | 'workflow-detail-poll' | 'cron-tick-pending' | 'queue-consume-pending', () => Promise<{ rowsRead: number; statements: number; resultRows: number }>> = {
+const background: Record<BackgroundOperation, () => Promise<{ rowsRead: number; statements: number; resultRows: number }>> = {
   'poll-organization': () => poll('/me?scope=organization'),
   'poll-capabilities': () => poll('/o/org-a/capabilities'),
   'poll-console-model': () => poll('/o/org-a/console-model'),
@@ -153,14 +153,14 @@ for (const size of SIZES) describe(`${size} rows`, () => {
   })
 })
 
-it.each(Object.keys(background) as (keyof typeof background)[])('%s stays within any measured budget and does not grow with table size', async name => {
+it.each(Object.keys(background) as (keyof typeof background)[])('%s stays within its budget and does not grow with table size', async name => {
   const reads: number[] = []
   for (const size of SIZES) {
     await seed(size)
     const { rowsRead, statements, resultRows } = await background[name]()
     expect(statements).toBeGreaterThan(0)
     report(name, size, rowsRead, resultRows, statements)
-    if (name in BASELINE) assertWithinBudget(name as BackgroundOperation, size, { rowsRead, statementCount: statements, resultRows } as QueryLog)
+    assertWithinBudget(name, size, { rowsRead, statementCount: statements, resultRows } as QueryLog)
     reads.push(rowsRead)
   }
   expect(reads[1], `rows_read ${reads.join(' -> ')}`).toBeLessThanOrEqual(reads[0] * 1.5 + 10)
@@ -184,6 +184,9 @@ it('keeps every budget within a small margin of its measured baseline', () => {
   expect(() => assertWithinBudget('poll-organization', 100, { rowsRead: 12 } as QueryLog)).toThrow(/rows-read budget/)
   expect(() => assertWithinBudget('scheduled-cron-tick', 1000, { rowsRead: 23 } as QueryLog)).toThrow(/rows-read budget/)
   expect(() => assertWithinBudget('queue-consume-event', 1000, { rowsRead: 3 } as QueryLog)).toThrow(/rows-read budget/)
+  expect(() => assertWithinBudget('workflow-detail-poll', 100, { rowsRead: 22 } as QueryLog)).toThrow(/rows-read budget/)
+  expect(() => assertWithinBudget('cron-tick-pending', 1000, { rowsRead: 111 } as QueryLog)).toThrow(/rows-read budget/)
+  expect(() => assertWithinBudget('queue-consume-pending', 100, { rowsRead: 8 } as QueryLog)).toThrow(/rows-read budget/)
 })
 
 it('trips the budget on a deliberate regression (unindexed scan, constant result size)', async () => {
