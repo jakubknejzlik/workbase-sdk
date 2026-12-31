@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkListV2Evidence } from './check-list-v2-evidence'
@@ -9,6 +9,13 @@ type Results = { suites: Suite[]; errors: unknown[]; stats: Record<string, numbe
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 /** Files that every part writes under the same name. Playwright output stays in the part's own directory. */
 const perPart = new Set(['manifest.json', 'results.json', 'measure.json', 'part.json', 'part-tests.txt', 'playwright-report', 'test-results'])
+
+/** Copy into a tree that other parts also fill. Bun's recursive cpSync rejects an existing directory, so only files are compared. */
+function addFiles(source: string, destination: string) {
+  if (!statSync(source).isDirectory()) return cpSync(source, destination, { force: false, errorOnExist: true })
+  mkdirSync(destination, { recursive: true })
+  for (const entry of readdirSync(source)) addFiles(join(source, entry), join(destination, entry))
+}
 
 /** Titles of the tests that really ran: a listed test without a result does not count. */
 function executed(suites: Suite[], path: string[] = []): string[] {
@@ -32,7 +39,7 @@ export function mergeListV2Evidence(source: string, destination: string) {
       all ??= info.all
       if (!isDeepStrictEqual(info.all, all)) throw new Error('parts were split from different test lists')
       for (const entry of readdirSync(directory)) {
-        if (!perPart.has(entry)) cpSync(join(directory, entry), join(destination, entry), { recursive: true, force: false, errorOnExist: true })
+        if (!perPart.has(entry)) addFiles(join(directory, entry), join(destination, entry))
         else if (entry !== 'manifest.json') cpSync(join(directory, entry), join(destination, `part-${part}`, entry), { recursive: true })
       }
       // The last part writes the final measurements, as in a serial run.
@@ -54,7 +61,7 @@ export function mergeListV2Evidence(source: string, destination: string) {
     } catch (error) { failures.push(`part ${part}: ${error instanceof Error ? error.message : String(error)}`) }
   }
   // Overflow hint and shared parity ran in their own job; only shared parity writes files.
-  try { cpSync(join(source, 'list-v2-extras'), destination, { recursive: true, force: false, errorOnExist: true }) } catch (error) { failures.push(`extras: ${error instanceof Error ? error.message : String(error)}`) }
+  try { addFiles(join(source, 'list-v2-extras'), destination) } catch (error) { failures.push(`extras: ${error instanceof Error ? error.message : String(error)}`) }
   writeFileSync(join(destination, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
   writeFileSync(join(destination, 'results.json'), JSON.stringify(merged, null, 2) + '\n')
   const counts = new Map<string, number>()

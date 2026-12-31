@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -52,7 +53,10 @@ it('reads the Playwright listing and rejects an incomplete or ambiguous one', ()
   expect(() => parseListing([line(all[0]), line(all[0]), 'Total: 2 tests in 1 file'].join('\n'))).toThrow('duplicate')
 })
 it('merges all parts and the extras into one verified tree', () => {
-  expect(mergeListV2Evidence(source, destination)).toEqual({ tests: all.length, captures: partCount, matched: partCount })
+  // Two parts and the extras share a directory. CI runs the script with Bun, whose copy differs from Node's.
+  for (const part of [1, 2]) { const shared = join(source, `list-v2-part-${part}/shared-parity`); mkdirSync(shared); writeFileSync(join(shared, `${part}.png`), 'parity') }
+  const output = execFileSync('bun', ['scripts/merge-list-v2-evidence.ts', source, destination], { encoding: 'utf8', stdio: 'pipe' })
+  expect(JSON.parse(output)).toEqual({ tests: all.length, captures: partCount, matched: partCount })
   const read = (name: string) => JSON.parse(readFileSync(join(destination, name), 'utf8'))
   expect(Object.keys(read('manifest.json').checks).sort()).toEqual([...all].sort())
   expect(read('results.json').stats).toEqual({ expected: all.length, startTime: 'now' })
@@ -67,6 +71,7 @@ it.each<[string, () => void, string]>([
   ['another commit', () => writePart(2, all.slice(3, 5), undefined, { provenance: { run: { commit: 'def' } } }), 'another commit'],
   ['conflicting evidence', () => writePart(2, all.slice(3, 5), undefined, { checks: { [all[1]]: { status: 'failed' } } }), 'differs from an earlier part'],
   ['a changed capture', () => writeFileSync(join(source, 'list-v2-part-3/3.png'), 'changed'), 'SHA-256 mismatch'],
+  ['a file written by two parts', () => { for (const part of [1, 2]) writeFileSync(join(source, `list-v2-part-${part}/same.png`), String(part)) }, 'part 2:'],
   ['missing extras', () => rmSync(join(source, 'list-v2-extras'), { recursive: true }), 'extras:'],
 ])('rejects %s', (_name, change, message) => {
   change()
