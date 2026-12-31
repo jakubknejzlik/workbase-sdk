@@ -19,6 +19,11 @@ For any UI pattern that is not already approved:
    approval and the approved reference link in the pattern record so subsequent
    briefs and reviews can identify the approved design.
 
+   Up to and including 2027-01-14 the
+   [trial in AGENTS.md](../../AGENTS.md#trial-without-owner-approvals-until-2027-01-14)
+   replaces this approval. Steps 1 and 2, the pattern record and section B still
+   apply.
+
 The later draft comments in #222 proposing to replace routine owner approval do
 not supersede this requirement.
 

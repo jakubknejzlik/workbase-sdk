@@ -27,6 +27,21 @@ Publish a security fix as soon as these gates pass. If any condition is not met,
 the owner approves the release. Never move a published tag or replace a published
 version: fix a bad release with the next patch.
 
+## Trial: all releases until 2027-01-14
+
+The owner approved a trial on 2026-12-31. Up to and including 2027-01-14 a minor
+or breaking release needs no owner approval when the last three conditions above
+are met and:
+
+- the version matches the content: a new feature or a breaking change raises at
+  least the minor version while the SDK is below 1.0;
+- `CHANGELOG.md` lists every new feature and breaking change, with migration
+  notes for the breaking ones.
+
+During the trial the independent visual reviewer also replaces owner visibility
+of the screenshots for these releases. The maintainer reports each release to the
+owner after publication.
+
 ## Candidate scope
 
 Start at main `1554698fbc1dbfc132fde1f70de1ebde9dbed366` (SDK 0.4.1).

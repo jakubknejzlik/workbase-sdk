@@ -26,6 +26,23 @@ Stop and ask one question when the work needs any of these:
 - deleting or irreversibly rewriting stored data;
 - publishing a public demo.
 
+### Trial without owner approvals, until 2027-01-14
+
+The owner approved a trial on 2026-12-31. Up to and including 2027-01-14, agents
+decide these without asking:
+
+- a new UI pattern: choose the simplest one that fits, record the interaction
+  flow and the whole-page reference in the pattern record, and list the choice in
+  the PR under "Decisions made";
+- a breaking change of the public API, with migration notes in `CHANGELOG.md`;
+- a minor or breaking release, under the conditions in
+  [release.md](docs/sdk/release.md#trial-all-releases-until-2027-01-14).
+
+The other items in the list above stay reserved for the owner, and so does a
+change of the direction of the product. CI, independent review and the
+independent visual verdict stay mandatory. After 2027-01-14 the list above
+applies in full again unless the owner extends the trial.
+
 ## Merging
 
 - A change merges after green required CI and an independent approval of the
