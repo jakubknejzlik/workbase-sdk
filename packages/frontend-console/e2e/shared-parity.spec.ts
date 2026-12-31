@@ -310,7 +310,13 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
         const boxes = [...document.querySelectorAll('thead tr, tbody tr')].slice(0, 4).map(row => {
           const input = row.querySelector('input[type="checkbox"]')!, box = input.getBoundingClientRect()
           const range = document.createRange(); range.selectNodeContents(row.children[1])
-          return { width: box.width, height: box.height, offset: middle(input) - (range.getBoundingClientRect().top + range.getBoundingClientRect().height / 2) }
+          const cell = input.closest('th, td')!, cellBox = cell.getBoundingClientRect(), padding = getComputedStyle(cell)
+          // Size alone hides clipping: the box must fit the cell's content width, and no wrapper may cut it.
+          const clipped = [...(function* () { for (let node = input.parentElement!; node !== cell.parentElement; node = node.parentElement!) yield node })()].filter(node => {
+            const outer = node.getBoundingClientRect()
+            return getComputedStyle(node).overflowX !== 'visible' && (outer.left > box.left || outer.right < box.right || outer.top > box.top || outer.bottom < box.bottom)
+          }).length
+          return { clipped, left: box.left - cellBox.left - parseFloat(padding.paddingLeft), right: cellBox.right - parseFloat(padding.paddingRight) - box.right, width: box.width, height: box.height, offset: middle(input) - (range.getBoundingClientRect().top + range.getBoundingClientRect().height / 2) }
         })
         const color = (node: Element) => getComputedStyle(node).color
         const sorted = document.querySelector('th[aria-sort="ascending"] button')!, unsorted = document.querySelector('th:not([aria-sort="ascending"]) button')!
@@ -322,21 +328,23 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
       })
       await evidence(info, `controls-${language}-${width}`, measured)
       const desktop = width >= 768
-      expect(measured.actions, 'Import and Add').toEqual(Array(2).fill({ fontSize: desktop ? '12px' : '14px', borderRadius: '10px' }))
+      expect(measured.actions, 'Import and Add').toEqual(Array(2).fill({ fontSize: desktop ? '12px' : '14px', borderRadius: '9px' }))
       expect(measured.inputs.length, 'search and quick filter').toBeGreaterThanOrEqual(1)
-      for (const input of measured.inputs) expect.soft(input, 'toolbar input').toEqual({ fontSize: desktop ? '12px' : '16px', borderRadius: '10px' })
+      for (const input of measured.inputs) expect.soft(input, 'toolbar input').toEqual({ fontSize: desktop ? '12px' : '16px', borderRadius: '9px' })
       expect(measured.buttons.length, 'toolbar buttons').toBeGreaterThanOrEqual(3)
-      for (const button of measured.buttons) expect.soft(button.borderRadius, 'toolbar button radius').toBe('10px')
+      for (const button of measured.buttons) expect.soft(button.borderRadius, 'toolbar button radius').toBe('9px')
       expect(measured.boxes).toHaveLength(4)
       for (const box of measured.boxes) {
         expect.soft([box.width, box.height], 'row checkbox size').toEqual([16, 16])
+        expect.soft(box.clipped, 'row checkbox is not clipped').toBe(0)
+        expect.soft(Math.min(box.left, box.right), 'row checkbox fits inside the cell').toBeGreaterThanOrEqual(-.5)
         expect.soft(Math.abs(box.offset), 'row checkbox is centred on the text').toBeLessThanOrEqual(1)
       }
       expect.soft(measured.header, 'table header background').toEqual(['rgb(246, 247, 253)'])
       expect.soft(measured.sorted, 'sorted column is emphasised').toBe(measured.foreground)
       expect.soft(measured.unsorted, 'other columns stay quiet').not.toBe(measured.foreground)
       await noPageOverflow(page, 'list')
-      if (width === 1440 || width === 390) await screenshot(page, info, `list-controls-${language}-${width}`)
+      if (width !== 1280) await screenshot(page, info, `list-controls-${language}-${width}`)
     })
   })
 
