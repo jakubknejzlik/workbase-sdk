@@ -1,9 +1,25 @@
 #!/usr/bin/env bun
 /** Tags a merged patch release commit after its green push CI and starts release.yml. It publishes nothing itself. */
-import { api, checked, nextPatch, pullRequestsOf, releaseBranch, releasePackages, runIn, versionAt, type Runner } from './lib/release-automation'
+import { api, checked, marker, nextPatch, pullRequestsOf, releaseBranch, releasePackages, runIn, versionAt, type Runner } from './lib/release-automation'
+import { commitsSince, isPublishedPath } from './release-prepare'
 
 type Run = { head_branch: string; status: string; conclusion: string | null; run_number: number }
 export type Outcome = { status: 'skipped' | 'started' | 'exists'; message: string }
+/** Stops when the merged commit holds published changes that the release PR was not planned with. */
+function assertMergedAsPlanned(runner: Runner, repository: string, head: string, sha: string) {
+  // The API still returns the head commit after its branch is deleted.
+  const planned = api<{ message: string; parents: { sha: string }[] }>(runner, `repos/${repository}/git/commits/${head}`)
+  const recover = 'No tag was created. Revert the release commit on main, then run prepare again.'
+  const base = planned.parents[0]?.sha
+  if (!planned.message.includes(marker) || !base) throw new Error(`Release PR head ${head} was not made by the release automation. ${recover}`)
+  if (runner('git', ['merge-base', '--is-ancestor', base, `${sha}^`]).status !== 0) throw new Error(`Planned base ${base} is not in the history of ${sha}. ${recover}`)
+  const unplanned = commitsSince(runner, base, `${sha}^`).filter(commit => commit.files.some(isPublishedPath))
+  if (unplanned.length) {
+    const names = unplanned.map(commit => `${commit.sha} ${commit.message.split('\n')[0]}`).join('\n')
+    throw new Error(`main moved after the release was planned; these commits change published paths:\n${names}\n${recover}`)
+  }
+}
+
 export function publishRelease(options: { runner: Runner; repository: string; sha: string; log?: (line: string) => void }): Outcome {
   const { runner, repository, sha, log = console.log } = options
   const done = (status: Outcome['status'], message: string): Outcome => { log(message); return { status, message } }
@@ -32,6 +48,7 @@ export function publishRelease(options: { runner: Runner; repository: string; sh
     const target = ref.object.type === 'tag' ? api<{ object: Target }>(runner, `${repo}/git/tags/${ref.object.sha}`).object : ref.object
     if (target.sha !== sha) throw new Error(`Tag ${tag} already exists on ${target.sha}; a published version is never replaced`)
   } else {
+    assertMergedAsPlanned(runner, repository, release.headRefOid, sha)
     api(runner, `${repo}/git/refs`, { ref: `refs/tags/${tag}`, sha })
     log(`Created tag ${tag} on ${sha}`)
   }

@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 /** Opens or updates the single patch release PR. It never tags or publishes. */
 import { docNames } from '../packages/mcp/src/doc-manifest'
-import { api, checked, nextPatch, parseVersion, pullRequestsOf, releaseBranch, releasePackages, runIn, versionAt, type PullRequest, type Runner } from './lib/release-automation'
+import { api, checked, marker, nextPatch, parseVersion, pullRequestsOf, releaseBranch, releasePackages, runIn, versionAt, type PullRequest, type Runner } from './lib/release-automation'
 
-const marker = 'Release-Automation: patch'
 const publishedRoots = /^(?:packages\/(?:core|plugins|mcp|ui|console-generated|frontend-console)\/|patches\/|bun\.lock$|LICENSE$)/
 const unpublished = /(?:^|\/)(?:test|tests|__tests__|fixtures|e2e|examples)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:playwright|vitest)[^/]*\.config\.ts$/
 const renderedUi = /^packages\/(?:ui|console-generated|frontend-console|plugins\/console\/ui)\/(?:.*\/)?[^/]+\.(?:tsx|css|html)$/
@@ -13,8 +12,8 @@ export function isPublishedPath(path: string): boolean {
 }
 
 export type Commit = { sha: string; message: string; files: string[] }
-export function commitsSince(runner: Runner, tag: string): Commit[] {
-  const output = checked(runner, 'git', ['log', '--reverse', '--diff-merges=first-parent', '--no-renames', '--name-only', '--format=%x01%H%x00%B%x00', `${tag}..HEAD`])
+export function commitsSince(runner: Runner, from: string, to = 'HEAD'): Commit[] {
+  const output = checked(runner, 'git', ['log', '--reverse', '--diff-merges=first-parent', '--no-renames', '--name-only', '--format=%x01%H%x00%B%x00', `${from}..${to}`])
   return output.split('\x01').filter(Boolean).map(entry => {
     const [sha, message, files] = entry.split('\x00')
     return { sha, message: message.trim(), files: files.split('\n').filter(Boolean) }
@@ -37,6 +36,13 @@ export function marks(commit: Commit, pullRequests: PullRequest[]): string[] {
     }
   }
   return [...found]
+}
+
+const bugLabel = /^(?:type:\s*)?bug$/i
+/** An explicit statement that the change is a fix. A missing breaking or feature mark is not one. */
+function hasFixSignal(pullRequests: PullRequest[]): boolean {
+  return pullRequests.some(pr => [pr, ...pr.closingIssuesReferences.nodes]
+    .some(item => /^fix(?:\([^)]*\))?:/i.test(item.title) || item.labels.nodes.some(({ name }) => bugLabel.test(name))))
 }
 
 const unreleasedHeading = /^## Unreleased[ \t]*\n/m
@@ -121,12 +127,16 @@ export function planRelease(options: { runner: Runner; repository?: string; date
 
 type ReleasePlan = Extract<Plan, { kind: 'release' }>
 const quoted = (title: string) => `\`${title.replaceAll('`', "'")}\``
+const changeLine = (commit: ReleasePlan['commits'][number]) => {
+  const refs = commit.pullRequests.map(pr => `#${pr.number}`).join(', ') || 'no PR found'
+  return `- ${refs} ${commit.sha} ${quoted(commit.message.split('\n')[0])}`
+}
+const unclassified = (plan: ReleasePlan) => plan.commits.filter(commit => commit.files.some(isPublishedPath) && !hasFixSignal(commit.pullRequests))
 export function describePlan(plan: ReleasePlan): string {
-  const changes = plan.commits.map(commit => {
-    const refs = commit.pullRequests.map(pr => `#${pr.number}`).join(', ') || 'no PR found'
-    return `- ${refs} ${commit.sha} ${quoted(commit.message.split('\n')[0])}`
-  })
-  return [`Planned version: ${plan.version} (previous sdk-v${plan.previous}, main ${plan.base})`, '', '## Included changes', '', ...changes,
+  const changes = plan.commits.map(changeLine), unknown = unclassified(plan)
+  const check = unknown.length ? ['', '## Unclassified changes', '', 'No `fix:` title or `bug` label says that these are fixes:', '',
+    ...unknown.map(changeLine), '', '- [ ] Each unclassified change above is only a fix.'] : []
+  return [`Planned version: ${plan.version} (previous sdk-v${plan.previous}, main ${plan.base})`, '', '## Included changes', '', ...changes, ...check,
     '', '## Changed files', '', ...[...plan.files.keys()].map(path => `- ${path}`)].join('\n')
 }
 export const releaseBody = (plan: ReleasePlan) => `${describePlan(plan)}
@@ -156,7 +166,10 @@ export function prepareRelease(options: { runner: Runner; repository?: string; d
   if (dryRun) {
     log(describePlan(plan))
     if (options.offline) log('\nOffline: pull request and issue labels were not checked.')
-    log(`\n${refusal || 'No breaking or feature mark found.'}\nDry run: nothing was written or pushed.`)
+    const verdict = unclassified(plan).length
+      ? 'No breaking or feature mark was found, but that does not prove a patch: check that each change listed under "Unclassified changes" is only a fix.'
+      : 'Every change to the published packages has a fix signal and none is marked as breaking or as a feature.'
+    log(`\n${refusal || verdict}\nDry run: nothing was written or pushed.`)
     return { status: 'none', message: refusal || 'dry run' }
   }
   if (refusal) throw new Error(refusal)

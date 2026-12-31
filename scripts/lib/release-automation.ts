@@ -9,6 +9,8 @@ export const runIn = (cwd: string): Runner => (command, args, input) => {
 }
 export const releaseBranch = 'release/patch'
 export const releasePackages = ['core', 'plugins', 'mcp'] as const
+/** In the message of every commit that prepare makes. */
+export const marker = 'Release-Automation: patch'
 
 export function checked(runner: Runner, command: string, args: string[], input?: string): string {
   const result = runner(command, args, input)
@@ -21,12 +23,12 @@ export function api<T>(runner: Runner, path: string, body?: object, method = 'PO
 }
 export type Label = { name: string }
 export type PullRequest = {
-  number: number; title: string; merged: boolean; baseRefName: string; headRefName: string; isCrossRepository: boolean
+  number: number; title: string; merged: boolean; baseRefName: string; headRefName: string; headRefOid: string; isCrossRepository: boolean
   mergeCommit: { oid: string } | null
   labels: { nodes: Label[] }
   closingIssuesReferences: { nodes: { number: number; title: string; labels: { nodes: Label[] } }[] }
 }
-const pullRequestQuery = `query($owner:String!,$name:String!,$oid:GitObjectID!){repository(owner:$owner,name:$name){object(oid:$oid){... on Commit{associatedPullRequests(first:10){nodes{number title merged baseRefName headRefName isCrossRepository mergeCommit{oid} labels(first:50){nodes{name}} closingIssuesReferences(first:20){nodes{number title labels(first:50){nodes{name}}}}}}}}}}`
+const pullRequestQuery = `query($owner:String!,$name:String!,$oid:GitObjectID!){repository(owner:$owner,name:$name){object(oid:$oid){... on Commit{associatedPullRequests(first:10){nodes{number title merged baseRefName headRefName headRefOid isCrossRepository mergeCommit{oid} labels(first:50){nodes{name}} closingIssuesReferences(first:20){nodes{number title labels(first:50){nodes{name}}}}}}}}}}`
 /** Merged pull requests into main that brought this commit. */
 export function pullRequestsOf(runner: Runner, repository: string, sha: string): PullRequest[] {
   const [owner, name] = repository.split('/')

@@ -93,7 +93,7 @@ function fakeGitHub() {
   return { state, runner }
 }
 const pullRequest = (change: Partial<PullRequest> = {}): PullRequest => ({
-  number: 7, title: 'Handle an empty list', merged: true, baseRefName: 'main', headRefName: 'topic', isCrossRepository: false, mergeCommit: null,
+  number: 7, title: 'Handle an empty list', merged: true, baseRefName: 'main', headRefName: 'topic', headRefOid: 'topic-head', isCrossRepository: false, mergeCommit: null,
   labels: { nodes: [] }, closingIssuesReferences: { nodes: [] }, ...change,
 })
 const prepare = (runner: Runner, options: { dryRun?: boolean; offline?: boolean } = {}) => {
@@ -163,6 +163,26 @@ describe('prepare the patch release PR', () => {
     expect(github.state.writes).toEqual([])
     expect(git('rev-parse', 'HEAD')).toBe(head)
     expect(git('status', '--porcelain')).toBe('')
+  })
+  it('lists published changes without a fix signal as unclassified', () => {
+    const title = fix('Work (#1)'), label = fix('Work (#2)'), issue = fix('Work (#3)'), plain = fix('Work (#4)'), bare = fix('fix: no PR')
+    const outside = commit('ci: faster', { 'note.txt': 'x\n' })
+    const github = fakeGitHub()
+    github.state.pullRequests.set(title, [pullRequest({ title: 'fix(core): empty list' })])
+    github.state.pullRequests.set(label, [pullRequest({ labels: { nodes: [{ name: 'bug' }] } })])
+    github.state.pullRequests.set(issue, [pullRequest({ closingIssuesReferences: { nodes: [{ number: 3, title: 'Broken list', labels: { nodes: [{ name: 'bug' }] } }] } })])
+    github.state.pullRequests.set(plain, [pullRequest()])
+    const dry = prepare(github.runner, { dryRun: true })
+    dry.outcome()
+    prepare(github.runner).outcome()
+    for (const text of [dry.lines.join('\n'), github.state.pulls[0].body]) {
+      const section = text.split('## Unclassified changes')[1].split('## Changed files')[0]
+      for (const sha of [plain, bare]) expect(section).toContain(sha)
+      for (const sha of [title, label, issue, outside]) expect(section).not.toContain(sha)
+      expect(section.match(/- \[ \]/g)).toHaveLength(1)
+    }
+    expect(dry.lines.join('\n')).toContain('does not prove a patch')
+    expect(dry.lines.join('\n')).not.toContain('No breaking or feature mark found')
   })
   it('allows offline only for a dry run', () => {
     fix()
@@ -236,11 +256,14 @@ describe('prepare the patch release PR', () => {
 })
 
 describe('publish a merged patch release', () => {
-  function merged(headRefName = 'release/patch', released = next) {
+  function merged(headRefName = 'release/patch', released = next, { between = () => {}, headMessage = `Release SDK ${released}\n\nRelease-Automation: patch` } = {}) {
+    const base = git('rev-parse', 'HEAD')
+    between()
     const sha = commit(`Release SDK ${released}`, Object.fromEntries(['packages/core/package.json', 'packages/plugins/package.json', 'packages/mcp/package.json', 'packages/core/src/config.ts']
       .map(path => [path, read(path).replace(`"version": "${version}"`, `"version": "${released}"`).replace(`CORE_VERSION = '${version}'`, `CORE_VERSION = '${released}'`)])))
     const github = fakeGitHub()
-    github.state.pullRequests.set(sha, [pullRequest({ headRefName, mergeCommit: { oid: sha } })])
+    github.state.pullRequests.set(sha, [pullRequest({ headRefName, headRefOid: 'release-head', mergeCommit: { oid: sha } })])
+    github.state.commits.set('release-head', { message: headMessage, parents: [{ sha: base }] })
     const ci = (status: string, conclusion: string | null, run_number = 1) =>
       github.state.runs.push({ workflow: 'ci.yml', head_branch: 'main', head_sha: sha, event: 'push', status, conclusion, run_number })
     const publish = () => publishRelease({ runner: github.runner, repository, sha, log: () => {} })
@@ -272,6 +295,29 @@ describe('publish a merged patch release', () => {
     ci('completed', 'success'); github.state.refs.set(`refs/tags/sdk-v${next}`, sha)
     expect(publish().status).toBe('started')
     expect(github.state.writes).toEqual([expect.stringContaining('dispatch release.yml')])
+  })
+  it('publishes when main moved only outside the published paths', () => {
+    const { github, ci, publish } = merged('release/patch', next, { between: () => { commit('feat: tooling', { 'scripts/a.ts': 'export {}\n' }) } })
+    ci('completed', 'success')
+    expect(publish().status).toBe('started')
+    expect(github.state.refs.has(`refs/tags/sdk-v${next}`)).toBe(true)
+  })
+  const stopped = ({ github, publish }: ReturnType<typeof merged>, ...messages: string[]) => {
+    for (const message of messages) expect(publish).toThrow(message)
+    expect(github.state.writes).toEqual([])
+    expect(github.state.refs.has(`refs/tags/sdk-v${next}`)).toBe(false)
+    expect(github.state.runs.filter(run => run.workflow === 'release.yml')).toEqual([])
+  }
+  it.each(['fix: unmarked (#8)', 'feat: add a filter (#8)'])('stops when main moved with the published change %j', message => {
+    let moved = ''
+    const release = merged('release/patch', next, { between: () => { moved = fix(message) } })
+    release.ci('completed', 'success')
+    stopped(release, 'main moved after the release was planned', `${moved} ${message}`, 'Revert the release commit')
+  })
+  it('stops when the release PR head has no automation marker', () => {
+    const release = merged('release/patch', next, { headMessage: 'by hand' })
+    release.ci('completed', 'success')
+    stopped(release, 'was not made by the release automation')
   })
   it('never moves an existing tag', () => {
     const { github, ci, publish } = merged()

@@ -32,8 +32,11 @@ and SHA. It then starts `ci.yml` on that branch.
 It refuses a patch when a change in the published packages is marked as breaking
 or as a feature: a `feat:` or `!:` title, a `BREAKING CHANGE:` footer, a
 `breaking`, `feature` or `enhancement` label on the PR or the issue it closes, or
-such a mark under `Unreleased` in the changelog. An unmarked change is not
-detected; the reviewer of the release PR checks the
+such a mark under `Unreleased` in the changelog. A missing mark is not proof of a
+patch: every change to the published packages without a `fix:` title or a `bug`
+label on its PR or closing issue is listed under "Unclassified changes", with one
+checkbox to confirm that each is only a fix. The reviewer of the release PR
+checks them and the
 [standing approval](#patch-releases-standing-owner-approval) conditions. Merging
 the release PR is the decision to publish.
 
@@ -46,6 +49,12 @@ the workflow token starts no workflow, so the dispatch is needed. `release.yml`
 installs the checked archives into a clean consumer before it publishes. An
 existing tag is never moved, and an existing `release.yml` run for the tag is not
 started again.
+
+Before it creates the tag, publish compares the plan with the merge. It stops,
+with no tag and no `release.yml` run, when the head commit of the release PR was
+not made by prepare, or when `main` got a commit that changes published paths
+after the release was planned. The message names those commits. Commits outside
+the published paths do not stop it.
 
 Dry run, which writes nothing: dispatch the prepare workflow with `dry_run`, or
 run `GITHUB_REPOSITORY=<owner/name> bun scripts/release-prepare.ts --dry-run`
@@ -69,6 +78,8 @@ Repository settings the maintainer has to provide:
 - CI of the merge commit failed by chance: rerun it; publish follows.
 - It failed for a real reason: revert the release PR. The next prepare run then
   builds a new release that includes the fix.
+- Publish stopped because the merge differs from the plan: revert the release
+  commit on `main`, then run prepare again.
 - Publish itself failed: dispatch the publish workflow with the merge SHA.
 - `release.yml` failed: rerun that run. Published versions are skipped.
 
