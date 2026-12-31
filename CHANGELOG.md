@@ -2,8 +2,43 @@
 
 ## Unreleased
 
+## 0.5.0 — 2026-12-31
+
+Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`. It adds features on top of 0.4.2, so it is not a patch.
+
+### Added
+
+- Import records from CSV in the console: map fields, review every change, then
+  save row by row. (PR #416, #418, #420)
+- Export the current list view or the selected rows to CSV and XLSX. Off by
+  default; a list enables it with `export: true`. (PR #417, #418)
+- Page actions, a detail primary action, two-stack detail layouts, collapsed
+  form sections and widget drilldowns in the console configuration. All are
+  optional. (PR #416, #420)
+- MCP tools `list_docs`, `read_doc` and `capabilities`, and a separate stdio
+  server for agent feedback, started with `workbase-mcp feedback`. (PR #388,
+  #419)
+
+### Changed
+
+- The list toolbar has one View panel for columns, density and saved views.
+  (PR #407, #445)
+- List controls, header alignment, tabs, badges, sidebar, footer and the
+  horizontal-scroll hint follow the shared reference. (PR #436, #440, #446,
+  #453)
+
+### Fixed
+
 - Upgrade ts-query to 0.16.1, which fixes a SQL injection in string values
-  (GHSA-3rf4-m5r7-f72c).
+  (GHSA-3rf4-m5r7-f72c). (PR #442)
+- Keep the relation reads of a record detail within the query budget. (PR #437)
+- Keep an open draft in the list access dialog when the console model
+  refreshes. (PR #398)
+- Resolve a relative `WORKBASE_MCP_STATE_ROOT` once. (PR #387)
+- Keep migration batches with deferred foreign keys in their own file, so a
+  disposable check cannot hide a violation. (PR #454)
+- Remove a duplicate `record` locale key. (PR #390)
 
 ## 0.4.2 — 2026-11-25
 
