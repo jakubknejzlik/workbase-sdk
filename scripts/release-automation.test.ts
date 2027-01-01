@@ -138,7 +138,8 @@ describe('prepare the patch release PR', () => {
     for (const text of [`#7 ${sha}`, `no PR found ${other}`, 'No rendered UI file changed']) expect(github.state.pulls[0].body).toContain(text)
     expect(github.state.writes).toContain(`dispatch ci.yml --repo ${repository} --ref release/patch`)
   })
-  it.each(['packages/ui/src/a.tsx', 'packages/plugins/console/ui/src/react/ref-picker.ts'])('asks for the visual verdict when rendered UI changed in %s', path => {
+  it.each(['packages/ui/src/a.tsx', 'packages/plugins/console/ui/src/react/ref-picker.ts',
+    'packages/frontend-console/src/locales/en.json', 'packages/plugins/console/ui/src/locales/cs.json'])('asks for the visual verdict when rendered UI changed in %s', path => {
     commit('fix: align', { [path]: 'export {}\n' })
     const github = fakeGitHub()
     prepare(github.runner).outcome()

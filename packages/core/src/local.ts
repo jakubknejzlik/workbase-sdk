@@ -31,7 +31,8 @@ export function assertLocalStage(env: Pick<RuntimeEnv, 'STAGE' | 'SCHEMA_EXPECTE
 }
 
 /** The stage and URL describe the caller, not the binding: a remote binding can be passed with a loopback URL.
- * The local D1 simulator names itself in the result metadata; anything else is refused. */
+ * The local D1 simulator names itself in the result metadata; anything else is refused. This guards against a
+ * misconfigured command, not against a caller that forges the binding: such a caller can already query the database. */
 async function assertLocalDatabase(env: RuntimeEnv): Promise<void> {
   assertLocalStage(env)
   const { meta } = await env.DB.prepare('SELECT 1').all()
