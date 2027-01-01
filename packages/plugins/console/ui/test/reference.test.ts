@@ -126,6 +126,44 @@ test('without permission to read the target there is no picker', async () => {
   expect(screen.queryByRole('combobox', { name: 'Company' })).toBeNull()
   expect(calls).toEqual([])
 })
+test('Load more keeps the popup open where a clicked button takes no focus', async () => {
+  const fetch = async (_url: string, init: ClientRequestInit) => JSON.parse(String(init.body)).cursor
+    ? json({ data: [{ id: 'b', title: 'Beta' }], next_cursor: null })
+    : json({ data: [{ id: 'a', title: 'Alpha' }], next_cursor: 'next' })
+  show(fetch, 'create')
+  const input = await picker()
+  fireEvent.focus(input)
+  const button = await screen.findByRole('button', { name: 'sdk:loadMore' })
+  // Safari: an unprevented mousedown on a button blurs the input and focuses nothing.
+  if (fireEvent.mouseDown(button)) fireEvent.blur(input, { relatedTarget: null })
+  fireEvent.click(button)
+  expect(await screen.findByRole('option', { name: 'Beta' })).toBeTruthy()
+  expect(input.getAttribute('aria-expanded')).toBe('true')
+})
+/** One label never fits the budget, so the client reads the target, which answers with `status`. */
+function overBudget(error: string, status: number) {
+  const fetch = async (_url: string, init: ClientRequestInit) => {
+    const body = JSON.parse(String(init.body))
+    if (body.labels) return json({ error: 'query_too_expensive' }, 400)
+    if (body.entity === 'company') return json({ error }, status)
+    return json({ data: [{ id: 'c1', version: 1, company: 'a' }], next_cursor: null })
+  }
+  const onAuthorizationFailure = vi.fn(), client = createClient({ baseURL: '', orgId: 'one', actorId: 'a', fetch, onAuthorizationFailure })
+  return { onAuthorizationFailure,
+    list: () => client.list('contact', entities.contact, undefined, ['company']).load({}, new AbortController().signal),
+    record: () => client.labels('contact', entities.contact, { id: 'c1', version: 1, company: 'a' }, ['company'], new AbortController().signal) }
+}
+test.each(['field_forbidden', 'policy_violation'])('a target read refused with %s leaves the reference unavailable', async code => {
+  const api = overBudget(code, 403)
+  expect((await api.list()).data).toMatchObject([{ id: 'c1', __labels: { company: { status: 'unavailable' } } }])
+  expect(await api.record()).toEqual({ company: { status: 'unavailable' } })
+  expect(api.onAuthorizationFailure).not.toHaveBeenCalled()
+})
+test.each([['internal_error', 500], ['query_invalid', 400]] as const)('a target read failing with %s is still an error', async (code, status) => {
+  const api = overBudget(code, status)
+  await expect(api.list()).rejects.toMatchObject({ code, status })
+  await expect(api.record()).rejects.toMatchObject({ code, status })
+})
 test('a list halves refused label batches and reads an over-budget target directly', async () => {
   const fields = ['one', 'two', 'three', 'four']
   const meta: EntityMeta = { displayField: 'name', fields: Object.fromEntries(fields.map(name => [name, { ...field, type: 'ref', ref: 'company', refDisplay: 'title' }])) }

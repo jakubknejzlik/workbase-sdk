@@ -12,6 +12,8 @@ export type RefLabels = Record<string, RefLabel>
 /** The server accepts at most this many labels in one query; its cost budgets may allow fewer. */
 const LABEL_LIMIT = 8
 const tooExpensive = (error: unknown) => error instanceof ApiFailure && error.code === 'query_too_expensive'
+/** The query's answers for an entity, field or records the user may not read. */
+const readRefused = (error: unknown) => error instanceof ApiFailure && (error.code === 'field_forbidden' || error.code === 'policy_violation')
 type CacheEvent = { kind: 'invalidate'; refetch: boolean } | { kind: 'detail'; entity: string; id: string; record: RecordData } | { kind: 'settled'; entity: string; id: string }
 /** Missing or malformed metadata is unknown, including on otherwise readable records. */
 function hasAvailability(row: Record<string, unknown>): boolean {
@@ -66,7 +68,7 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     epoch++; cache.clear(); latest.clear()
     notify({ kind: 'invalidate', refetch })
   }
-  async function wire(path: string, signal: AbortSignal, method = 'GET', body?: unknown, extra?: Record<string, string>) {
+  async function wire(path: string, signal: AbortSignal, method = 'GET', body?: unknown, extra?: Record<string, string>, mayRefuse = false) {
     signal.throwIfAborted()
     try {
       const response = await transport(options.baseURL.replace(/\/$/, '') + path, {
@@ -74,7 +76,7 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       signal.throwIfAborted()
-      if (response.status === 401 || response.status === 403) options.onAuthorizationFailure?.(response.status)
+      if (response.status === 401 || response.status === 403 && !mayRefuse) options.onAuthorizationFailure?.(response.status)
       const value = await response.json() as Record<string, unknown>
       signal.throwIfAborted()
       if (!response.ok) throw new ApiFailure(response.status, String(value.error ?? 'api_error'), value.issues as Issue[] | undefined, typeof value.reason === 'string' ? value.reason : undefined)
@@ -98,8 +100,8 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     return value as T
   }
   const entityPath = (entity: string) => '/api/' + encodeURIComponent(entity)
-  const query = (kind: string, entity: string, request: object, signal: AbortSignal, version?: unknown) =>
-    read<ListData>(kind, entity, { request, version }, signal, () => wire('/query', signal, 'POST', request))
+  const query = (kind: string, entity: string, request: object, signal: AbortSignal, version?: unknown, mayRefuse?: boolean) =>
+    read<ListData>(kind, entity, { request, version }, signal, () => wire('/query', signal, 'POST', request, undefined, mayRefuse))
   /** Adds labels to a page of rows. The server's `relations` and `exists` budgets depend on every
    * reference of the entity and of its targets, so a refused batch is halved: requests grow with
    * the number of reference fields, never with the number of rows.
@@ -122,7 +124,9 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         // directly. The server sends a hidden reference as null, which only a required field proves.
         const name = batch[0], { ref, refDisplay, required } = meta.fields[name]
         const targets = [...new Set(rows.flatMap(row => row[name] == null ? [] : [String(row[name])]))]
-        const page = targets.length ? await query('targets', ref!, { entity: ref, select: [...new Set(['id', refDisplay!])], where: { id: { in: targets } }, limit: targets.length }, signal, versions) : undefined
+        // A refusal is an answer here, not a stale session: the references stay unavailable.
+        const page = targets.length ? await query('targets', ref!, { entity: ref, select: [...new Set(['id', refDisplay!])], where: { id: { in: targets } }, limit: targets.length }, signal, versions, true)
+          .catch(error => { if (!readRefused(error)) throw error; return undefined }) : undefined
         const found = new Map(page?.data.map(row => [row.id, row]))
         rows.forEach((row, i) => {
           const target = found.get(String(row[name]))

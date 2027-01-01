@@ -90,7 +90,9 @@ query, so rows add no requests. The server limits what one query may join; when
 it answers `query_too_expensive`, the client halves the label batch and loads the
 rest in further queries for the whole page, never one per row. A label that does
 not fit even alone is read from the referenced entity itself; there an optional
-reference the user may not read stays blank. Detail and edit load the labels of
+reference to a record the user may not read stays blank (#473). When the user may
+not read that entity or its display field at all, the references show
+**Unavailable** and the list and record still load. Detail and edit load the labels of
 their one record the same way. In detail the label links to the referenced entity's
 single detail page when the user may open it; otherwise it is plain text.
 
@@ -109,7 +111,8 @@ executes the same client against the real Worker and native D1 with a synthetic
 optional field, including persisted values read by a fresh Worker/client.
 `test/browser/relation.test.ts` covers reference fields against the local Worker
 and D1 in Chromium; set `WORKBASE_UI_SCREENSHOTS` to an existing directory to
-capture the list, form and detail at 390 and 1440 px for visual review.
+capture the list, form, highlighted option, detail, unavailable edit form and
+Czech empty search at 390 and 1440 px for visual review.
 
 Manifest v3 carries `omit`, `col(node, span)` and finite `defineKeys` families from
 `ui/keys.ts`. Columns are direct row children. Responsive spans inherit through

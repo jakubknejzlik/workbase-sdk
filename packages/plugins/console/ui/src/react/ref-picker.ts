@@ -52,5 +52,7 @@ export function RefPicker({ client, translate, name, target, display, value, tex
       loading && h('p', { role: 'status' }, translate('sdk:loading')),
       query.isError && h('p', { className: 'wb-state', role: 'alert' }, translate('sdk:network')),
       !loading && !query.isError && !options.length && h('p', { role: 'status' }, translate('sdk:noResults')),
-      query.hasNextPage && !settling && h('button', { className: 'wb-control', type: 'button', disabled: loading, onClick: more }, translate('sdk:loadMore'))))
+      query.hasNextPage && !settling && h('button', { className: 'wb-control', type: 'button', disabled: loading,
+        // Safari does not focus a clicked button: without this the input blurs and the popup closes first.
+        onMouseDown: (event: { preventDefault(): void }) => event.preventDefault(), onClick: more }, translate('sdk:loadMore'))))
 }

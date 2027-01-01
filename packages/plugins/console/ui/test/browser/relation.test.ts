@@ -70,7 +70,9 @@ test('390px keyboard: create, edit and clear a relation against the Worker and D
     expect(await page.getByRole('listbox', { name: 'Company', exact: true }).getByRole('option').allInnerTexts()).toEqual(['Alpha Example', 'Beta Example'])
     await picker.fill('Bet'); await page.getByRole('option', { name: 'Alpha Example', exact: true }).waitFor({ state: 'detached' })
     await page.getByRole('option', { name: 'Beta Example', exact: true }).waitFor(); await fits(page); await capture(page, 'form')
-    await picker.press('ArrowDown'); await picker.press('Enter')
+    await picker.press('ArrowDown')
+    expect(await page.getByRole('option', { name: 'Beta Example', exact: true }).getAttribute('aria-selected')).toBe('true')
+    await capture(page, 'form-highlighted'); await picker.press('Enter')
     expect(await picker.inputValue()).toBe('Beta Example')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByRole('button', { name: 'Beta Example', exact: true }).waitFor(); await fits(page); await capture(page, 'detail')
@@ -105,6 +107,7 @@ test('an unreadable reference reads as unavailable and survives an unrelated edi
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     const picker = page.getByRole('combobox', { name: 'Company', exact: true })
     await expect.poll(() => picker.inputValue()).toBe('Unavailable')
+    await fits(page); await capture(page, 'edit-unavailable')
     await page.getByLabel('Name', { exact: true }).fill('Contact 02 renamed')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByRole('heading', { name: 'Contact detail', exact: true }).waitFor()
@@ -113,7 +116,7 @@ test('an unreadable reference reads as unavailable and survives an unrelated edi
     await page.goto('/contacts/contact-2?lang=cs'); await page.getByText('Nedostupné', { exact: true }).waitFor(); await fits(page)
     await page.getByRole('button', { name: 'Upravit', exact: true }).click()
     const czech = page.getByRole('combobox', { name: 'Firma', exact: true })
-    await czech.focus(); await czech.fill('zzz'); await page.getByText('Žádné výsledky', { exact: true }).waitFor(); await fits(page)
+    await czech.focus(); await czech.fill('zzz'); await page.getByText('Žádné výsledky', { exact: true }).waitFor(); await fits(page); await capture(page, 'czech-no-results')
   } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
   finally { await page.close() }
 }, 60000)
