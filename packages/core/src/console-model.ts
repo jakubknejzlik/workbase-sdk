@@ -155,11 +155,24 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
           dictionary[`listField_${entity.displayField}_${name}`] = dictionary[`field_${entity.displayField}_${name}`]
         }
         // An uncaptioned relation card is named after its reference field or its target entity, using
-        // only captions this actor already receives.
-        for (const name of Object.keys(entities)) if (authority.canRead(name)) for (const key of detailRelationCards(name)) {
-          const relation = entities[name].relations[key]
-          const title = relation.cardinality === 'n:1' && !relation.through ? dictionary[`field_${relation.field}_${name}`] : dictionary[`entity_${relation.entity}`]
-          if (title && !dictionary[`relation_${key}`]) dictionary[`relation_${key}_${name}`] ??= title
+        // only captions this actor already receives. Cards that share a target add their reference
+        // field. Without a distinct name the card keeps the one derived from its key.
+        for (const name of Object.keys(entities)) if (authority.canRead(name)) {
+          const cards = detailRelationCards(name).map(key => ({ key, relation: entities[name].relations[key] }))
+          const toMany = (relation: typeof cards[number]['relation']) => relation.cardinality === '1:n' || !!relation.through
+          const titles = cards.map(({ key, relation }) => {
+            const explicit = dictionary[`relation_${key}_${name}`] ?? dictionary[`relation_${key}`]
+            if (explicit) return explicit
+            if (!toMany(relation)) return dictionary[`field_${relation.field}_${name}`]
+            const target = dictionary[`entity_${relation.entity}`]
+            if (cards.filter(card => toMany(card.relation) && card.relation.entity === relation.entity).length < 2) return target
+            const field = relation.through ? undefined : dictionary[`field_${relation.field}_${relation.entity}`]
+            return target && field && `${target} (${field})`
+          })
+          cards.forEach(({ key }, index) => {
+            const title = titles[index]
+            if (title && !dictionary[`relation_${key}`] && titles.filter(other => other === title).length === 1) dictionary[`relation_${key}_${name}`] ??= title
+          })
         }
         return Object.keys(dictionary).length ? [[language, dictionary]] : []
       })) } : {}),

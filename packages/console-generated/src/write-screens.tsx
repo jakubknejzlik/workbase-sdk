@@ -51,7 +51,7 @@ function WriteError({ error, schema, command = false, saving = false, context }:
   // The submit button sits below long forms, so bring the message into the dialog's visible part.
   useEffect(() => { if (error && saving) alert.current?.scrollIntoView?.({ block: 'nearest' }) }, [error, saving])
   if (!key || Object.keys(writeFieldErrors(error, schema)).length) return null
-  return <div ref={alert}><MutationErrorAlert isError error={error} fallbackMessage={t(key, { context })} /></div>
+  return <div ref={alert} className="mb-4"><MutationErrorAlert isError error={error} fallbackMessage={t(key, { context })} /></div>
 }
 function translatedFieldErrors(error: unknown, schema: RegistrySchema, t: (key: string) => string) {
   return Object.fromEntries(Object.entries(writeFieldErrors(error, schema)).map(([field, key]) => [field, t(key)]))

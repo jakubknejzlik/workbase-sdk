@@ -611,6 +611,25 @@ it(`C9 ${source}: an uncaptioned relation card takes its field or entity caption
   expect(explicit).not.toHaveProperty('relation_children_specimens')
 })
 
+it(`C9 ${source}: relation cards that share a target entity get distinct captions`, async () => {
+  const base = detailCardsFixture(source, { fields: ['name'] })
+  const specimens = base.entities.specimens
+  const config = (cs: Record<string, string>) => defineInstance({ ...base, enumLabels: { cs }, entities: { ...base.entities, specimens: { ...specimens,
+    fields: { ...specimens.fields, mentor_id: { type: 'ref', entity: 'specimens' } },
+    relations: { ...specimens.relations, mentees: { entity: 'specimens', field: 'mentor_id', many: true } },
+  } } })
+  const cs = { entity_specimens: 'Vzorky', field_parent_id_specimens: 'Nadřazený', field_mentor_id_specimens: 'Mentor' }
+  await start(config(cs))
+  expect((await contract()).model.enumLabels?.cs).toMatchObject({ relation_children_specimens: 'Vzorky (Nadřazený)', relation_mentees_specimens: 'Vzorky (Mentor)' })
+  // No caption for one reference field: that card keeps its key-based name instead of a shared heading.
+  await reset()
+  const { field_mentor_id_specimens: _, ...partial } = cs
+  await start(config(partial))
+  const labels = (await contract()).model.enumLabels?.cs
+  expect(labels).toMatchObject({ relation_children_specimens: 'Vzorky (Nadřazený)' })
+  expect(labels).not.toHaveProperty('relation_mentees_specimens')
+})
+
 it.each([
   { name: 'no detail: to-one include card and 1:n card', detail: undefined },
   { name: 'detail without groups: separate to-one card', detail: { fields: ['name'] } },
