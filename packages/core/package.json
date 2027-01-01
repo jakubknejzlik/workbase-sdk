@@ -25,6 +25,7 @@
     "./kernel/plugin": "./src/kernel/plugin.ts",
     "./worker-fetch": "./src/worker-fetch.ts",
     "./dev-mailbox": "./src/dev-mailbox.ts",
+    "./local": "./src/local.ts",
     "./schema-compatibility": "./src/schema-compatibility.ts",
     "./migrations/versions": "./src/migrations/versions.ts",
     "./config-proposals": "./src/config-proposals.ts",

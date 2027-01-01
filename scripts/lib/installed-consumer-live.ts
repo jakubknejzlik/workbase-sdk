@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
+import { spawn, execFile, execFileSync, type ChildProcess } from 'node:child_process'
+import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -183,9 +184,70 @@ async function freePort() {
   return port
 }
 
+/** The README's local start, as written: setup, dev Worker, magic link from the local mailbox, owner. */
+async function localStart(consumer: string) {
+  const started = performance.now()
+  const manifest = json(join(consumer, 'package.json'))
+  const script = 'wrangler dev --local --ip 127.0.0.1 --port 9290 --inspector-port 9291 --persist-to .wrangler/state'
+  assert.equal(manifest.scripts['dev:worker'], script)
+  assert(!existsSync(join(consumer, '.dev.vars')) && !existsSync(join(consumer, '.wrangler/state')), 'Local start must begin without local state')
+  const origin = 'http://127.0.0.1:9290', email = 'owner@example.test'
+  const command = async (args: string[], env: NodeJS.ProcessEnv = process.env) => {
+    const { stdout } = await promisify(execFile)('bun', ['run', ...args], { cwd: consumer, env, encoding: 'utf8', timeout: 60000 })
+    return JSON.parse(stdout.trim().split('\n').at(-1)!)
+  }
+  assert.equal((await command(['local:setup'])).applied, 1)
+  assert.equal((await command(['local:setup'])).applied, 0)
+  for (const args of [['local:setup'], ['local:mail', email], ['local:owner', email]]) {
+    await assert.rejects(command(args, { ...process.env, STAGE: 'production' }), /local_stage_required/)
+  }
+  const worker = spawn('node', [join(consumer, 'node_modules/wrangler/bin/wrangler.js'), ...script.split(' ').slice(1)], { cwd: consumer, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let logs = '', browser: Browser | undefined
+  const output = (data: Buffer) => { logs = (logs + data.toString()).slice(-12000) }
+  worker.stdout!.on('data', output); worker.stderr!.on('data', output)
+  try {
+    const deadline = Date.now() + 45000
+    while (!await fetch(origin + '/health', { signal: AbortSignal.timeout(1000) }).then(response => response.ok, () => false)) {
+      assert(worker.exitCode === null && Date.now() < deadline, `Local Worker not ready: ${logs}`)
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {})
+    const context = await browser.newContext({ baseURL: origin, locale: 'en-US' })
+    await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    const page = await context.newPage()
+    page.setDefaultTimeout(15000)
+    await page.addInitScript(() => localStorage.setItem('workbase:language', 'en'))
+    await page.goto(origin + '/sign-in')
+    await page.getByLabel('Email', { exact: true }).fill(email)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await page.getByText('Check your mail', { exact: true }).waitFor()
+    const [mail] = (await command(['local:mail', email])).messages
+    assert.equal(new URL(mail.body).origin, origin)
+    await page.goto(mail.body)
+    // Signed in through the real flow, but without any access before the owner command.
+    await page.getByText('No pending invitations', { exact: true }).waitFor()
+    assert.equal((await command(['local:owner', email])).role, 'admin')
+    await page.goto(origin + '/workers')
+    await page.getByLabel('First name', { exact: true }).fill('Sample')
+    await page.getByLabel('Last name', { exact: true }).fill('Owner')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    for (const name of ['one', 'two', 'three']) await page.getByText('Sample worker ' + name, { exact: true }).first().waitFor()
+  } catch (error) { console.error('Local Worker log tail:', logs); throw error }
+  finally {
+    await Promise.allSettled([browser?.close(), stop(worker)])
+  }
+  // The rest of the live phase starts from its own empty database.
+  rmSync(join(consumer, '.wrangler/state'), { recursive: true, force: true })
+  rmSync(join(consumer, '.dev.vars'))
+  const elapsed = Math.round(performance.now() - started)
+  console.log(`Local start: local:setup twice, dev, sign-in, local:mail, local:owner, list with sample records; ${elapsed} ms`)
+  return elapsed
+}
+
 async function live(consumer: string, timings: BuildTimings, archives: string) {
   const started = performance.now(), evidence = evidenceDirectory(process.env.WORKBASE_EVIDENCE_DIR, root, archives)
   const manifest = assertInstalledArtifacts(consumer)
+  const local_start_ms = await localStart(consumer)
   const port = await freePort(), origin = `http://127.0.0.1:${port}`
   const opsToken = 'example-ops'
   writeFileSync(join(consumer, '.dev.vars'), `BETTER_AUTH_SECRET=synthetic-access-secret-at-least-32\nAUTH_BASE_URL=${origin}\nOPS_TOKEN=${opsToken}\n`, { mode: 0o600 })
@@ -479,7 +541,7 @@ export default { ...worker, fetch(request, env, ctx) {
     await call(admin, '/health')
     assert.deepEqual(forbidden, []); assert.deepEqual(pageErrors, [])
     console.log('Step 9: 20 Instance console route/viewport/language renders; magic-link form, CSS, headings, overflow, page errors; served hashes equal Instance build; unlink denies staff; delete/read-404; negative artifacts and browser requests verified')
-    const timing = { event: 'installed_consumer_timing', os: platform(), os_release: release(), node: process.version, bun: execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim(), ...timings, live_ms: Math.round(performance.now() - started) }
+    const timing = { event: 'installed_consumer_timing', os: platform(), os_release: release(), node: process.version, bun: execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim(), ...timings, local_start_ms, live_ms: Math.round(performance.now() - started) }
     const line = JSON.stringify(timing)
     console.log(line)
     if (evidence) writeFileSync(join(evidence, 'timing.json'), line + '\n')

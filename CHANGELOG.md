@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- The standalone template starts locally with sample data and real magic-link
+  sign-in: `bun run local:setup`, `local:mail` and `local:owner`, with the
+  Instance seed in `seed.ts`. The new `@workbasehq/core/local` export backs these
+  commands and works only on a local database.
+- Existing Instances do not get these files automatically. Copy `seed.ts`,
+  `scripts/local.ts` and the three `local:*` scripts from a fresh
+  `workbase init`, and add `seed.ts` to `tsconfig.json`.
+
 ## 0.5.0 — 2026-12-31
 
 Minor release of `@workbasehq/core`, `@workbasehq/plugins` and

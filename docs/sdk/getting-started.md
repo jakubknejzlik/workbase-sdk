@@ -46,6 +46,42 @@ directory links or TypeScript path aliases. In the generated Instance directory,
 run `npm install`, commit `package-lock.json`, then use `npm ci` for frozen installs.
 Registry installation of this candidate is deferred until its publication.
 
+## Local start
+
+After [installation](#init-and-install), run these from the Instance directory:
+
+```sh
+bun run migrate:plan --init
+bun run openapi:write
+bun run access:lock --write
+bun run build:console
+bun run local:setup
+bun run dev
+```
+
+Then, with `bun run dev` still running and a second terminal:
+
+1. Open `http://127.0.0.1:9290/sign-in` in a Chromium-based browser, enter
+   `owner@example.test` and choose **Sign in**. No mail leaves your machine.
+2. Run `bun run local:mail owner@example.test` and open the `body` URL of the
+   newest message in the same browser. The link works once, for 10 minutes.
+3. Run `bun run local:owner owner@example.test`.
+4. Reload `http://127.0.0.1:9290/workers`, enter your first and last name, and
+   the list shows the three sample workers.
+
+`local:setup` applies the SDK, plugin and Instance migrations to the local D1
+database and loads `seed.ts`. On the first run it also writes `.dev.vars` with
+the loopback origin and a random secret; it never changes an existing file.
+Running it again applies only pending migrations and adds no duplicate records.
+`local:owner` makes the first signed-in person the `admin` of the sample
+organization; invite further people from the console. The seed creates no
+accounts or memberships, and nothing signs you in automatically.
+
+`seed.ts` is the Instance's seed hook: synthetic records with stable IDs. The
+three `local:*` commands work only on the local database. They refuse a deployed
+`STAGE`, a deployed schema binding and any `AUTH_BASE_URL` that is not loopback
+HTTP. To start over, stop the Worker and delete `.wrangler/state`.
+
 ## Author and generate
 
 The scaffold has one `worker` entity, admin/staff access, English dictionaries,
@@ -96,18 +132,17 @@ It also preserves generated artifacts and the lockfile.
 
 ## Develop and deploy
 
-Copy `.dev.vars.example` to private `.dev.vars` and configure credentials.
+`local:setup` creates private `.dev.vars` when it is missing; you can also copy
+`.dev.vars.example` and set the secret yourself.
 `bun run dev` (or `bun run dev:worker`) starts the Worker at
 `http://127.0.0.1:9290`, checking and rebuilding `dist/console` through Wrangler's custom build command,
 then serving those assets alongside the API. After editing UI sources, restart
 Wrangler or run `bun run build:console` to rebuild them. Unauthenticated `/me`
-returns JSON 401. A fresh, unconfigured Worker returns 503 for magic-link
-sign-in. The template supplies no complete local database/auth bootstrap flow;
-use a configured deployed origin for end-to-end login acceptance.
+returns JSON 401. For sign-in and sample data, follow [Local start](#local-start).
 
 There are no seeded accounts. Plain Wrangler domain migrations alone do not
-initialize the SDK/plugin tables; use the SDK migration orchestration for a
-complete database. The template supplies `bun run migrate:remote` for a configured
+initialize the SDK/plugin tables; `local:setup` runs the SDK migration
+orchestration for a complete local database. The template supplies `bun run migrate:remote` for a configured
 remote `DATABASE_ID`, using `runtime.ts`.
 
 For deployment, copy `deploy.env.example` to private `.env`. Configure
