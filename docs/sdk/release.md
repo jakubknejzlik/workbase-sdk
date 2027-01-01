@@ -1,11 +1,11 @@
-# SDK 0.5.0 release preparation
+# SDK 0.6.0 release preparation
 
 The minor release candidate coordinates `@workbasehq/core`, `@workbasehq/plugins` and
-`@workbasehq/mcp` at **0.5.0**, with matching `CORE_VERSION`, plugins core peer
+`@workbasehq/mcp` at **0.6.0**, with matching `CORE_VERSION`, plugins core peer
 and lockfile. Private console workspaces ship through plugins and are not
 separate published packages. The standalone MCP template keeps `{{SDK_VERSION}}`
 placeholders so its generated manifests use the selected SDK version. See the
-[0.5.0 changelog](../../CHANGELOG.md), [0.4.0 migration notes](migration-0.4.0.md)
+[0.6.0 changelog](../../CHANGELOG.md), [0.4.0 migration notes](migration-0.4.0.md)
 and [runnable Workers configuration](../../packages/core/examples/README.md).
 
 ## Automated patch releases
@@ -14,9 +14,9 @@ Patch releases use this automated path. Minor and major releases are prepared an
 tagged by hand. Prepare keeps the following block current.
 
 <!-- release-version:start -->
-Latest prepared version: **0.5.0** for `@workbasehq/core`, `@workbasehq/plugins` and
-`@workbasehq/mcp`, release tag `sdk-v0.5.0`, publisher check
-`--expect-version 0.5.0`. See the [changelog](../../CHANGELOG.md).
+Latest prepared version: **0.6.0** for `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`, release tag `sdk-v0.6.0`, publisher check
+`--expect-version 0.6.0`. See the [changelog](../../CHANGELOG.md).
 <!-- release-version:end -->
 
 `release.yml` stays the only workflow that publishes. Two workflows feed it.
@@ -119,11 +119,10 @@ owner after publication.
 
 ## Candidate scope
 
-Start at main `5627cf7dd26b93c8eea4bbb7641d5d4d6f4e4a7a`, without cherry-picks.
-The published 0.4.2 was built from `080589043a46b641d4bfac55a65c4729a440c416`.
-The difference contains new features, so this is a minor release and needs the
-owner's approval before publication.
-Source of scope: [release tracker #438](https://github.com/jakubknejzlik/workbase-sdk/issues/438).
+Start at main `8456ceb7af82c6987a290f3676b274e084c5f8a8`, without cherry-picks.
+The published 0.5.0 is the tag `sdk-v0.5.0`. The difference contains new features,
+so this is a minor release. It is published under
+[autonomous development](#all-releases-during-autonomous-development).
 
 ## Preparation checks
 
@@ -168,33 +167,33 @@ publication.
 
 ## Publication handoff (not performed during preparation)
 
-Preparation pushes only `release/sdk-v0.5.0` and creates no PR. JARVIS opens the
-release PR toward main with title `Release SDK 0.5.0`, body `Part of #438`, all
+Preparation pushes only `release/sdk-v0.6.0` and creates no PR. JARVIS opens the
+release PR toward main with title `Release SDK 0.6.0`, all
 included PRs and SHAs, and this status:
 
-> Publication pending: tag sdk-v0.5.0 after green CI, independent review and fresh rendered evidence
+> Publication pending: tag sdk-v0.6.0 after green CI, independent review and fresh rendered evidence
 
 Record the release PR URL and hosted CI run URL/conclusion as soon as they exist.
 Every mandatory gate must be green at the concrete release SHA. After the visual
 PASS of an independent reviewer (patch release) or owner visibility of the
 combined SHA/evidence (any other release), green hosted gates and independent
 review MERGE, the authorized decision session merges and pushes **one** real tag
-`sdk-v0.5.0` on the reviewed main commit. No tag, workflow dispatch (including
+`sdk-v0.6.0` on the reviewed main commit. No tag, workflow dispatch (including
 dry run), merge, publication, deployment or consumer change occurs during
 preparation.
 
 Publication order is core → plugins → mcp. The tag workflow pins npm 11.5.1 and
 uses GitHub Actions OIDC Trusted Publisher for this repository's `release.yml`
 with no environment on all three packages. Real publication passes
-`--expect-version 0.5.0 --provenance`. The tag run performs the existing release
+`--expect-version 0.6.0 --provenance`. The tag run performs the existing release
 gates once; do not dispatch an additional dry run. See
 [release.yml](../../.github/workflows/release.yml) and
 [sdk-publish.ts](../../scripts/sdk-publish.ts).
 
-Before closing #438 or its fixes, retain exact source/tag, green CI and release
+Retain exact source/tag, green CI and release
 run URLs, all package versions, registry integrity/provenance links, a clean
-0.5.0 consumer install proof, console SHA and screenshot identities. Announce
-publication only after all three npm packages show 0.5.0 as latest. If retrying,
+0.6.0 consumer install proof, console SHA and screenshot identities. Announce
+publication only after all three npm packages show 0.6.0 as latest. If retrying,
 compare the integrity of an existing version: a publisher skip is not byte
 verification. Consumer upgrades/deployments have their own scope. See
 [consumption.md](consumption.md).

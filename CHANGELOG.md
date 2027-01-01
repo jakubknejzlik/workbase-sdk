@@ -2,37 +2,56 @@
 
 ## Unreleased
 
+## 0.6.0 — 2027-01-01
+
+Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`. It adds features on top of 0.5.0, so it is not a patch.
+
 ### Fixed
 
 - List views no longer make ordinary filters and searches fail with
   `query_too_expensive`. Cost limits now apply separately to the page and to the
   total, not to their sum with every view count. A view count that does not fit
   is left out of `viewTotals` instead of failing the request, so clients must not
-  assume an entry for every readable view.
+  assume an entry for every readable view. (PR #474)
+- Console copy: a field or relation without a description no longer shows its raw
+  key, a failed save says that the action could not be completed and scrolls into
+  view, the edit dialog names one record, and breadcrumbs shorten IDs like the
+  lists do. (PR #475)
+- The access filter lines up with the other toolbar controls, and import rows wrap
+  between words. (PR #470)
+- Keyboard focus stays in place after the import's closing refresh. (PR #462)
 
 ### Added
 
 - The standalone template starts locally with sample data and real magic-link
   sign-in: `bun run local:setup`, `local:mail` and `local:owner`, with the
   Instance seed in `seed.ts`. The new `@workbasehq/core/local` export backs these
-  commands and works only on a local database.
+  commands and works only on a local database. (PR #466)
 - Existing Instances do not get these files automatically. Copy `seed.ts`,
   `scripts/local.ts` and the three `local:*` scripts from a fresh
   `workbase init`, and add `seed.ts` to `tsconfig.json`.
 - The V3 console edits and shows `ref` fields: a searchable picker in create and
   edit forms, the referenced record's `displayField` in detail and list, and a
   link to the referenced detail page. A reference the user may not read shows
-  "Unavailable". (#468)
+  "Unavailable". (PR #472)
 - `Client.labels()` and `choices()`, a `labels` argument for `list()` and
   `useList()`, and a hidden-fields argument for `diff()`. Manifest fields of
-  references carry `refDisplay`; regenerate with `consoleUI()`.
+  references carry `refDisplay`; regenerate with `consoleUI()`. (PR #472)
 
 ### Changed
 
 - The SDK write paths now create the organization scope row and expire stale
   pending invitations themselves, in the same batch as the insert. The database
   triggers that did this stay in place and are still required; a later release
-  drops them. No action or migration is needed.
+  drops them. No action or migration is needed. (PR #465)
+- The console model now includes the caption (`field_*`) of a `sensitive` field for
+  every role that can read, create or update that field. Help text and option
+  values still require the `literals` authority. Do not put confidential text in
+  field captions. (PR #475)
+- A related-record card without its own caption is named after its reference field
+  or target entity. Cards that share a target entity add the reference field, for
+  example "Jobs (Cooperating technician)". (PR #475)
 
 ## 0.5.0 — 2026-12-31
 
