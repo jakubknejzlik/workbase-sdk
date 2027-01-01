@@ -10,6 +10,7 @@ import { rowInvitationGuard } from './row-invitations'
 import { invitationAccountUnique } from './user-link-eligibility'
 import { invitationRole } from './worker-access'
 import { issuerGuard } from './organization-rules'
+import { expireInvitations } from './invitation-expiry'
 import { actorAccountId } from './policies'
 import { ApiError } from './errors'
 import { randomToken, sha256, ulid } from './crypto'
@@ -65,9 +66,9 @@ export function workerAccessCommands(config: InstanceConfig, env?: RuntimeEnv): 
         const p = ctx.prepared
         const guard = rowInvitationGuard(ctx.config, ctx.scope, { entity, row: input.id })
         const unique = invitationAccountUnique(ctx.config, ctx.scope.organizationId, { entity, row: input.id }, input.email)
-        return { rules: [{ name: 'invite', statements: [{
-          // Migration 004's BEFORE INSERT trigger expires the stale row before
-          // its partial unique index is checked, within this same D1 batch.
+        return { rules: [{ name: 'invite', statements: [
+          // Expire stale rows before the partial unique indexes are checked.
+          ...expireInvitations(ctx.scope.organizationId, input.email, { entity, row: input.id }), {
           sql: `INSERT INTO invitations (id,organization_id,email,role,token_hash,delivery_token_hash,expires_at,inviter_id,created_at,delivery_outbox_id,target_entity,target_row) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${guard.sql} AND ${unique.sql}`,
           bindings: [p.invitationId, ctx.scope.organizationId, input.email, p.role, p.hash, p.deliveryHash, p.expires, actorAccountId(ctx.scope), ctx.now, p.outboxId, entity, input.id, ...guard.values, ...(unique.bindings ?? [])], expectRows: 1,
           diagnose: { sql: `SELECT ${unique.sql} AS ok`, bindings: unique.bindings }, failureCode: 'account_already_linked',

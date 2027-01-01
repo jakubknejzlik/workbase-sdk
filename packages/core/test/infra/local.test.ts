@@ -100,6 +100,15 @@ describe('local start', () => {
     for (const table of ['"user"', 'memberships']) expect(await count(env, table)).toBe(0)
   })
 
+  it.each([['with the trigger', false], ['without the trigger', true]] as const)('seeds one scope row for the sample organization %s', async (_label, drop) => {
+    const env = local()
+    await prepareLocalInstance(env, input, await migrations(), seed)
+    if (drop) await env.DB.prepare('DROP TRIGGER organization_scope_created').run()
+    const other = { organization: { id: 'other_organization', name: 'Other organization' }, records: [] }
+    for (const _ of [1, 2]) await prepareLocalInstance(env, input, await migrations(), other)
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM organization_scopes WHERE scope_id='other_organization'").first('n')).toBe(1)
+  })
+
   it('rejects seed records that do not match the Instance', () => {
     const config = new KernelRegistry(input).config
     const records: InstanceSeed['records'] = [{ entity: 'missing', id: 'a', values: {} }, { entity: 'worker', id: 'a', values: { missing: 'x' } }]

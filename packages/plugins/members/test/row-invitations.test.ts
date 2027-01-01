@@ -1,7 +1,7 @@
 import { responseContract } from '../../../core/test/fixtures/openapi-contract'
 import { env } from 'cloudflare:workers'
 import { reset } from 'cloudflare:test'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineInstance } from '@workbasehq/core/config'
 import { createApp } from '@workbasehq/core/app'
 import { initialSchema } from '../../../core/src/migrations/schema'
@@ -559,4 +559,60 @@ it('178 concurrent accepts of an earlier invitation all reject the linked accoun
   expect(await env.DB.prepare("SELECT count(*) n FROM people WHERE organization_id='org-a' AND user='member-a'").first('n')).toBe(1)
   expect(await env.DB.prepare("SELECT count(*) n FROM memberships WHERE user_id='member-a'").first('n')).toBe(0)
   expect(await env.DB.prepare('SELECT accepted_at FROM invitations WHERE id=?').bind(i.id).first('accepted_at')).toBeNull()
+})
+
+// Expired pending rows: two that the invitation for (member-a, p1) must retire,
+// and three near misses in another scope, for another recipient and another row.
+async function seedExpired() {
+  for (const [id, org, email, row] of [['same-email', 'org-a', 'member-a@example.test', null], ['same-row', 'org-a', 'earlier@example.test', 'p1'],
+    ['other-scope', 'org-b', 'member-a@example.test', null], ['other-email', 'org-a', 'someone@example.test', null], ['other-row', 'org-a', 'another@example.test', 'p2']]) {
+    await env.DB.prepare('INSERT INTO invitations (id,organization_id,email,role,token_hash,expires_at,inviter_id,created_at,target_entity,target_row) VALUES (?,?,?,?,?,\'2000-01-01T00:00:00.000Z\',\'owner-a\',\'2000\',?,?)')
+      .bind(id, org, email, 'member', `hash-${id}`, row && 'people', row).run()
+  }
+}
+const expiredIds = async () => (await env.DB.prepare('SELECT id FROM invitations WHERE expired_at IS NOT NULL ORDER BY id').all<{ id: string }>()).results.map(row => row.id)
+const pendingCount = () => env.DB.prepare("SELECT count(*) n FROM invitations WHERE organization_id='org-a' AND expired_at IS NULL AND revoked_at IS NULL AND (lower(email)='member-a@example.test' OR target_row='p1')").first('n')
+
+describe.each([['with triggers', false], ['without triggers', true]] as const)('invitation expiry %s', (_label, drop) => {
+  beforeEach(async () => {
+    await seedExpired()
+    if (drop) await env.DB.batch(['invitations_expire_before_insert', 'invitations_row_expire_before_insert'].map(name => env.DB.prepare(`DROP TRIGGER ${name}`)))
+  })
+  it('expires only the matching recipient and row before inserting', async () => {
+    await invitation()
+    expect(await expiredIds()).toEqual(['same-email', 'same-row'])
+    expect(await pendingCount()).toBe(1)
+  })
+  it('expires only the matching recipient for an invitation without a row', async () => {
+    const created = await request(app, '/orgs/org-a/invitations', 'POST', { email: 'someone@example.test', role: 'member' }, 'owner-a')
+    expect(created.status, await created.clone().text()).toBe(201)
+    expect(await expiredIds()).toEqual(['other-email'])
+  })
+  it('leaves nothing expired after a unique conflict', async () => {
+    await env.DB.prepare("UPDATE invitations SET expires_at='2099-01-01T00:00:00.000Z' WHERE id='same-row'").run()
+    const response = await invite()
+    expect(response.status).toBe(409)
+    expect(await json(response)).toEqual({ error: 'invitation_pending' })
+    expect(await expiredIds()).toEqual([])
+  })
+  it('leaves nothing expired when the write-time guard refuses', async () => {
+    const batch = env.DB.batch.bind(env.DB)
+    const spy = vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+      await env.DB.prepare("UPDATE people SET user='owner-a' WHERE id='p1'").run()
+      return batch(statements)
+    })
+    const response = await invite()
+    spy.mockRestore()
+    expect(response.status).toBe(409)
+    expect(await json(response)).toEqual({ error: 'invitation_conflict' })
+    expect(await expiredIds()).toEqual([])
+  })
+  it.each([
+    ['recipient', () => [invite('member-a@example.test', 'p1'), invite('member-a@example.test', 'p1')]],
+    ['row', () => [invite('member-a@example.test', 'p1'), invite('newcomer@example.test', 'p1')]],
+  ])('keeps one pending invitation under concurrent requests for the same %s', async (_kind, send) => {
+    const responses = await Promise.all(send())
+    expect(responses.map(response => response.status).sort()).toEqual([201, 409])
+    expect(await env.DB.prepare("SELECT count(*) n FROM invitations WHERE organization_id='org-a' AND target_row='p1' AND expired_at IS NULL AND revoked_at IS NULL").first('n')).toBe(1)
+  })
 })

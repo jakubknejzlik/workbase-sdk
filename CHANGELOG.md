@@ -12,6 +12,13 @@
   `scripts/local.ts` and the three `local:*` scripts from a fresh
   `workbase init`, and add `seed.ts` to `tsconfig.json`.
 
+### Changed
+
+- The SDK write paths now create the organization scope row and expire stale
+  pending invitations themselves, in the same batch as the insert. The database
+  triggers that did this stay in place and are still required; a later release
+  drops them. No action or migration is needed.
+
 ## 0.5.0 — 2026-12-31
 
 Minor release of `@workbasehq/core`, `@workbasehq/plugins` and

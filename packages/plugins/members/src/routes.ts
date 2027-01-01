@@ -27,6 +27,7 @@ import { issuerGuard, organizationRule, memberMutationRule } from '../../../core
 export { organizationPermission } from '../../../core/src/execution/permissions'
 
 import { membershipExecutor, meDocument } from '../../../core/src/organizations'
+import { expireInvitations } from '../../../core/src/invitation-expiry'
 import { bootstrapInstanceOwner } from '../../../core/src/member-bootstrap'
 const nowISO = () => new Date().toISOString()
 export function memberRoutes(app: App, config: InstanceConfig, env: RuntimeEnv) {
@@ -203,7 +204,7 @@ export function memberRoutes(app: App, config: InstanceConfig, env: RuntimeEnv) 
     const guard = body.target ? rowInvitationGuard(config, scope, body.target) : issuerGuard(config, scope, 'invitations.create', body.role)
     try {
       await execute(scope, 'invitations/create', 'invitations.create', {
-        rules: [{ name: 'invitation_create', statements: [{
+        rules: [{ name: 'invitation_create', statements: [...expireInvitations(scope.organizationId, body.email, body.target), {
           sql: `INSERT INTO invitations (id,organization_id,email,role,token_hash,delivery_token_hash,expires_at,inviter_id,created_at,delivery_outbox_id,name_first,name_last,target_entity,target_row)
             SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${guard.sql} AND ${unique.sql} AND (?=1 OR NOT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.organization_id=? AND lower(u.email)=?))`,
           bindings: [id, scope.organizationId, body.email, body.role, await sha256(token), await sha256(deliveryToken), expires, actorAccountId(scope), now, outboxId, body.profile_prefill?.firstName ?? null, body.profile_prefill?.lastName ?? null, body.target?.entity ?? null, body.target?.row ?? null, ...guard.values, ...(unique.bindings ?? []), body.target ? 1 : 0, scope.organizationId, body.email],
