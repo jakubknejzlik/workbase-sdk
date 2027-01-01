@@ -65,9 +65,11 @@ async function expectIdentity(menu: Locator, copy: typeof en, variant: Variant, 
 async function settled(page: Page) {
   await sdkStylesheetReady(page)
   await expect(list(page)).toBeVisible()
+  // /health answers before the Worker has served a query. On a busy runner the first page of a
+  // run then fills its access cells for more than the default 5 s; this waits, it measures nothing.
   for (const copy of [en, cs]) {
-    await expect(list(page).getByText(copy.loading, { exact: true })).toHaveCount(0)
-    await expect(list(page).getByText(copy.rowAccessRefreshing, { exact: true })).toHaveCount(0)
+    await expect(list(page).getByText(copy.loading, { exact: true })).toHaveCount(0, { timeout: 20_000 })
+    await expect(list(page).getByText(copy.rowAccessRefreshing, { exact: true })).toHaveCount(0, { timeout: 20_000 })
   }
   await expect(footer(page).locator('[data-list-range]')).toBeVisible()
   await page.evaluate(async () => { await document.fonts.ready })
