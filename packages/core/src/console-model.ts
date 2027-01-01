@@ -154,6 +154,13 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
           dictionary[`field_${entity.displayField}_${name}`] ??= title
           dictionary[`listField_${entity.displayField}_${name}`] = dictionary[`field_${entity.displayField}_${name}`]
         }
+        // An uncaptioned relation card is named after its reference field or its target entity, using
+        // only captions this actor already receives.
+        for (const name of Object.keys(entities)) if (authority.canRead(name)) for (const key of detailRelationCards(name)) {
+          const relation = entities[name].relations[key]
+          const title = relation.cardinality === 'n:1' && !relation.through ? dictionary[`field_${relation.field}_${name}`] : dictionary[`entity_${relation.entity}`]
+          if (title && !dictionary[`relation_${key}`]) dictionary[`relation_${key}_${name}`] ??= title
+        }
         return Object.keys(dictionary).length ? [[language, dictionary]] : []
       })) } : {}),
       ...(config.ui ? { ui: presentation.modelUI(config.ui) } : {}),

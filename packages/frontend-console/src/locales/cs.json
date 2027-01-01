@@ -69,6 +69,7 @@
   "invalidLink": "Odkaz vypršel nebo je neplatný",
   "invalidLinkDescription": "Pokračujte vyžádáním nového přihlašovacího odkazu.",
   "requestFailed": "Stránku nelze načíst",
+  "entity_users": "Uživatelé",
   "writeFailed": "Akci se nepodařilo dokončit. Zkuste to prosím znovu.",
   "listRequestFailedDescription": "Zkuste načtení zopakovat. Vaše nastavení seznamu zůstává zachované.",
   "listRetry": "Zkusit znovu",

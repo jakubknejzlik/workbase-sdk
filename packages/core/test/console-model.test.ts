@@ -599,6 +599,18 @@ it(`C9 ${source}: default 1:n relation cards without detail.relations hints keep
   for (const language of ['en', 'cs'] as const) expect((await contract()).model.enumLabels?.[language]).toMatchObject(labels[language])
 })
 
+it(`C9 ${source}: an uncaptioned relation card takes its field or entity caption, an explicit caption wins`, async () => {
+  const base = detailCardsFixture(source, { fields: ['name'] })
+  const cs = { field_parent_id_specimens: 'Nadřazený vzorek', entity_specimens: 'Vzorky' }
+  await start(defineInstance({ ...base, enumLabels: { cs } }))
+  expect((await contract()).model.enumLabels?.cs).toMatchObject({ relation_parent_specimens: 'Nadřazený vzorek', relation_children_specimens: 'Vzorky' })
+  await reset()
+  await start(defineInstance({ ...base, enumLabels: { cs: { ...cs, relation_children: 'Děti' } } }))
+  const explicit = (await contract()).model.enumLabels?.cs
+  expect(explicit).toMatchObject({ relation_children: 'Děti' })
+  expect(explicit).not.toHaveProperty('relation_children_specimens')
+})
+
 it.each([
   { name: 'no detail: to-one include card and 1:n card', detail: undefined },
   { name: 'detail without groups: separate to-one card', detail: { fields: ['name'] } },
