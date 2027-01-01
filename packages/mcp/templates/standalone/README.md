@@ -35,6 +35,42 @@ replace just the SDK dependencies with the following entries. Add identical
 Keep the React and other third-party dependencies from the generated manifest.
 Run `npm install`, commit `package-lock.json`, then use `npm ci` for frozen installs.
 
+## Local start
+
+After [installation](#install), run these from the Instance directory:
+
+```sh
+bun run migrate:plan --init
+bun run openapi:write
+bun run access:lock --write
+bun run build:console
+bun run local:setup
+bun run dev
+```
+
+Then, with `bun run dev` still running and a second terminal:
+
+1. Open `http://127.0.0.1:9290/sign-in` in a Chromium-based browser, enter
+   `owner@example.test` and choose **Sign in**. No mail leaves your machine.
+2. Run `bun run local:mail owner@example.test` and open the `body` URL of the
+   newest message in the same browser. The link works once, for 10 minutes.
+3. Run `bun run local:owner owner@example.test`.
+4. Reload `http://127.0.0.1:9290/workers`, enter your first and last name, and
+   the list shows the three sample workers.
+
+`local:setup` applies the SDK, plugin and Instance migrations to the local D1
+database and loads `seed.ts`. On the first run it also writes `.dev.vars` with
+the loopback origin and a random secret; it never changes an existing file.
+Running it again applies only pending migrations and adds no duplicate records.
+`local:owner` makes the first signed-in person the `admin` of the sample
+organization; invite further people from the console. The seed creates no
+accounts or memberships, and nothing signs you in automatically.
+
+`seed.ts` is the Instance's seed hook: synthetic records with stable IDs. The
+three `local:*` commands work only on the local database. They refuse a deployed
+`STAGE`, a deployed schema binding and any `AUTH_BASE_URL` that is not loopback
+HTTP. To start over, stop the Worker and delete `.wrangler/state`.
+
 ## Author and generate
 
 During phase 2, author `config.ts`, `schema/*`, `access.ts`, `ui/*` and
@@ -89,11 +125,8 @@ bootstrap or schema request.
 `http://127.0.0.1:9290`. Wrangler checks and rebuilds `dist/console` through its custom build command,
 then serves it with the API on the same origin. After editing UI sources, restart
 Wrangler or run `bun run build:console` to rebuild the browser assets. Unauthenticated `/me` returns JSON 401.
-A fresh, unconfigured magic-link sign-in returns 503; the template supplies no
-complete local database/auth bootstrap flow. Use a configured deployed origin
-for end-to-end login acceptance.
-Apply SDK, plugin and Instance migrations with the SDK migration tool; plain
-Wrangler domain migrations alone do not initialize a complete database.
+For sign-in and sample data, follow [Local start](#local-start). Plain Wrangler
+domain migrations alone do not initialize a complete database; use `local:setup`.
 There are no seeded accounts. Configure credentials privately from the env examples.
 
 For deployment copy `deploy.env.example` to `.env`, configure the environment,

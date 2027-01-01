@@ -1,0 +1,90 @@
+/** Local development only: database preparation, sample data, mailbox and first owner.
+ * Used by Instance scripts against a local D1. Never import this from the application Worker. */
+import { accountProvisioning } from './account-provisioning'
+import { validateRole } from './organization-permissions'
+import { organizationRule } from './organization-rules'
+import { membershipExecutor } from './organizations'
+import { scopeOperations } from './scope-operations'
+import { migrateInstance } from './infra/instance-migrations'
+import { literal, quote } from './migrations/schema'
+import { splitStatements } from './kernel/migrations'
+import { KernelRegistry } from './kernel/registry'
+import type { Migration } from './infra/d1-migrations'
+import type { InstanceConfig, InstanceInput } from './config'
+import type { RuntimeEnv, Scope } from './types'
+
+/** Synthetic sample data authored by the Instance. IDs are stable, so seeding again adds nothing. */
+export interface InstanceSeed {
+  organization: { id: string; name: string }
+  records: { entity: string; id: string; values: Record<string, string | number | boolean | null> }[]
+}
+
+const loopback = ['localhost', '127.0.0.1', '[::1]']
+
+/** Every local command calls this before it touches the database. */
+export function assertLocalStage(env: Pick<RuntimeEnv, 'STAGE' | 'SCHEMA_EXPECTED' | 'AUTH_BASE_URL'>): void {
+  const url = env.AUTH_BASE_URL && URL.canParse(env.AUTH_BASE_URL) ? new URL(env.AUTH_BASE_URL) : undefined
+  // A deployment always binds STAGE and SCHEMA_EXPECTED and serves a non-loopback HTTPS origin.
+  if ((env.STAGE && env.STAGE !== 'local') || env.SCHEMA_EXPECTED || url?.protocol !== 'http:' || !loopback.includes(url.hostname)) {
+    throw new Error('local_stage_required: this command runs only against a local database with a loopback AUTH_BASE_URL')
+  }
+}
+
+/** Plain SQL with literal values, so any D1 transport can apply the same seed. */
+export function seedStatements(config: InstanceConfig, seed: InstanceSeed): string[] {
+  const now = literal(new Date().toISOString())
+  const { id, name } = seed.organization
+  return [
+    `INSERT INTO organizations (id,name) SELECT ${literal(id)},${literal(name)} WHERE NOT EXISTS (SELECT 1 FROM organizations WHERE id=${literal(id)})`,
+    ...seed.records.map(record => {
+      const entity = config.entities[record.entity]
+      if (!entity || Object.keys(record.values).some(field => !Object.hasOwn(entity.fields, field))) throw new Error(`invalid_seed_record: ${record.entity}/${record.id}`)
+      const fields = Object.keys(record.values)
+      return `INSERT INTO ${quote(record.entity)} (${['id', 'organization_id', 'created_at', 'updated_at', ...fields.map(quote)].join(',')}) SELECT ${[literal(record.id), literal(id), now, now, ...fields.map(field => literal(record.values[field]))].join(',')} WHERE NOT EXISTS (SELECT 1 FROM ${quote(record.entity)} WHERE id=${literal(record.id)})`
+    }),
+  ]
+}
+
+/** Applies SDK, plugin and Instance migrations, then the Instance seed. Safe to repeat. */
+export async function prepareLocalInstance(env: RuntimeEnv, input: InstanceInput, migrations: readonly Migration[], seed: InstanceSeed) {
+  assertLocalStage(env)
+  const kernel = new KernelRegistry(input)
+  if (!kernel.providers.has('organizations')) throw new Error('local_seed_requires_organizations')
+  const applied = await migrateInstance(sql => env.DB.batch(splitStatements(sql).map(statement => env.DB.prepare(statement))) as never, migrations, kernel)
+  await env.DB.batch(seedStatements(kernel.config, seed).map(statement => env.DB.prepare(statement)))
+  return applied
+}
+
+/** Same message shape as the deployed dev/test mailbox, read directly from the local outbox. */
+export async function readLocalMail(env: RuntimeEnv, recipient: string) {
+  assertLocalStage(env)
+  const { results } = await env.DB.prepare(`SELECT id,recipient,subject,body,created_at,expires_at FROM email_outbox
+    WHERE recipient=? ORDER BY created_at DESC,rowid DESC LIMIT 20`).bind(recipient).all()
+  return { messages: results }
+}
+
+/** Gives the sample organization its first owner. The person must already have signed in. */
+export async function assignLocalOwner(env: RuntimeEnv, input: InstanceInput, seed: InstanceSeed, email: string) {
+  assertLocalStage(env)
+  const config = new KernelRegistry(input, {}, env).config
+  const organizationId = seed.organization.id
+  const role = validateRole(config, config.organizationOwnerRole)
+  const owner = await env.DB.prepare('SELECT id,email FROM "user" WHERE lower(email)=? AND "emailVerified"=1')
+    .bind(email.toLowerCase()).first<{ id: string; email: string }>()
+  if (!owner) throw new Error('owner_sign_in_required: sign in with this address first')
+  if (!await env.DB.prepare('SELECT 1 FROM organizations WHERE id=?').bind(organizationId).first()) throw new Error('local_seed_missing: run the local setup first')
+  const current = await env.DB.prepare('SELECT user_id FROM memberships WHERE organization_id=? AND role=?').bind(organizationId, role).all<{ user_id: string }>()
+  const result = { organization_id: organizationId, user_id: owner.id, role }
+  if (current.results.some(row => row.user_id === owner.id)) return { ...result, replayed: true }
+  if (current.results.length) throw new Error('sample_owner_exists: invite further members from the console')
+  const scope: Scope = { actor: { type: 'service', id: 'local-owner' }, organizationId, role: '', correlationId: crypto.randomUUID() }
+  scopeOperations.set(scope, { operations: ['organizations/provision'] })
+  const account = await accountProvisioning(env, config, owner, organizationId, role, new Date().toISOString())
+  await membershipExecutor(config, env)(scope, 'organizations/provision', 'organizations.provision', {
+    rules: [organizationRule('local_owner', ...account, {
+      sql: 'INSERT INTO memberships (user_id,organization_id,role) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM memberships WHERE organization_id=? AND role=?)',
+      bindings: [owner.id, organizationId, role, organizationId, role],
+    })], event: { operation: 'membership.bootstrapped', entity: 'memberships', entityId: owner.id }, result: { status: 201, body: result },
+  })
+  return { ...result, replayed: false }
+}

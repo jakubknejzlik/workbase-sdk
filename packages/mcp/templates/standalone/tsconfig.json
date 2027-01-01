@@ -24,6 +24,7 @@
     "config.ts",
     "runtime.ts",
     "access.ts",
+    "seed.ts",
     "schema/**/*.ts",
     "ui/**/*.ts",
     "src/**/*.ts",
