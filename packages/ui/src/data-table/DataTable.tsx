@@ -8,7 +8,7 @@ import { TablePresentationContext } from './presentation'
 import { DataTableSearch } from './DataTableSearch'
 import { CursorPagination, type PaginationLabels } from './cursor-pagination'
 import { Button } from '../components/ui/button'
-import { AlertCircle } from 'lucide-react'
+import { ListError } from './list-error'
 export interface DataTableState { search: string; sort: { key: string; direction: 'asc' | 'desc' } | null; limit: number }
 export interface ServerColumn<T> { id: string; label: string; header?: ReactNode; align?: 'left' | 'right' | 'center'; keepOnNarrow?: boolean; wrap?: boolean; sortable?: boolean; filter?: ReactNode; cell: (row: T) => ReactNode }
 interface ServerMeta<T> { compact?: boolean; widthClass?: string; serverColumn: ServerColumn<T>; labelId: string; sortLabel: string }
@@ -101,13 +101,7 @@ export function DataTable<T extends { id?: unknown }>({ rows, columns, state, on
       {staleLabel && <p role="status" className="py-2 text-sm">{staleLabel}</p>}
       <div data-stale={stale} aria-busy={stale} className={`min-w-0 max-w-full rounded-md border ${mobileCards ? 'hidden md:block' : ''}`}><DataTableContent /></div>
       {mobileCards && <div className="md:hidden" aria-busy={stale}>
-        {error && !isFetching && <div role="alert" className="flex min-h-32 w-full flex-col items-center justify-center gap-2 p-4 text-center text-destructive">
-          <AlertCircle aria-hidden="true" className="h-8 w-8" />
-          <p className="font-medium">{labels.error ?? 'Failed to load data'}</p>
-          {error.message !== (labels.error ?? 'Failed to load data') && <p className="max-w-md text-sm text-muted-foreground">{error.message}</p>}
-          {labels.errorDescription && <p className="max-w-md text-sm text-muted-foreground">{labels.errorDescription}</p>}
-          {onRetry && labels.retry && <Button type="button" variant="outline" onClick={onRetry}>{labels.retry}</Button>}
-        </div>}
+        {error && !isFetching && <ListError label={labels.error ?? 'Failed to load data'} message={error.message} description={labels.errorDescription} retryLabel={labels.retry} onRetry={onRetry} />}
         {!rows.length && !isFetching && !error && <div className="min-h-24 w-full text-center">{composedEmptyContent}</div>}
         <ul className="grid gap-3">{rows.map((row, index) => <li key={String(row.id ?? index)} className="rounded-md border p-4"><dl className="grid grid-cols-2 gap-3">{table.getVisibleLeafColumns().map(column => {
           const config = (column.columnDef.meta as ServerMeta<T>).serverColumn

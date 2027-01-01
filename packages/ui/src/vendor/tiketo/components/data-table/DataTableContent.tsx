@@ -34,8 +34,7 @@ import {
 } from '../ui/table'
 import { useDataTable } from './DataTableProvider'
 import { useTablePresentation, columnClass } from '../../../../data-table/presentation'
-import { AlertCircle } from 'lucide-react'
-import { Button } from '../ui/button'
+import { ListError } from '../../../../data-table/list-error'
 
 export const DataTableContent = <RecordType,>() => {
   const { table, isLoading, error, onRowClick, getRowTestId } = useDataTable<RecordType>()
@@ -139,13 +138,7 @@ export const DataTableContent = <RecordType,>() => {
       </Table>
       {/* Feedback belongs to the visible panel, outside Table's x scroller. */}
       {showNoResults && <div className="min-h-24 w-full text-center">{presentation.emptyContent}</div>}
-      {showError && <div role="alert" className="flex min-h-32 w-full flex-col items-center justify-center gap-2 p-4 text-center text-destructive">
-        <AlertCircle aria-hidden="true" className="h-8 w-8" />
-        <p className="font-medium">{presentation.errorLabel}</p>
-        {error.message !== presentation.errorLabel && <p className="max-w-md text-sm text-muted-foreground">{error.message}</p>}
-        {presentation.errorDescription && <p className="max-w-md text-sm text-muted-foreground">{presentation.errorDescription}</p>}
-        {presentation.onRetry && presentation.retryLabel && <Button type="button" variant="outline" onClick={presentation.onRetry}>{presentation.retryLabel}</Button>}
-      </div>}
+      {showError && <ListError label={presentation.errorLabel} message={error.message} description={presentation.errorDescription} retryLabel={presentation.retryLabel} onRetry={presentation.onRetry} />}
       {isLoading && !presentation.listV2 && (
         <div
           data-testid="data-table-loading"
