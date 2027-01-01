@@ -51,7 +51,10 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
   field captions. (PR #475)
 - A related-record card without its own caption is named after its reference field
   or target entity. Cards that share a target entity add the reference field, for
-  example "Jobs (Cooperating technician)". (PR #475)
+  example "Orders (Reviewer)". (PR #475)
+- SDK maintainers: a scheduled workflow prepares one patch release PR. Merging a
+  release PR creates the tag and starts publication once the push CI of the merge
+  commit is green. Consumers need no action. (PR #463)
 
 ## 0.5.0 — 2026-12-31
 

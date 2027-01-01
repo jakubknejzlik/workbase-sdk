@@ -5,7 +5,7 @@ import { api, checked, marker, nextPatch, parseVersion, pullRequestsOf, releaseB
 
 const publishedRoots = /^(?:packages\/(?:core|plugins|mcp|ui|console-generated|frontend-console)\/|patches\/|bun\.lock$|LICENSE$)/
 const unpublished = /(?:^|\/)(?:test|tests|__tests__|fixtures|e2e|examples)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:playwright|vitest)[^/]*\.config\.ts$/
-const renderedUi = /^packages\/(?:ui|console-generated|frontend-console|plugins\/console\/ui)\/(?:.*\/)?[^/]+\.(?:tsx|css|html)$/
+const renderedUi = /^packages\/(?:ui|console-generated|frontend-console|plugins\/console\/ui)\/(?:.*\/)?[^/]+\.(?:tsx?|css|html)$/
 export function isPublishedPath(path: string): boolean {
   if (docNames.some(name => path === `docs/sdk/${name}`)) return true
   return publishedRoots.test(path) && !unpublished.test(path)

@@ -38,14 +38,14 @@ const migrations = async () => {
 
 const databases: DatabaseSync[] = []
 afterEach(() => { for (const db of databases.splice(0)) db.close() })
-function local(): RuntimeEnv {
+function local(servedBy: string | undefined = 'miniflare.db'): RuntimeEnv {
   const sqlite = new DatabaseSync(':memory:'); databases.push(sqlite)
   sqlite.exec('PRAGMA foreign_keys=ON')
   const prepare = (sql: string) => {
     let values: (string | number | null)[] = []
     const execute = () => {
       const statement = sqlite.prepare(sql)
-      if (statement.columns().length) return { success: true, results: statement.all(...values), meta: { changes: 0 } }
+      if (statement.columns().length) return { success: true, results: statement.all(...values), meta: { changes: 0, served_by: servedBy } }
       const { changes } = statement.run(...values)
       return { success: true, results: [], meta: { changes: Number(changes) } }
     }
@@ -86,6 +86,15 @@ describe('local start', () => {
     }
     expect(prepare).not.toHaveBeenCalled()
     expect(batch).not.toHaveBeenCalled()
+  })
+
+  it.each(['v3-prod', ''])('refuses a database served by "%s" despite a loopback URL', async servedBy => {
+    const env = local(servedBy), batch = vi.spyOn(env.DB, 'batch'), prepare = vi.spyOn(env.DB, 'prepare')
+    await expect(prepareLocalInstance(env, input, await migrations(), seed)).rejects.toThrow('local_database_required')
+    await expect(readLocalMail(env, 'owner@example.test')).rejects.toThrow('local_database_required')
+    await expect(assignLocalOwner(env, input, seed, 'owner@example.test')).rejects.toThrow('local_database_required')
+    expect(batch).not.toHaveBeenCalled()
+    expect(prepare.mock.calls).toEqual([['SELECT 1'], ['SELECT 1'], ['SELECT 1']])
   })
 
   it('migrates and seeds once however often it runs, without identities or memberships', async () => {
