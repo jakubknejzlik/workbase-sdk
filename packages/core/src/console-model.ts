@@ -128,9 +128,11 @@ export function consoleModel(kernel: KernelRegistry, scope: Scope): ConsoleModel
           })))
         for (const name of Object.keys(config.entities)) {
           if (authority.canRead(name)) for (const prefix of ['entity', 'entitySingular', 'entityObject']) keys.add(`${prefix}_${name}`)
-          for (const field of fieldsFor(config, name)) if (authority.literals(name, field)) {
-            keys.add(`field_${field}_${name}`)
-            keys.add(`fieldHelp_${field}_${name}`)
+          // A caption names a field and discloses no value, so a sensitive field keeps its name for
+          // everyone who can read or write it. Help text and option values stay behind `literals`.
+          for (const field of fieldsFor(config, name)) {
+            if (authority.read(name, field) || authority.write(name, field, 'create') || authority.write(name, field, 'update')) keys.add(`field_${field}_${name}`)
+            if (authority.literals(name, field)) keys.add(`fieldHelp_${field}_${name}`)
           }
         }
         // Captions of projected detail cards (canonical or contributed): configured list labels and

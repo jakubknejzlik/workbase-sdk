@@ -1185,13 +1185,15 @@ it('explicit entity and field captions survive computed display synthesis and au
   await start(defineInstance({ ...base,
     entities: { specimens: { ...base.entities.specimens, displayField: Fn.concat('name', Q.value('!')).serialize() } },
     enumLabels: { cs: { entity_specimens: 'Vzorky', entitySingular_specimens: 'vzorek', entityObject_specimens: 'vzorek',
-      field_computed_display_specimens: 'Popis vzorku', field_name_specimens: 'Název vzorku', field_id_specimens: 'Číslo vzorku', field_secret_specimens: secret } },
+      field_computed_display_specimens: 'Popis vzorku', field_name_specimens: 'Název vzorku', field_id_specimens: 'Číslo vzorku', field_secret_specimens: 'Důvěrný údaj' } },
   }))
   const body = await contract('viewer')
   expect(body.model.enumLabels?.cs).toMatchObject({ entity_specimens: 'Vzorky', entitySingular_specimens: 'vzorek', entityObject_specimens: 'vzorek', field_name_specimens: 'Název vzorku', field_id_specimens: 'Číslo vzorku' })
   const owner = await contract('owner')
   expect(owner.model.enumLabels?.cs).toMatchObject({ field_computed_display_specimens: 'Popis vzorku', listField_computed_display_specimens: 'Popis vzorku' })
-  expect(JSON.stringify(owner.model.enumLabels)).not.toContain(secret)
+  // The field is sensitive: its name follows the grant on the field, never the role that has none.
+  expect(body.model.enumLabels?.cs).not.toHaveProperty('field_secret_specimens')
+  expect(owner.model.enumLabels?.cs).toHaveProperty('field_secret_specimens', 'Důvěrný údaj')
 })
 
 it('projects field help only for authorized literal fields, ignoring unknown keys like field captions', async () => {

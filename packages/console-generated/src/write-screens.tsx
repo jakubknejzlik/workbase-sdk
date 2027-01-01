@@ -43,10 +43,15 @@ function writeFieldErrors(error: unknown, schema?: RegistrySchema): Record<strin
   // Match only actual writable fields; never render server messages or unknown paths.
   return Object.fromEntries(names.filter((name): name is string => typeof name === 'string' && Object.hasOwn(schema.properties ?? {}, name)).map(name => [name, key]))
 }
-function WriteError({ error, schema, command = false, context }: { error: unknown; schema?: RegistrySchema; command?: boolean; context?: string }) {
-  const { t } = useTranslation(); const key = error && command ? commandError(error as WriteFailure).key : writeErrorKey(error)
+/** `saving` separates a failed write from a failed read: only the latter is "unable to load". */
+function WriteError({ error, schema, command = false, saving = false, context }: { error: unknown; schema?: RegistrySchema; command?: boolean; saving?: boolean; context?: string }) {
+  const { t } = useTranslation(); const closed = error && command ? commandError(error as WriteFailure).key : writeErrorKey(error)
+  const key = saving && closed === 'requestFailed' ? 'writeFailed' : closed
+  const alert = useRef<HTMLDivElement>(null)
+  // The submit button sits below long forms, so bring the message into the dialog's visible part.
+  useEffect(() => { if (error && saving) alert.current?.scrollIntoView?.({ block: 'nearest' }) }, [error, saving])
   if (!key || Object.keys(writeFieldErrors(error, schema)).length) return null
-  return <MutationErrorAlert isError error={error} fallbackMessage={t(key, { context })} />
+  return <div ref={alert}><MutationErrorAlert isError error={error} fallbackMessage={t(key, { context })} /></div>
 }
 function translatedFieldErrors(error: unknown, schema: RegistrySchema, t: (key: string) => string) {
   return Object.fromEntries(Object.entries(writeFieldErrors(error, schema)).map(([field, key]) => [field, t(key)]))
@@ -81,7 +86,7 @@ export function GeneratedActions(props: Context & { row?: Record<string, any> })
   const primary = row ? detailPrimaryAction(model, entity, caps) : undefined
   return <div className="wb-write-actions">
     {createCommand && <CreateCommandDialog {...props} command={createCommand} />}
-    {(!row ? ['create'] : ['update']).filter(operation => operations.includes(operation) && (operation !== 'update' || caps.entities[entity].readable.includes('version'))).map(operation => <ResourceFormDialog entity={entity} outcome={row ? 'updated' : 'created'} schema={writeSchema(model, entity, caps, row ? 'edit' : 'create')} compact={!!row} key={operation} trigger={operation === 'create' ? createLabel : t('edit', { context: '' })} triggerIcon={row ? 'edit' : undefined} triggerVariant={row ? 'secondary' : undefined} title={t(operation === 'create' ? 'createEntity' : 'editEntity', { entity: operation === 'create' ? entityObjectName(entity, t) : t(`entitySingular_${entity}`) })} description={t(operation === 'create' ? 'createEntityDescription' : 'editEntityDescription', { entity: operation === 'create' ? entityObjectName(entity, t) : t(`entitySingular_${entity}`) })} cancelLabel={t('cancel')}>{controls => <EntityMutation {...props} row={row} controls={controls} />}</ResourceFormDialog>)}
+    {(!row ? ['create'] : ['update']).filter(operation => operations.includes(operation) && (operation !== 'update' || caps.entities[entity].readable.includes('version'))).map(operation => <ResourceFormDialog entity={entity} outcome={row ? 'updated' : 'created'} schema={writeSchema(model, entity, caps, row ? 'edit' : 'create')} compact={!!row} key={operation} trigger={operation === 'create' ? createLabel : t('edit', { context: '' })} triggerIcon={row ? 'edit' : undefined} triggerVariant={row ? 'secondary' : undefined} title={t(operation === 'create' ? 'createEntity' : 'editEntity', { entity: entityObjectName(entity, t) })} description={t(operation === 'create' ? 'createEntityDescription' : 'editEntityDescription', { entity: entityObjectName(entity, t) })} cancelLabel={t('cancel')}>{controls => <EntityMutation {...props} row={row} controls={controls} />}</ResourceFormDialog>)}
     {row ? [primary, ...commandDefinitions(model, entity, caps).filter(command => command.name !== primary?.name && !!commandRowField(command, entity) && command.ui?.replacesCrud !== 'delete')].filter((command): command is NonNullable<typeof command> => !!command).map(command =>
       <DetailCommandDialog key={JSON.stringify([model.instance, props.orgId, entity, row.id, command.name])} {...props} row={row} command={command} primary={command.name === primary?.name} />
     ) : <HeaderCommands {...props} />}
@@ -144,7 +149,7 @@ function RecordActionMenu(input: Context & { row: Record<string, any>; disabled?
   ]
   return <><RowActions label={t('rowActions', { name: recordLabel(model, entity, row, caps, i18n.language, t) })} items={items} disabled={props.disabled}>{(action, close, restoreFocus) => {
     const common = { open: true, onOpenChange: (open: boolean) => { if (!open) close() }, onCloseAutoFocus: restoreFocus, cancelLabel: t('cancel') }
-    if (action.id === 'edit') return <ResourceFormDialog entity={entity} outcome={row ? 'updated' : 'created'} schema={writeSchema(model, entity, caps, 'edit')} {...common} title={t('editEntity', { entity: t(`entitySingular_${entity}`) })} description={t('editEntityDescription', { entity: t(`entitySingular_${entity}`) })}>{controls => <EntityMutation {...props} row={row} controls={controls} />}</ResourceFormDialog>
+    if (action.id === 'edit') return <ResourceFormDialog entity={entity} outcome={row ? 'updated' : 'created'} schema={writeSchema(model, entity, caps, 'edit')} {...common} title={t('editEntity', { entity: entityObjectName(entity, t) })} description={t('editEntityDescription', { entity: entityObjectName(entity, t) })}>{controls => <EntityMutation {...props} row={row} controls={controls} />}</ResourceFormDialog>
     if (action.id === 'delete') return <ResourceDeleteDialog entity={entity} {...common} title={t('deleteRecord')} description={t('deleteDescription')} entityType={t(`entity_${entity}`)} entityName={recordLabel(model, entity, row, caps, i18n.language, t)} targetDescription={t('deleteTarget')} warningMessage={t('deleteDescription')} confirmText={t('delete')}>{controls => <DeleteMutation {...props} row={row} close={controls.close} />}</ResourceDeleteDialog>
     const command = commands.find(command => command.name === action.id)!
     return <ResourceFormDialog entity={command.permission.entity} outcome={command.name.endsWith('/create') ? 'created' : command.name.endsWith('/delete') ? 'deleted' : undefined} schema={commandFormSchema(command.inputSchema)} {...common} title={action.label} description={t('commandDescription', { context: command.name.replace('/', '_') })}>{controls => <CommandMutation {...props} schema={command.inputSchema} name={command.name} values={{ [commandRowField(command, entity)!]: row.id }} controls={controls} />}</ResourceFormDialog>
@@ -322,7 +327,7 @@ function EntityMutationSession(props: EntityMutationProps) {
     : !caps.entities[entity].readable.includes(name) ? { state: 'unknown' as const }
     : rowPending || props.readBlocked ? { state: 'pending' as const }
     : Object.hasOwn(values, name) ? { state: 'known' as const, value: values[name] } : { state: 'blocked' as const }])) : undefined
-  return <><WriteError error={mutation.error ?? reload.error ?? versionError ?? editRecord.error ?? initial.error} schema={schema} />
+  return <><WriteError saving={!!mutation.error} error={mutation.error ?? reload.error ?? versionError ?? editRecord.error ?? initial.error} schema={schema} />
     {versionError != null && <Button type="button" onClick={() => { void reconcileVersion().catch(() => {}) }}>{t('reloadRetry')}</Button>}
     {canInviteAtCreate && <fieldset disabled={mutation.isPending || !!savedRow && createAccess.blocked} className="mb-4 space-y-4">
       <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={inviteNow} onChange={event => { setInviteNow(event.target.checked); invitationForm.clearErrors('email') }} /> {t('rowInviteNow')}</label>
@@ -376,7 +381,7 @@ export function GeneratedInlineEdit(props: Context & InlineField & { row: Record
 function DeleteMutation({ row, close, ...props }: Context & { row: Record<string, any>; close: () => void }) {
   const { t } = useEntityTranslation(props.entity); const refresh = useRefresh(); const navigate = useNavigate(); const submit = useMutationSubmit()
   const mutation = useMutation({ mutationFn: () => { if (props.readBlocked || !props.caps.entities[props.entity]?.operations.includes('delete')) throw { code: 'action_unavailable' }; return props.write(`/api/${props.entity}/${encodeURIComponent(row.id)}`, 'DELETE') }, onSuccess: async () => { close(); await navigate({ to: '/o/$orgId/e/$entity', params: { orgId: props.orgId, entity: props.entity } }); await refresh() } })
-  return <form onSubmit={event => { event.preventDefault(); void submit(() => mutation.mutateAsync()) }}><WriteError error={mutation.error} /><MutationSubmitButton type="submit" variant="destructive" disabled={props.readBlocked} pending={mutation.isPending}>{t('delete')}</MutationSubmitButton></form>
+  return <form onSubmit={event => { event.preventDefault(); void submit(() => mutation.mutateAsync()) }}><WriteError saving error={mutation.error} /><MutationSubmitButton type="submit" variant="destructive" disabled={props.readBlocked} pending={mutation.isPending}>{t('delete')}</MutationSubmitButton></form>
 }
 function CommandMutation({ schema, name, values, controls, row, ...props }: Context & { row?: Record<string, any>; schema: Record<string, any>; name: string; values?: Record<string, any>; controls: { close: () => void; submissionKey: string } }) {
   const { t, i18n } = useEntityTranslation(props.entity)
@@ -386,7 +391,7 @@ function CommandMutation({ schema, name, values, controls, row, ...props }: Cont
   const breadcrumbDenied = !visibleEntities(props.model, props.caps).includes(props.entity) || [403, 404].includes((mutation.error as WriteFailure | null)?.status ?? 0)
   usePublishRecordBreadcrumb(editing ? { orgId: props.orgId, entity: props.entity, id: String(row.id), status: breadcrumbDenied ? 'unavailable' : 'ready', label: breadcrumbDenied ? undefined : breadcrumbRecordLabel(props.model, props.entity, row, props.caps, i18n.language, t) } : undefined, 'edit')
   const label = (field: string) => t(`command_${field}`, { defaultValue: field })
-  return <><WriteError error={mutation.error} command context={name.replace('/', '_')} /><RegistryForm optionLabel={value => t(`value_${value}`, { defaultValue: value })} schema={commandFormSchema(schema)} disabled={props.readBlocked} lockedValues={props.lockedValues} values={values} label={label} submitLabel={command ? commandLabel(command, i18n.language, t) : t('runCommand')} invalidLabel={t('invalidField')} pending={mutation.isPending} onSubmit={data => mutation.mutateAsync({ ...data, ...props.lockedValues })} relation={(field, value, change, error) => {
+  return <><WriteError saving error={mutation.error} command context={name.replace('/', '_')} /><RegistryForm optionLabel={value => t(`value_${value}`, { defaultValue: value })} schema={commandFormSchema(schema)} disabled={props.readBlocked} lockedValues={props.lockedValues} values={values} label={label} submitLabel={command ? commandLabel(command, i18n.language, t) : t('runCommand')} invalidLabel={t('invalidField')} pending={mutation.isPending} onSubmit={data => mutation.mutateAsync({ ...data, ...props.lockedValues })} relation={(field, value, change, error) => {
     // Command inputs carry their own references, including immutable entity fields.
     const target = schema.properties?.[field]?.referenceEntity
     if (typeof target !== 'string') return undefined
@@ -421,7 +426,7 @@ export function RelationPicker(props: Context & { allowCreate?: boolean; target:
   const options = rows.map(row => ({ id: row.id, label: name(row) }))
   return <><WriteError error={result.error ?? hydrated.error} /><EntityPicker label={props.label ?? t(`field_${field}`)} placeholder={t('chooseRelation', { context: field })} remote options={options} value={value} selectedLabel={allowed && selected ? name(selected) : ''} onChange={id => { hydrated.seed(rows.find(row => row.id === id)); onChange(id) }}
     onFocus={choices.focus} onSearch={choices.setSearch} onClose={() => { choices.close(); setWizard(false) }} loading={choices.loading} hasMore={choices.hasMore} loadMore={choices.loadMore} loadingLabel={t('loading')} moreLabel={t('loadMore')} clearLabel={t('clearRelation')} emptyLabel={t('noResults')} error={props.error}
-    wizard={wizardAllowed && (wizard ? <div><h3>{t('createRelated')}</h3><WriteError error={create.error} schema={schema} /><RegistryForm optionLabel={value => t(`value_${value}`, { defaultValue: value })} key={wizardKey} help={help} inline schema={schema} serverErrors={translatedFieldErrors(create.error, schema, t)} values={model.entities[target].displayField ? { [model.entities[target].displayField!]: search } : {}} label={name => formLabel(model, target, name, t)} submitLabel={t('createRelated')} invalidLabel={t('invalidField')} pending={create.isPending} onSubmit={data => create.mutateAsync(data)} /><Button type="button" variant="outline" disabled={create.isPending} onClick={() => setWizard(false)}>{t('cancelRelated')}</Button></div> : <Button type="button" variant="outline" onClick={() => { setWizardKey(crypto.randomUUID()); create.reset(); setWizard(true) }}>{t('createRelated')}</Button>)} />
+    wizard={wizardAllowed && (wizard ? <div><h3>{t('createRelated')}</h3><WriteError saving error={create.error} schema={schema} /><RegistryForm optionLabel={value => t(`value_${value}`, { defaultValue: value })} key={wizardKey} help={help} inline schema={schema} serverErrors={translatedFieldErrors(create.error, schema, t)} values={model.entities[target].displayField ? { [model.entities[target].displayField!]: search } : {}} label={name => formLabel(model, target, name, t)} submitLabel={t('createRelated')} invalidLabel={t('invalidField')} pending={create.isPending} onSubmit={data => create.mutateAsync(data)} /><Button type="button" variant="outline" disabled={create.isPending} onClick={() => setWizard(false)}>{t('cancelRelated')}</Button></div> : <Button type="button" variant="outline" onClick={() => { setWizardKey(crypto.randomUUID()); create.reset(); setWizard(true) }}>{t('createRelated')}</Button>)} />
   </>
 }
 
@@ -687,7 +692,7 @@ function RowInvitationMutation(props: InvitationMutationProps) {
   const choices = canLink && !members.error && !members.isFetching ? (members.data?.data ?? []).filter(member => member.user_id !== rejected) : []
   const schema = props.action === 'link' ? { ...rowLinkSchema, properties: { user_id: { type: 'string' as const, enum: choices.map(member => member.user_id) } } } : actionSchema(props.action)
   const mutation = useInvitationMutation({ ...props, onLinkConflict: async id => { setRejected(id); setGeneration(value => value + 1) } }, access)
-  return <><WriteError schema={schema} error={mutation.error ?? (props.action === 'link' ? members.error : null)} />
+  return <><WriteError saving={!!mutation.error} schema={schema} error={mutation.error ?? (props.action === 'link' ? members.error : null)} />
     {props.action === 'link' && <p className="text-sm text-muted-foreground">{t('rowLinkPickerHint')}</p>}
     {props.action === 'link' && members.isFetching && <span role="status">{t('loading')}</span>}
     {props.action === 'link' && !members.isPending && !members.isFetching && !members.error && !choices.length && <span role="status">{t('rowInviteNoMembers')}</span>}
@@ -728,7 +733,7 @@ function FindMemberOrInvite(props: Omit<InvitationMutationProps, 'action'>) {
       error={conflict ? t('write_account_already_linked') : undefined}
       onSearch={value => { setSearch(value); setSelected(undefined); mutation.reset() }}
       onChange={id => { setSelected(choices.find(member => member.user_id === id)); mutation.reset() }} />
-    <WriteError error={!conflict ? mutation.error ?? (canSearch ? members.error : null) : null} />
+    <WriteError saving={!!mutation.error} error={!conflict ? mutation.error ?? (canSearch ? members.error : null) : null} />
     {selected && selected.linkable !== false && canSearch && <div aria-live="polite"><p className="break-all">{memberLabel(selected)}</p><p>{t('rowLinkDescription')}</p>{access.status.data?.state === 'invited' && access.status.data.invitation && <p>{t('rowLinkSupersedes', { email: access.status.data.invitation.email })}</p>}</div>}
     {invite && <p>{t(['invited', 'expired'].includes(access.status.data?.state ?? '') ? 'rowInviteDescription' : 'rowInviteNewDescription')}</p>}
     <RegistryForm schema={emptyRowSchema} label={name => name} submitLabel={t(selected ? 'rowInvite_link' : access.actions.includes('change') ? 'rowInvite_change' : 'rowFindSend')} invalidLabel={t('invalidField')} pending={mutation.isPending} disabled={disabled}

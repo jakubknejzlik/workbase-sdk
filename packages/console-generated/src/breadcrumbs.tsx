@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { shortRecordId } from './labels'
 import { displayName, recordLabel, type Capabilities, type Model } from './read'
 
 export interface RecordBreadcrumbState {
@@ -38,11 +39,11 @@ export function usePublishRecordBreadcrumb(state: RecordBreadcrumbState | undefi
   }, [publish, owner, kind, orgId, entity, id, status, label])
 }
 
-/** SR-64's short-ID exception applies only to an authorized, loaded record. */
+/** SR-64's short-ID exception applies only to an authorized, loaded record. Same short form as the page heading. */
 export function breadcrumbRecordLabel(model: Model, entity: string, row: Record<string, any>, caps: Capabilities, locale: string, t: (key: string, options?: any) => string) {
   const grant = caps.entities[entity]
   if (!grant?.operations.includes('read') || !grant.readable.includes('id')) return ''
   return displayName(model.entities[entity], row, grant)
     ? recordLabel(model, entity, row, caps, locale, t)
-    : String(row.id ?? '').slice(-8)
+    : shortRecordId(row.id)
 }
