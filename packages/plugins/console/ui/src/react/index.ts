@@ -4,12 +4,13 @@ import '../styles.css'
 import { createContext, createElement as h, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
-import { ApiFailure, cacheKey, canonicalJSON, createClient, diff, type Client, type ClientRequestInit, type EntityMeta, type FieldMeta, type Issue, type RecordData } from '../client'
+import { ApiFailure, cacheKey, canonicalJSON, createClient, diff, type Client, type ClientRequestInit, type EntityMeta, type FieldMeta, type Issue, type RecordData, type RefLabel, type RefLabels } from '../client'
 import { buildPath, type Node, type Page, type Slot } from '../index'
 import type { Manifest, ResolvedLink } from '../check'
 import type { I18n, Translate } from '../i18n'
 import { TranslationContext } from '../i18n-context'
 import type { AccessBinding } from './access-card'
+import { RefPicker, type RefChoice } from './ref-picker'
 export { AccessCard, type AccessBinding, type AccessState } from './access-card'
 import { gate, type Capabilities } from '../gate'
 export { gate, type Capabilities } from '../gate'
@@ -62,10 +63,10 @@ export function useRecord(entity: string, id: string) {
   const state: State<RecordData> = data ? { kind: 'ready', data } : query.isPending ? { kind: 'loading' } : failureState(query.error)
   return { state, availabilityFresh, reload: async () => { client.invalidate(); const result = await query.refetch(); if (result.error) throw result.error; return result.data! } }
 }
-export function useList(entity: string, metadata: EntityMeta, bind: Record<string, string>) {
-  const { client, caps } = useRuntime(), queries = useQueryClient(), key = canonicalJSON(bind), metaKey = canonicalJSON(metadata)
-  const session = useMemo(() => client.list(entity, metadata, caps?.entities[entity]?.readable ?? []), [client, entity, metaKey, key])
-  const queryKey = cacheKey('list', entity, { bind, metadata })
+export function useList(entity: string, metadata: EntityMeta, bind: Record<string, string>, labels: string[] = []) {
+  const { client, caps } = useRuntime(), queries = useQueryClient(), key = canonicalJSON(bind), metaKey = canonicalJSON(metadata), labelKey = canonicalJSON(labels)
+  const session = useMemo(() => client.list(entity, metadata, caps?.entities[entity]?.readable ?? [], labels), [client, entity, metaKey, labelKey, key])
+  const queryKey = cacheKey('list', entity, { bind, metadata, labels })
   const query = useInfiniteQuery({ queryKey: [queryKey], initialPageParam: false,
     queryFn: ({ signal, pageParam }) => pageParam ? session.more(signal) : session.load(bind, signal),
     getNextPageParam: page => page.next_cursor ? true : undefined,
@@ -76,6 +77,27 @@ export function useList(entity: string, metadata: EntityMeta, bind: Record<strin
   const state: State<RecordData[]> = query.error ? failureState(query.error) : query.isPending ? { kind: 'loading' } : rows.length ? { kind: 'ready', data: rows } : { kind: 'empty' }
   return { state, more: () => { void query.fetchNextPage() }, hasMore: query.hasNextPage, loadingMore: query.isFetchingNextPage }
 }
+/** Reference fields placed in a layout; `userLink` stays with the access card. */
+function referenceFields(metadata: EntityMeta, nodes: Node[]): string[] {
+  const names = nodes.flatMap(node => typeof node === 'string' ? [node] : node.kind === 'slot' || node.kind === 'action' ? [] : referenceFields(metadata, node.children))
+  return [...new Set(names)].filter(name => Object.hasOwn(metadata.fields, name) && metadata.fields[name].type === 'ref' && !metadata.fields[name].userLink)
+}
+function valueText(value: unknown, entity: string, field: string, translate: Translate) {
+  const key = `domain:enum.${entity}.${field}.${value}`
+  return translate.exists?.(key) ? translate(key) : String(value)
+}
+/** An identifier is never a fallback: a label the server withholds reads as unavailable. */
+function labelText(label: RefLabel | undefined, translate: Translate): string {
+  if (!label || label.status === 'empty') return ''
+  const value = label.status === 'ok' && label.display ? label.row[label.display] : undefined
+  return label.status === 'ok' && value != null && value !== '' ? valueText(value, label.entity, label.display!, translate) : translate('sdk:unavailable')
+}
+function useRefLabels(entity: string, metadata: EntityMeta, record: Record<string, unknown>, fields: string[]) {
+  const { client } = useRuntime(), id = String(record.id ?? ''), version = record.version
+  const enabled = !!id && fields.length > 0
+  const query = useQuery({ queryKey: [cacheKey('labels', entity, { id, version, fields })], enabled, queryFn: ({ signal }) => client.labels(entity, metadata, { ...record, id }, fields, signal) })
+  return { labels: query.data, pending: enabled && query.isPending, error: query.error }
+}
 type FieldProps = { field: FieldMeta; name: string; t: Translate; enumKey: string; value: unknown; change: (value: unknown) => void; error?: string }
 const input = (type: string, numeric = false) => ({ name, value, change, error }: FieldProps) => h('input', { className: 'wb-control', 'aria-label': name, 'aria-invalid': !!error, type, value: value == null ? '' : String(value), onChange: (e: { target: { value: string } }) => change(numeric && e.target.value !== '' ? Number(e.target.value) : e.target.value) })
 const structuralStyle = { row: { display: 'flex', flexWrap: 'wrap' as const, gap: '1rem' }, columns: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 18rem), 1fr))', gap: '1rem' } }
@@ -85,7 +107,8 @@ const fieldRenderers: Record<string, (props: FieldProps) => ReactNode> = {
   enum: ({ field, name, value, change, error, t: translate, enumKey }) => h('select', { className: 'wb-control', 'aria-label': name, 'aria-invalid': !!error, value: value == null ? '' : String(value), onChange: (e: { target: { value: string } }) => change(e.target.value) }, h('option', { value: '' }, ''), ...field.values!.map(v => h('option', { key: v, value: v }, translate(enumKey + v)))),
   ref: () => null,
 }
-export type RenderContext = Runtime & { metadata: EntityMeta; entity: string; mode?: Page['mode']; record: Record<string, unknown>; draft?: Record<string, unknown>; change?: (name: string, value: unknown) => void; issues?: Issue[] }
+export type RenderContext = Runtime & { metadata: EntityMeta; entity: string; mode?: Page['mode']; record: Record<string, unknown>; draft?: Record<string, unknown>; change?: (name: string, value: unknown) => void; issues?: Issue[]
+  labels?: RefLabels; picked?: Record<string, RefChoice>; pick?: (name: string, choice: RefChoice | null) => void; openReference?: (entity: string, id: string) => (() => void) | undefined }
 /** Every structural node shares this traversal; fields dispatch solely by metadata type. */
 export function renderNode(node: Node, ctx: RenderContext): ReactNode {
   const permission = gate(ctx.caps, { entities: { [ctx.entity]: ctx.metadata } })
@@ -107,9 +130,26 @@ export function renderNode(node: Node, ctx: RenderContext): ReactNode {
   if (!permission.readable(ctx.entity, node)) return null
   const field = ctx.metadata.fields[node], renderer = field && fieldRenderers[field.type]
   const editable = permission.writable(ctx.entity, node) && !!ctx.change && field && !field.readOnly && !field.computed && !field.userLink
-  if (!renderer || editable && field.type === 'ref') return h('p', { role: 'alert' }, ctx.t('sdk:unsupported') + ': ' + (field?.type ?? node))
+  const reference = field?.type === 'ref' && !field.userLink
+  if (!renderer || editable && reference && !field.refDisplay) return h('p', { role: 'alert' }, ctx.t('sdk:unsupported') + ': ' + (field?.type ?? node))
   const error = ctx.issues?.filter(issue => issue.path[0] === node).map(issue => issue.code).join(', ')
+  if (reference) return renderReference(node, field, !!editable, error, ctx)
   return h('div', { className: 'wb-field' }, h('label', null, ctx.t('domain:field.' + ctx.entity + '.' + node)), editable ? renderer({ field, name: ctx.t('domain:field.' + ctx.entity + '.' + node), t: ctx.t, enumKey: 'domain:enum.' + ctx.entity + '.' + node + '.', value: ctx.draft?.[node], change: value => ctx.change!(node, value), error }) : h('span', null, field.type === 'enum' && ctx.record[node] != null ? ctx.t('domain:enum.' + ctx.entity + '.' + node + '.' + ctx.record[node]) : String(ctx.record[node] ?? '')), error && h('span', { role: 'alert' }, ctx.t(error === 'required' ? 'sdk:required' : 'sdk:validation')))
+}
+function renderReference(node: string, field: FieldMeta, editable: boolean, error: string | undefined, ctx: RenderContext) {
+  const target = field.ref!, display = field.refDisplay!, name = ctx.t('domain:field.' + ctx.entity + '.' + node)
+  const permission = gate(ctx.caps, { entities: {} })
+  const listable = editable && !!ctx.caps?.entities[target]?.operations?.includes('read') && permission.readable(target, 'id') && permission.readable(target, display)
+  const saved = ctx.record[node] ?? null, value = editable ? ctx.draft?.[node] || null : saved
+  const picked = ctx.picked?.[node], label = ctx.labels?.[node]
+  // The saved label describes only the saved value, including a hidden one the server sent as null.
+  const text = value !== null && picked?.id === value ? picked.text : value === saved ? labelText(label, ctx.t) : ''
+  const open = ctx.mode === 'detail' && label?.status === 'ok' && label.display ? ctx.openReference?.(target, label.row.id) : undefined
+  return h('div', { className: 'wb-field' }, h('label', null, name),
+    listable ? h(RefPicker, { client: ctx.client, translate: ctx.t, name, target, display, value: value === null ? null : String(value), text, clearable: !field.required, invalid: !!error,
+      describe: row => row[display] == null || row[display] === '' ? ctx.t('sdk:unavailable') : valueText(row[display], target, display, ctx.t), onChange: choice => ctx.pick!(node, choice) })
+      : open ? h('button', { className: 'wb-control wb-record-link', type: 'button', onClick: open }, text) : h('span', null, text || (editable ? ctx.t('sdk:unavailable') : '')),
+    error && h('span', { role: 'alert' }, ctx.t(error === 'required' ? 'sdk:required' : 'sdk:validation')))
 }
 function ResolvedSlot({ slot, props, ctx }: { slot: Slot; props: Record<string, unknown>; ctx: RenderContext }) {
   const [controller] = useState(() => new AbortController())
@@ -162,6 +202,8 @@ function Form({ props, metadata, initial, reload }: { props: ViewProps; metadata
   const [base, setBase] = useState(initial), [draft, setDraft] = useState(initial), [failure, setFailure] = useState<unknown>(), [saving, setSaving] = useState(false)
   const [draftKey] = useState(() => crypto.randomUUID()), controller = useRef<AbortController | null>(null)
   const dirty = canonicalJSON(base) !== canonicalJSON(draft)
+  const [picked, setPicked] = useState<Record<string, RefChoice>>({})
+  const references = useRefLabels(definition.entity!, metadata, base, referenceFields(metadata, definition.layout))
   useAuthDirty(dirty)
   useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false) }, [dirty, onDirty])
   useEffect(() => () => controller.current?.abort(), [])
@@ -171,10 +213,10 @@ function Form({ props, metadata, initial, reload }: { props: ViewProps; metadata
     onDirty?.(false); navigate(to)
   }
   async function save() {
-    if (saving) return
+    if (saving || references.pending) return
     setFailure(undefined)
     try {
-      const body = diff(metadata, definition.layout, base, draft, runtime.caps?.entities[definition.entity!]?.writable ?? [])
+      const body = diff(metadata, definition.layout, base, draft, runtime.caps?.entities[definition.entity!]?.writable ?? [], new Set(Object.entries(references.labels ?? {}).filter(([, label]) => label.status === 'unavailable').map(([name]) => name)))
       if (!Object.keys(body).length) { if (definition.mode === 'edit') leave(destination(String(base.id)), false); return }
       controller.current?.abort(); controller.current = new AbortController(); const signal = controller.current.signal
       setSaving(true)
@@ -192,27 +234,44 @@ function Form({ props, metadata, initial, reload }: { props: ViewProps; metadata
   }
   const conflict = hadConflict
   const state = failure ? failureState(failure) : undefined
-  const ctx: RenderContext = { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity: definition.entity!, mode: definition.mode, record: { ...base, actions: initial.actions, access: initial.access }, draft, change: (name, value) => setDraft(current => ({ ...current, [name]: value })), issues: state?.kind === 'validation' ? state.issues : [] }
+  const ctx: RenderContext = { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity: definition.entity!, mode: definition.mode, record: { ...base, actions: initial.actions, access: initial.access }, draft, change: (name, value) => setDraft(current => ({ ...current, [name]: value })), issues: state?.kind === 'validation' ? state.issues : [],
+    labels: references.labels, picked, pick: (name, choice) => {
+      if (choice) setPicked(current => ({ ...current, [name]: choice }))
+      setDraft(current => ({ ...current, [name]: choice?.id ?? null }))
+    } }
   const singularKey = 'domain:entity.' + definition.entity + '.singular'
   return h('form', { className: 'wb-ui wb-panel wb-form', 'aria-label': translate.exists?.(singularKey) ? translate(singularKey) : undefined, noValidate: true, onSubmit: (e: { preventDefault(): void }) => { e.preventDefault(); void save() } },
     conflict ? h('div', { role: 'alert' }, translate('sdk:conflict'), h('button', { className: 'wb-control', type: 'button', disabled: saving, onClick: () => { void reloadCopy() } }, translate('sdk:reloadServerCopy'))) : state && message(state, translate),
+    references.error && message(failureState(references.error), translate),
     ...definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, ctx))),
-    h('div', { className: 'wb-actions' }, h('button', { className: 'wb-control', 'data-primary': true, type: 'submit', disabled: saving }, translate('sdk:save')),
+    h('div', { className: 'wb-actions' }, h('button', { className: 'wb-control', 'data-primary': true, type: 'submit', disabled: saving || references.pending }, translate('sdk:save')),
     h('button', { className: 'wb-control', type: 'button', disabled: saving, onClick: () => leave(definition.mode === 'create' ? path(route.links.list) : destination(String(base.id))) }, translate('sdk:back')),
     h('button', { className: 'wb-control', type: 'button', disabled: saving, onClick: () => leave(definition.mode === 'create' ? path(route.links.list) : destination(String(base.id))) }, translate('sdk:cancel'))))
 }
+/** Links only to a referenced entity's single detail page, and only when the user may open it. */
+function referenceLink(props: ViewProps, caps: Capabilities | undefined, entity: string, id: string) {
+  const routes = props.routes?.filter(route => route.entity === entity && route.mode === 'detail') ?? []
+  const params = Object.entries(routes[0]?.params ?? {})
+  if (routes.length !== 1 || params.length !== 1 || params[0][1].kind !== 'id' || !gate(caps, { entities: props.entities }).allows(routes[0])) return undefined
+  return () => props.navigate(buildPath(routes[0].path, { [params[0][0]]: id }))
+}
 function RecordView({ props, metadata, id }: { props: ViewProps; metadata: EntityMeta; id: string }) {
   const runtime = useRuntime(), { state, reload } = useRecord(props.definition.entity!, id)
+  const detail = props.definition.mode !== 'edit' && state.kind === 'ready'
+  const references = useRefLabels(props.definition.entity!, metadata, detail ? state.data : {}, referenceFields(metadata, props.definition.layout))
   if (state.kind !== 'ready') return message(state, runtime.t)
   if (props.definition.mode === 'edit') return h(Form, { props, metadata, initial: state.data, reload })
-  const ctx = { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity: props.definition.entity!, record: state.data, mode: props.definition.mode }
-  return h('div', { className: 'wb-ui wb-panel wb-detail' }, ...props.definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, ctx))),
+  const ctx = { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity: props.definition.entity!, record: state.data, mode: props.definition.mode, labels: references.labels, openReference: (entity: string, target: string) => referenceLink(props, runtime.caps, entity, target) }
+  return h('div', { className: 'wb-ui wb-panel wb-detail' }, references.error && message(failureState(references.error), runtime.t), ...props.definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, ctx))),
     props.route.links.edit && gate(runtime.caps, { entities: props.entities }).allows({ ...props.definition, mode: 'edit' }) && h('button', { className: 'wb-control', onClick: () => props.navigate(path(props.route.links.edit, state.data.id)!) }, runtime.t('sdk:edit')))
 }
 function ListView({ props, metadata }: { props: ViewProps; metadata: EntityMeta }) {
   const runtime = useRuntime(), { t: translate } = runtime, binding = Object.values(props.definition.data).find(binding => binding.kind === 'list')
   const resolved = Object.fromEntries(Object.entries(binding?.bind ?? {}).map(([key, ref]) => [key, String(props.search[ref.name] ?? props.params[ref.name] ?? '')]))
-  const [bind, setBind] = useState(resolved), { state, more, hasMore, loadingMore } = useList(props.definition.entity!, metadata, bind)
+  // Labels travel with the rows, so a page of references costs no request per row.
+  const titleReference = metadata.fields[metadata.displayField]?.type === 'ref'
+  const labels = referenceFields(metadata, [...(titleReference ? [metadata.displayField] : []), ...props.definition.layout])
+  const [bind, setBind] = useState(resolved), { state, more, hasMore, loadingMore } = useList(props.definition.entity!, metadata, bind, labels)
   const create = props.routes?.filter(route => route.entity === props.definition.entity && route.mode === 'create' && gate(runtime.caps, { entities: props.entities }).allows(route))
   const createPath = create?.length === 1 && !Object.keys(create[0].params).length ? buildPath(create[0].path, {}) : undefined
   const objectKey = 'domain:entity.' + props.definition.entity + '.object'
@@ -225,8 +284,8 @@ function ListView({ props, metadata }: { props: ViewProps; metadata: EntityMeta 
     h('select', { className: 'wb-control', 'aria-label': translate('sdk:direction'), value: bind.dir || 'asc', onChange: (e: { target: { value: string } }) => setBind(current => ({ ...current, dir: e.target.value })) }, ...['asc', 'desc'].map(dir => h('option', { key: dir, value: dir }, translate('sdk:' + dir)))),
     createPath && h('button', { className: 'wb-control', 'data-primary': true, onClick: () => props.navigate(createPath) }, translate.exists?.(objectKey) ? translate('sdk:createEntity', { object: translate(objectKey) }) : translate('sdk:create'))),
     message(state, translate), state.kind === 'ready' && h('ul', { className: 'wb-list' }, ...state.data.map(record => h('li', { className: 'wb-list-item', key: record.id },
-      props.route.links.detail && h('button', { className: 'wb-control wb-record-link', onClick: () => props.navigate(path(props.route.links.detail, record.id)!) }, String(record[metadata.displayField] ?? record.id)),
-      ...props.definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity: props.definition.entity!, record, mode: 'list' })))))),
+      props.route.links.detail && h('button', { className: 'wb-control wb-record-link', onClick: () => props.navigate(path(props.route.links.detail, record.id)!) }, titleReference ? labelText((record.__labels as RefLabels | undefined)?.[metadata.displayField], translate) || translate('sdk:unavailable') : String(record[metadata.displayField] ?? record.id)),
+      ...props.definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity: props.definition.entity!, record, mode: 'list', labels: record.__labels as RefLabels | undefined })))))),
     hasMore && h('button', { className: 'wb-control', disabled: loadingMore, onClick: more }, translate('sdk:loadMore'))))
 }
 /** Standalone view also permits a host to inject its own navigation. */

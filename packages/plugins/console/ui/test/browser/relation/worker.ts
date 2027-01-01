@@ -1,0 +1,46 @@
+import '@workbasehq/plugins/local-auth/better-auth-als-preseed'
+import { createApp, type RuntimeEnv } from '@workbasehq/core'
+import { bootstrap } from '@workbasehq/test-support/bootstrap'
+import { relationFixture } from './config'
+const config = relationFixture()
+let app: ReturnType<typeof createApp> | undefined
+let publicOrigin: string | undefined
+export default { async fetch(request: Request, env: RuntimeEnv, ctx: ExecutionContext) {
+  const url = new URL(request.url)
+  if (url.pathname.startsWith('/__test/') && request.headers.get('X-Test-Control') === 'synthetic-ui-control') {
+    if (url.pathname === '/__test/seed') {
+      const candidate = request.headers.get('X-Test-Origin') ?? ''
+      if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(candidate)) return new Response('Invalid test origin', { status: 400 })
+      publicOrigin = candidate
+      await bootstrap(env.DB, config)
+      await seed(env.DB)
+    } else if (url.pathname === '/__test/mail') {
+      return Response.json({ link: await env.DB.prepare('SELECT body FROM email_outbox WHERE recipient=? ORDER BY created_at DESC LIMIT 1').bind(url.searchParams.get('email')).first('body') })
+    } else if (url.pathname === '/__test/contact') {
+      return Response.json(await env.DB.prepare('SELECT name,company FROM contact WHERE name=?').bind(url.searchParams.get('name')).first())
+    }
+    return Response.json({ ok: true })
+  }
+  if (!publicOrigin) return new Response('Seed first', { status: 503 })
+  const runtime = { ...env, IDENTITY: { baseURL: publicOrigin, secret: 'synthetic-access-secret-at-least-32' } }
+  const headers = new Headers(request.headers); headers.set('Host', new URL(publicOrigin).host)
+  const original = new Request<unknown, CfProperties>(publicOrigin + url.pathname + url.search, new Request(request, { headers }))
+  app ??= createApp(config, runtime)
+  return app.fetch(original, runtime, ctx)
+} }
+/** One staff member, three companies (one withheld from staff) and a full page of contacts. */
+async function seed(db: D1Database) {
+  const now = new Date().toISOString(), email = 'staff@example.test'
+  await db.exec("INSERT INTO organizations VALUES ('org-a','A')")
+  await db.prepare('INSERT INTO users (id,email,password_hash,salt,organization_id,name,role,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind('staff', email, 'x', 'x', 'org-a', 'staff', 'staff', now, now).run()
+  await db.prepare('INSERT INTO "user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES (?,?,?,1,?,?)').bind('staff', 'staff', email, now, now).run()
+  await db.prepare('INSERT INTO identity_profiles (user_id,first_name,last_name,updated_at) VALUES (?,?,?,?)').bind('staff', 'Staff', 'Example', now).run()
+  await db.prepare("INSERT INTO identities VALUES ('staff','local','local','staff',?)").bind(now).run()
+  await db.prepare("INSERT INTO memberships VALUES ('staff','org-a','staff')").run()
+  for (const [id, name, restricted] of [['company-a', 'Alpha Example', 0], ['company-b', 'Beta Example', 0], ['company-hidden', 'Withheld Example', 1]] as const)
+    await db.prepare('INSERT INTO company (id,organization_id,name,restricted,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind(id, 'org-a', name, restricted, now, now).run()
+  for (let i = 1; i <= 25; i++) {
+    const name = 'Contact ' + String(i).padStart(2, '0')
+    await db.prepare('INSERT INTO contact (id,organization_id,name,company,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('contact-' + i, 'org-a', name, i === 2 ? 'company-hidden' : 'company-a', now, now).run()
+  }
+}

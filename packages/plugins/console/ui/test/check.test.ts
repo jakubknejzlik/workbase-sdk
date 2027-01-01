@@ -168,3 +168,11 @@ test.each(['sign-in', 'invitation', 'auth'])('reserved SDK route: %s', name => {
   const { root, put } = setup(); put('ui/' + name + '/index.ts', declaration)
   expect(() => checkSources(root)).toThrow(/Reserved SDK route/)
 })
+test('a picker reference carries its target display field; account links do not', () => {
+  const { root, put } = setup()
+  put('ui/index.ts', declaration)
+  const input = { worker: { displayField: 'name', fields: { name: { type: 'text' }, place: { type: 'ref', entity: 'place' }, user: { type: 'ref', entity: 'place', userLink: true } } }, place: { displayField: 'title', fields: { title: { type: 'text' } } } }
+  const { fields } = normalise(checkSources(root), { 'ui/index.ts': page({ title: 'sample.title', entity: 'worker' }) }, input, 'hash').entities.worker
+  expect(fields.place.refDisplay).toBe('title')
+  expect(fields.user).not.toHaveProperty('refDisplay')
+})
