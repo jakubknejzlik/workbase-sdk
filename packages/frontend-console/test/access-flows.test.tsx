@@ -126,6 +126,10 @@ for (const language of ['en', 'cs'] as const) {
     await mount('create', { language, labels: { entityObject_entries: name, entitySingular_entries: 'Worker' } })
     expect(screen.getByRole('dialog', { name: language === 'cs' ? 'Přidat pracovníka' : 'Add person' })).toBeTruthy()
   })
+  it(`${language} edit names the record like create does, never the plural collection`, async () => {
+    await mount('edit', { language, labels: { entity_entries: 'Workers', edit: 'Edit' } })
+    expect(screen.getByRole('dialog', { name: language === 'cs' ? 'Upravit záznam' : 'Edit record' })).toBeTruthy()
+  })
   for (const v3 of [true, false]) it(`${language} ${v3 ? 'V3' : 'legacy'} new invitation explains acceptance without cancellation guidance`, async () => {
     const locale = language === 'cs' ? cs : en
     const { user } = await mount('detail', { language, v3 })

@@ -599,6 +599,37 @@ it(`C9 ${source}: default 1:n relation cards without detail.relations hints keep
   for (const language of ['en', 'cs'] as const) expect((await contract()).model.enumLabels?.[language]).toMatchObject(labels[language])
 })
 
+it(`C9 ${source}: an uncaptioned relation card takes its field or entity caption, an explicit caption wins`, async () => {
+  const base = detailCardsFixture(source, { fields: ['name'] })
+  const cs = { field_parent_id_specimens: 'Nadřazený vzorek', entity_specimens: 'Vzorky' }
+  await start(defineInstance({ ...base, enumLabels: { cs } }))
+  expect((await contract()).model.enumLabels?.cs).toMatchObject({ relation_parent_specimens: 'Nadřazený vzorek', relation_children_specimens: 'Vzorky' })
+  await reset()
+  await start(defineInstance({ ...base, enumLabels: { cs: { ...cs, relation_children: 'Děti' } } }))
+  const explicit = (await contract()).model.enumLabels?.cs
+  expect(explicit).toMatchObject({ relation_children: 'Děti' })
+  expect(explicit).not.toHaveProperty('relation_children_specimens')
+})
+
+it(`C9 ${source}: relation cards that share a target entity get distinct captions`, async () => {
+  const base = detailCardsFixture(source, { fields: ['name'] })
+  const specimens = base.entities.specimens
+  const config = (cs: Record<string, string>) => defineInstance({ ...base, enumLabels: { cs }, entities: { ...base.entities, specimens: { ...specimens,
+    fields: { ...specimens.fields, mentor_id: { type: 'ref', entity: 'specimens' } },
+    relations: { ...specimens.relations, mentees: { entity: 'specimens', field: 'mentor_id', many: true } },
+  } } })
+  const cs = { entity_specimens: 'Vzorky', field_parent_id_specimens: 'Nadřazený', field_mentor_id_specimens: 'Mentor' }
+  await start(config(cs))
+  expect((await contract()).model.enumLabels?.cs).toMatchObject({ relation_children_specimens: 'Vzorky (Nadřazený)', relation_mentees_specimens: 'Vzorky (Mentor)' })
+  // No caption for one reference field: that card keeps its key-based name instead of a shared heading.
+  await reset()
+  const { field_mentor_id_specimens: _, ...partial } = cs
+  await start(config(partial))
+  const labels = (await contract()).model.enumLabels?.cs
+  expect(labels).toMatchObject({ relation_children_specimens: 'Vzorky (Nadřazený)' })
+  expect(labels).not.toHaveProperty('relation_mentees_specimens')
+})
+
 it.each([
   { name: 'no detail: to-one include card and 1:n card', detail: undefined },
   { name: 'detail without groups: separate to-one card', detail: { fields: ['name'] } },
@@ -1185,13 +1216,15 @@ it('explicit entity and field captions survive computed display synthesis and au
   await start(defineInstance({ ...base,
     entities: { specimens: { ...base.entities.specimens, displayField: Fn.concat('name', Q.value('!')).serialize() } },
     enumLabels: { cs: { entity_specimens: 'Vzorky', entitySingular_specimens: 'vzorek', entityObject_specimens: 'vzorek',
-      field_computed_display_specimens: 'Popis vzorku', field_name_specimens: 'Název vzorku', field_id_specimens: 'Číslo vzorku', field_secret_specimens: secret } },
+      field_computed_display_specimens: 'Popis vzorku', field_name_specimens: 'Název vzorku', field_id_specimens: 'Číslo vzorku', field_secret_specimens: 'Důvěrný údaj' } },
   }))
   const body = await contract('viewer')
   expect(body.model.enumLabels?.cs).toMatchObject({ entity_specimens: 'Vzorky', entitySingular_specimens: 'vzorek', entityObject_specimens: 'vzorek', field_name_specimens: 'Název vzorku', field_id_specimens: 'Číslo vzorku' })
   const owner = await contract('owner')
   expect(owner.model.enumLabels?.cs).toMatchObject({ field_computed_display_specimens: 'Popis vzorku', listField_computed_display_specimens: 'Popis vzorku' })
-  expect(JSON.stringify(owner.model.enumLabels)).not.toContain(secret)
+  // The field is sensitive: its name follows the grant on the field, never the role that has none.
+  expect(body.model.enumLabels?.cs).not.toHaveProperty('field_secret_specimens')
+  expect(owner.model.enumLabels?.cs).toHaveProperty('field_secret_specimens', 'Důvěrný údaj')
 })
 
 it('projects field help only for authorized literal fields, ignoring unknown keys like field captions', async () => {

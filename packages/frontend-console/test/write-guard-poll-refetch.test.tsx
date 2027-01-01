@@ -105,10 +105,10 @@ it.each(['error', 'missing user', 'foreign organization', 'permission removed'] 
   if (dialog) {
     const confirm = within(dialog).getByRole('button', { name: en.delete })
     await view.user.click(confirm)
-    await screen.findByText(en.requestFailed)
+    await screen.findByText(en.writeFailed)
     // Repeated programmatic submission must also refuse the write.
     await act(async () => { fireEvent.submit(dialog.querySelector('form')!) })
-    await screen.findByText(en.requestFailed)
+    await screen.findByText(en.writeFailed)
   } else {
     expect(screen.queryByRole('button', { name: en.delete })).toBeNull()
   }

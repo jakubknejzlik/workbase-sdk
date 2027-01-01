@@ -353,7 +353,7 @@ it('create-and-invite refuses a grant revoked before submit with an explicit par
     test.client.setQueryData(['console-model', 'org'], adaptConsoleModel(revoked))
     fireEvent.submit(form)
     await within(dialog).findByText(en.rowInviteSavedFailed)
-    expect(within(dialog).getByText(en.requestFailed)).toBeTruthy()
+    expect(within(dialog).getByText(en.writeFailed)).toBeTruthy()
     expect(screen.getByRole('dialog')).toBe(dialog)
     expect(test.writes).toHaveLength(1)
     expect(test.requests).toContain('GET /api/entries/new')
@@ -373,7 +373,7 @@ it.each(['read', 'invitations.read', 'access_invite'] as const)('create-and-invi
     else { test.hold(); fireEvent.submit(form); await waitFor(() => expect(test.writes).toHaveLength(1)); test.client.setQueryData(['console-model', 'org'], adaptConsoleModel(revoked)); test.release() }
     if (grant === 'access_invite') fireEvent.submit(form)
     await within(dialog).findByText(en.rowInviteSavedFailed)
-    expect(within(dialog).getByText(en.requestFailed)).toBeTruthy()
+    expect(within(dialog).getByText(en.writeFailed)).toBeTruthy()
     expect(test.writes).toHaveLength(1)
     expect(test.requests).not.toContain('POST /api/entries/new/actions/invite')
     if (grant !== 'access_invite') expect(test.requests).not.toContain('GET /api/entries/new')

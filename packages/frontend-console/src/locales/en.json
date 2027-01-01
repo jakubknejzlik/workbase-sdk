@@ -67,6 +67,8 @@
   "invalidLink": "Link expired or invalid",
   "invalidLinkDescription": "Request a new sign-in link to continue.",
   "requestFailed": "Unable to load this page",
+  "entity_users": "Users",
+  "writeFailed": "The action could not be completed. Please try again.",
   "listRequestFailedDescription": "Try loading again. Your list settings are preserved.",
   "listRetry": "Try again",
   "requestFailedDescription": "Please try again.",
