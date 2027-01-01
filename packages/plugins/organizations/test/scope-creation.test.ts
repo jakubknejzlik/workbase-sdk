@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { env } from 'cloudflare:workers'
 import { createApp } from '@workbasehq/core/app'
+import { KernelRegistry } from '@workbasehq/core/kernel/registry'
 import { runtime, request, setup } from '@workbasehq/test-support/helpers'
 import sample from '../../../core/test/fixtures/sample/config'
 import { organizationCreationRule } from '../../../core/src/organizations'
@@ -47,7 +48,7 @@ describe.each([['with the trigger', false], ['without the trigger', true]] as co
 })
 
 it('creates organizations when the Organizations table does not exist', async () => {
-  const config = { ...sample, plugins: sample.plugins!.filter(plugin => plugin.name !== 'organizations') }
+  const { config } = new KernelRegistry({ ...sample, plugins: sample.plugins!.filter(plugin => plugin.name !== 'organizations') })
   await setup(config)
   const rule = await organizationCreationRule(config, runtime(), { id: 'owner-a', email: 'owner.a@example.test' }, 'plain', 'Plain', config.organizationOwnerRole)
   await env.DB.batch(rule.statements.map(statement => env.DB.prepare(statement.sql).bind(...(statement.bindings ?? []))))
