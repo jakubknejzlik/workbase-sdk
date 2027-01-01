@@ -141,7 +141,7 @@ main [data-resource-header] h1 { font-size: var(--wb-heading-size); line-height:
 [data-list-slot="toolbar"] .list-toolbar-filter:has(.wb-picker) { flex-basis: 8rem; }
 .list-v2-lookup-panel .wb-picker { min-width: 0; }
 .list-v2-actions { margin-left: auto; display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-[data-list-slot="toolbar"] :is(button, input) { min-height: var(--wb-control-height); }
+[data-list-slot="toolbar"] :is(button, input, .list-toolbar-select) { min-height: var(--wb-control-height); }
 [data-list-slot="toolbar"] button:not([data-filter-trigger]) { height: auto; white-space: normal; overflow-wrap: anywhere; }
 @container console-frame (max-width: 1200px) {
   [data-slot="list-page"] [data-list-slot="toolbar"] { gap: 8px; }
@@ -403,7 +403,7 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
   @container console-frame (max-width: 1150px) {
     .list-v2-actions { margin-left: 0; }
   }
-  [data-list-slot="toolbar"] button { font-size: .75rem; }
+  [data-list-slot="toolbar"] :is(button, .list-toolbar-select) { font-size: .75rem; }
 }
 /* #443: sortable header text starts where the cell value starts. The minimum
    height keeps a 24px pointer target without the button's horizontal inset. */
@@ -432,7 +432,7 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
   [data-resource-actions] :is(button, a) { font-size: .75rem; }
   [data-list-slot="toolbar"] input { font-size: .75rem; }
 }
-[data-list-slot="toolbar"] :is(input, button) { border-radius: 9px; }
+[data-list-slot="toolbar"] :is(input, button, .list-toolbar-select) { border-radius: 9px; }
 /* Block boxes: an inline checkbox sits on the text baseline, above the middle of the row. */
 [data-list-density] :is(th, td):first-child input[type="checkbox"] { display: block; width: 16px; height: 16px; margin: 0; }
 /* The cell clips at its padding, so the label wrapper must not cut the box or its focus ring. */

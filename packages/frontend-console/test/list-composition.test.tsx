@@ -249,7 +249,11 @@ it.each(['toolbar', 'column'] as const)('honors row-access %s metadata without a
     const panel = await openPanel(test.user)
     expect(within(panel).queryByRole('combobox', { name: en.rowAccessFilter })).toBeNull()
   } else {
-    await test.user.selectOptions(screen.getByRole('combobox', { name: en.rowAccessFilter }), 'expired')
+    // Like the other toolbar filters: the label is the "no choice" text, never a caption that shifts the control.
+    const select = screen.getByRole('combobox', { name: en.rowAccessFilter }) as HTMLSelectElement
+    expect(select.selectedOptions[0].textContent).toBe(en.rowAccessFilter)
+    expect(select.closest('label')).toBeNull()
+    await test.user.selectOptions(select, 'expired')
     await waitFor(() => expect(test.request.mock.calls.at(-1)?.[0]).toMatchObject({ rowAccess: 'expired', offset: 0 }))
     expect(test.router.state.location.search.rowAccess).toBe('expired')
   }

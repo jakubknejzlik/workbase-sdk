@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useEntityTranslation } from './entity-translation'
 import { DataTableFilterDropdown, TextFilter, MultiSelectFilter, RangeFilter, ToggleFilter, EntityPicker } from '@workbasehq/ui'
 import { Input } from '@workbasehq/ui/components/ui/input'
-import { Button } from '@workbasehq/ui/components/ui/button'
+import { Button, buttonVariants } from '@workbasehq/ui/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@workbasehq/ui/components/ui/popover'
 import { filterMapping, selectionCap, type FilterDescriptor, type FilterValue } from './filter-kinds'
 import { usePickerSearch } from './use-picker-search'
@@ -109,4 +109,11 @@ function RelationFilterInput(props: FilterContext & { descriptor: FilterDescript
     }} onFocus={choices.focus} onSearch={choices.setSearch} onClose={choices.close} loading={choices.loading} hasMore={choices.hasMore} loadMore={choices.loadMore} loadingLabel={t('loading')} moreLabel={t('loadMore')} clearLabel={t('clearRelation')} emptyLabel={t('noResults')} />}
     {values.length > 0 && <Button type="button" variant="outline" onClick={() => { props.onChange([]); setPickerValue('') }}>{t('clearFilter')}</Button>}
   </div>
+}
+/** Single choice shaped like the other toolbar filters: the label stands in for "no choice" instead of a caption above. */
+export function ToolbarSelect({ label, value, onChange, children }: { label: string; value?: string; onChange(value: string | undefined): void; children: ReactNode }) {
+  return <span className="list-toolbar-filter relative inline-flex w-40">
+    <select aria-label={label} value={value ?? ''} onChange={event => onChange(event.target.value || undefined)} className={buttonVariants({ variant: 'outline', className: 'list-toolbar-select w-full min-w-0 cursor-pointer appearance-none truncate pr-9 text-left' })}><option value="">{label}</option>{children}</select>
+    <svg aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
+  </span>
 }
