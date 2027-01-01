@@ -81,14 +81,32 @@ binding (or list when detail is absent). Cancel returns to detail from edit and
 list from create; dirty cancellation and router back ask for confirmation.
 Version conflicts retain the draft until **Reload server copy** is explicitly
 chosen. That action replaces the draft; subsequent saves diff against the fresh
-version. Editable refs and unknown field types show an explicit unsupported
-error. There is no picker or ref-label lookup.
+version. Unknown field types show an explicit unsupported error.
+
+A `ref` field (except `userLink`, which stays with the access card) shows the
+`displayField` of the referenced record, never its ID. A record or label the user
+may not read shows **Unavailable**. The list asks for labels in its own list
+query, so rows add no requests; one list labels at most 8 reference fields, and
+further ones stay blank. Detail and edit add one labels query per record (split
+for more than 4 references). In detail the label links to the referenced entity's
+single detail page when the user may open it; otherwise it is plain text.
+
+Create and edit use a picker with the interaction of the generated console's
+relation picker: focus or click opens it, typing searches `displayField` on the
+server, Arrow keys and Enter select, Escape or leaving closes, and **Load more**
+or scrolling pages the results. It lists only records the server returns to this
+user. Optional values have a clear button. Saving leaves an unreadable reference
+unchanged unless another record is picked. Without permission to read the target
+there is no picker.
 
 Local acceptance: `bunx vitest run --config
 packages/plugins/console/ui/vitest.config.ts` covers renderer states and browser
 history in jsdom; `bunx vitest run packages/core/test/console-client.test.ts`
 executes the same client against the real Worker and native D1 with a synthetic
 optional field, including persisted values read by a fresh Worker/client.
+`test/browser/relation.test.ts` covers reference fields against the local Worker
+and D1 in Chromium; set `WORKBASE_UI_SCREENSHOTS` to an existing directory to
+capture the list, form and detail at 390 and 1440 px for visual review.
 
 Manifest v3 carries `omit`, `col(node, span)` and finite `defineKeys` families from
 `ui/keys.ts`. Columns are direct row children. Responsive spans inherit through

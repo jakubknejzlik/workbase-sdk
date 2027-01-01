@@ -11,6 +11,13 @@
 - Existing Instances do not get these files automatically. Copy `seed.ts`,
   `scripts/local.ts` and the three `local:*` scripts from a fresh
   `workbase init`, and add `seed.ts` to `tsconfig.json`.
+- The V3 console edits and shows `ref` fields: a searchable picker in create and
+  edit forms, the referenced record's `displayField` in detail and list, and a
+  link to the referenced detail page. A reference the user may not read shows
+  "Unavailable". (#468)
+- `Client.labels()` and `choices()`, a `labels` argument for `list()` and
+  `useList()`, and a hidden-fields argument for `diff()`. Manifest fields of
+  references carry `refDisplay`; regenerate with `consoleUI()`.
 
 ### Changed
 

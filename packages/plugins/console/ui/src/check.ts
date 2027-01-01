@@ -40,7 +40,7 @@ const propSchema = z.discriminatedUnion('kind', [
 const slotsSchema = z.record(id, z.strictObject({ contexts: z.array(z.enum(['record', 'form', 'row'])).min(1), props: z.record(id, propSchema) }))
 export type Schema = Record<string, { displayField?: string; actions?: Record<string, unknown>; fields: Record<string, { type: string; required?: boolean; readOnly?: boolean; computed?: unknown; userLink?: boolean; values?: string[]; entity?: string }> }>
 const entitySchema = z.strictObject({ displayField: z.string(), fields: z.record(id, z.strictObject({
-  type: z.string(), required: z.boolean(), readOnly: z.boolean(), computed: z.boolean(), userLink: z.boolean(), values: z.array(z.string()).optional(), ref: id.optional(),
+  type: z.string(), required: z.boolean(), readOnly: z.boolean(), computed: z.boolean(), userLink: z.boolean(), values: z.array(z.string()).optional(), ref: id.optional(), refDisplay: z.string().optional(),
 })) })
 export type ResolvedLink = { to: string; bind: Record<string, string> }
 export type Manifest = { version: 3; keys: Record<string, string[]>; configHash: string; entities: Record<string, EntityMeta>; routes: (Omit<Page, 'component'> & { source: string; path: string; links: Partial<Record<'list' | 'detail' | 'edit', ResolvedLink>> })[]; nav: { title: string; link: ResolvedLink }[]; slots: z.infer<typeof slotsSchema> }
@@ -186,7 +186,7 @@ export function normalise(sources: Sources, values: Record<string, unknown>, sch
     const entity = schema[name]
     return [name, entitySchema.parse({ displayField: entity.displayField ?? Object.keys(entity.fields)[0] ?? '', fields: Object.fromEntries(Object.keys(entity.fields).sort(compare).map(key => {
       const f = entity.fields[key]
-      return [key, { type: f.type, required: !!f.required, readOnly: !!f.readOnly, computed: !!f.computed, userLink: !!f.userLink, ...(f.values ? { values: f.values } : {}), ...(f.entity ? { ref: f.entity } : {}) }]
+      return [key, { type: f.type, required: !!f.required, readOnly: !!f.readOnly, computed: !!f.computed, userLink: !!f.userLink, ...(f.values ? { values: f.values } : {}), ...(f.entity ? { ref: f.entity } : {}), ...(f.entity && !f.userLink && schema[f.entity]?.displayField ? { refDisplay: schema[f.entity].displayField } : {}) }]
     })) })]
   }))
   const keysEntry = sources.entries.find(e => e.helper === 'defineKeys')

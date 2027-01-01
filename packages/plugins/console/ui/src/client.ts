@@ -1,11 +1,16 @@
 import type { Node } from './index'
-export type FieldMeta = { type: string; required: boolean; readOnly: boolean; computed: boolean; userLink: boolean; values?: string[]; ref?: string }
+export type FieldMeta = { type: string; required: boolean; readOnly: boolean; computed: boolean; userLink: boolean; values?: string[]; ref?: string; refDisplay?: string }
 export type EntityMeta = { displayField: string; fields: Record<string, FieldMeta> }
 export type Issue = { path: (string | number)[]; code: string }
 export class ApiFailure extends Error {
   constructor(public status: number, public code: string, public issues?: Issue[], public reason?: string) { super(code) }
 }
 export type RecordData = Record<string, unknown> & { id: string; version: number }
+/** The server's answer for one reference. `unavailable` deliberately carries no identifier. */
+export type RefLabel = { status: 'ok'; entity: string; display: string | null; row: Record<string, unknown> & { id: string } } | { status: 'unavailable' | 'empty' }
+export type RefLabels = Record<string, RefLabel>
+/** Labels per request; each one is a server-side join counted against the query budget. */
+const LABEL_LIMIT = 8
 type CacheEvent = { kind: 'invalidate'; refetch: boolean } | { kind: 'detail'; entity: string; id: string; record: RecordData } | { kind: 'settled'; entity: string; id: string }
 /** Missing or malformed metadata is unknown, including on otherwise readable records. */
 function hasAvailability(row: Record<string, unknown>): boolean {
@@ -25,7 +30,7 @@ export function canonicalJSON(value: unknown): string {
 }
 export const cacheKey = (kind: string, entity: string, request: unknown) => canonicalJSON({ kind, entity, request })
 /** Only placed, editable fields can enter a generic write body. */
-export function diff(meta: EntityMeta, layout: Node[], initial: Record<string, unknown>, draft: Record<string, unknown>, writable?: readonly string[]): Record<string, unknown> {
+export function diff(meta: EntityMeta, layout: Node[], initial: Record<string, unknown>, draft: Record<string, unknown>, writable?: readonly string[], hidden?: ReadonlySet<string>): Record<string, unknown> {
   const body: Record<string, unknown> = {}, issues: Issue[] = []
   function walk(nodes: Node[]) {
     for (const node of nodes) {
@@ -35,6 +40,8 @@ export function diff(meta: EntityMeta, layout: Node[], initial: Record<string, u
       let value = draft[node]
       if ((field.type === 'string' || field.type === 'text') && typeof value === 'string') value = value.trim()
       if (value === '' || value === null || value === undefined) {
+        // The server nulls a reference the user may not read; leaving it untouched keeps it.
+        if (hidden?.has(node) && (initial[node] ?? null) === null) continue
         if (field.required) { issues.push({ path: [node], code: 'required' }); continue }
         value = null
       }
@@ -153,8 +160,24 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     snapshot: () => revision,
     detailFresh: (entity: string, id: string, row: RecordData) => writes === 0 && cache.get(cacheKey('one', entity, { id })) === row && hasAvailability(row),
     one,
+    /** Labels of one record's references, authorized by the same list query as the rows. */
+    async labels(entity: string, id: string, version: unknown, fields: string[], signal: AbortSignal): Promise<RefLabels> {
+      const result: RefLabels = {}
+      for (let i = 0; i < fields.length; i += LABEL_LIMIT / 2) {
+        const request = { entity, select: ['id'], where: { id: { eq: id } }, labels: fields.slice(i, i + LABEL_LIMIT / 2), limit: 1 }
+        const page = await read<ListData>('labels', entity, { ...request, version }, signal, () => wire('/query', signal, 'POST', request))
+        Object.assign(result, page.data[0]?.__labels)
+      }
+      return result
+    },
+    /** Records of a referenced entity that the current user may read, searched on the server. */
+    choices(entity: string, display: string, search: string, cursor: string | null, signal: AbortSignal): Promise<ListData> {
+      const request = { entity, select: [...new Set(['id', display])], limit: 25, orderBy: [{ field: display, dir: 'asc' }],
+        ...(search && display !== 'id' ? { search: { text: search, fields: [display] } } : {}), ...(cursor ? { cursor } : {}) }
+      return read<ListData>('choices', entity, request, signal, () => wire('/query', signal, 'POST', request))
+    },
     /** A list session owns its opaque forward cursor; search/sort changes start a new chain. */
-    list(entity: string, meta: EntityMeta, readable?: readonly string[]) {
+    list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = []) {
       let bind: ListBind = {}, cursor: string | null = null, generation = 0
       async function page(input: ListBind, signal: AbortSignal, more: boolean): Promise<ListData> {
         if (Object.keys(input).some(key => !['search', 'sort', 'dir'].includes(key)) || input.dir && !['asc', 'desc'].includes(input.dir) || input.sort && !readable && !(input.sort === 'id' || Object.hasOwn(meta.fields, input.sort))) throw new ApiFailure(0, 'manifest_error')
@@ -165,7 +188,7 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         const allowed = readable ? new Set(readable) : undefined
         const selected = [...new Set(['id', 'version', ...Object.keys(meta.fields)])].filter(field => !allowed || allowed.has(field))
         const sort = input.sort && (!allowed || allowed.has(input.sort)) ? input.sort : !allowed || allowed.has(meta.displayField) ? meta.displayField : 'id'
-        const request = { entity, select: selected, limit: 25,
+        const request = { entity, select: selected, limit: 25, ...(labels.length ? { labels: labels.slice(0, LABEL_LIMIT) } : {}),
           orderBy: [{ field: sort, dir: input.dir || 'asc' }],
           ...(input.search && (!allowed || allowed.has(meta.displayField)) && meta.displayField !== 'id' ? { search: { text: input.search, fields: [meta.displayField] } } : {}), ...(more && cursor ? { cursor } : {}),
         }
