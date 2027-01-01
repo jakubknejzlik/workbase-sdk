@@ -8,7 +8,7 @@ import { scopeOperations } from './scope-operations'
 import { migrateInstance } from './infra/instance-migrations'
 import { literal, quote } from './migrations/schema'
 import { splitStatements } from './kernel/migrations'
-import { KernelRegistry } from './kernel/registry'
+import { KernelRegistry, kernelFor } from './kernel/registry'
 import type { Migration } from './infra/d1-migrations'
 import type { InstanceConfig, InstanceInput } from './config'
 import type { RuntimeEnv, Scope } from './types'
@@ -34,8 +34,12 @@ export function assertLocalStage(env: Pick<RuntimeEnv, 'STAGE' | 'SCHEMA_EXPECTE
 export function seedStatements(config: InstanceConfig, seed: InstanceSeed): string[] {
   const now = literal(new Date().toISOString())
   const { id, name } = seed.organization
+  // The scope table belongs to the Organizations plugin and may not exist.
+  const scope = kernelFor(config).providers.has('organizations')
+    ? [`INSERT INTO organization_scopes (scope_id) SELECT ${literal(id)} WHERE NOT EXISTS (SELECT 1 FROM organization_scopes WHERE scope_id=${literal(id)})`] : []
   return [
     `INSERT INTO organizations (id,name) SELECT ${literal(id)},${literal(name)} WHERE NOT EXISTS (SELECT 1 FROM organizations WHERE id=${literal(id)})`,
+    ...scope,
     ...seed.records.map(record => {
       const entity = config.entities[record.entity]
       if (!entity || Object.keys(record.values).some(field => !Object.hasOwn(entity.fields, field))) throw new Error(`invalid_seed_record: ${record.entity}/${record.id}`)

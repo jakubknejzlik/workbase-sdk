@@ -3,7 +3,7 @@ import { registerPostCommit, postCommitFor } from '../src/execution/post-commit'
 import type { AtomicOperation } from '../src/execution/types'
 import { env } from 'cloudflare:workers'
 import { reset } from 'cloudflare:test'
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { bootstrap } from '@workbasehq/test-support/bootstrap'
 import { completeInvitationProfiles } from '@workbasehq/test-support/helpers'
 import { workerAccessFixture } from './fixtures/worker-access'
@@ -587,4 +587,33 @@ it('worker invite mail: acceptance path in organization display text delivers on
     Origin: 'http://localhost', 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json',
   }, body: JSON.stringify({ token: proof }) })).status).toBe(200)
   expect(await invitationOutbox(result.invitation_id)).toMatchObject({ delivery_status: 'sent', attempts: 1, last_error: null })
+})
+
+describe.each([['with triggers', false], ['without triggers', true]] as const)('record-action invitation expiry %s', (_label, drop) => {
+  beforeEach(async () => {
+    await state('no_account')
+    for (const [id, org, email, row] of [['same-email', 'org-a', 'recipient@example.test', null], ['same-row', 'org-a', 'earlier@example.test', 'local'],
+      ['other-scope', 'org-b', 'recipient@example.test', null], ['other-email', 'org-a', 'someone@example.test', null], ['other-row', 'org-a', 'another@example.test', 'other']]) {
+      await env.DB.prepare("INSERT INTO invitations (id,organization_id,email,role,token_hash,expires_at,inviter_id,created_at,target_entity,target_row) VALUES (?,?,?,'staff',?,'2000-01-01T00:00:00.000Z','admin','2000',?,?)")
+        .bind(id, org, email, `hash-${id}`, row && 'worker', row).run()
+    }
+    if (drop) await env.DB.batch(['invitations_expire_before_insert', 'invitations_row_expire_before_insert'].map(name => env.DB.prepare(`DROP TRIGGER ${name}`)))
+  })
+  const expiredIds = async () => (await env.DB.prepare('SELECT id FROM invitations WHERE expired_at IS NOT NULL ORDER BY id').all<{ id: string }>()).results.map(row => row.id)
+  const invite = (email = 'recipient@example.test') => act('local', 'invite', { email })
+  it('expires only the matching recipient and row before inserting', async () => {
+    const response = await invite()
+    expect(response.status, await response.clone().text()).toBe(201)
+    expect(await expiredIds()).toEqual(['same-email', 'same-row'])
+  })
+  it('leaves nothing expired after a unique conflict', async () => {
+    await env.DB.prepare("UPDATE invitations SET expires_at='2099-01-01T00:00:00.000Z' WHERE id='same-row'").run()
+    expect((await invite()).status).toBe(409)
+    expect(await expiredIds()).toEqual([])
+  })
+  it('keeps one pending invitation under concurrent actions on the same row', async () => {
+    const responses = await Promise.all([invite(), invite('newcomer@example.test')])
+    expect(responses.map(response => response.status).sort()).toEqual([201, 409])
+    expect(await env.DB.prepare("SELECT count(*) n FROM invitations WHERE organization_id='org-a' AND target_row='local' AND expired_at IS NULL AND revoked_at IS NULL").first('n')).toBe(1)
+  })
 })

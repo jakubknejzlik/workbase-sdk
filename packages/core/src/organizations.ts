@@ -56,10 +56,16 @@ export async function organizationCreationRule(config: InstanceConfig, env: Runt
   name = requireOrganizationName(name)
   if (!kernelFor(config).providers.has('members')) throw new ApiError(403, 'members_required')
   const provision = await accountProvisioning(env, config, owner, id, role, new Date().toISOString())
-  return organizationRule('organization_create',
+  // The table belongs to the Organizations plugin and may not exist.
+  const scoped = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_scopes'").first()
+  const rule = organizationRule('organization_create',
     { sql: `INSERT INTO organizations (id,name) SELECT ?,?${ownerGuard ? ` WHERE ${ownerGuard.sql}` : ''}`, bindings: [id, name, ...(ownerGuard?.bindings ?? [])] },
     ...provision,
     { sql: 'INSERT INTO memberships (user_id,organization_id,role) SELECT ?,?,? WHERE changes()=1', bindings: [owner.id, id, role] })
+  // Last, so it cannot change the changes() chain above. It affects no row while
+  // the organization_scope_created trigger still exists.
+  if (!scoped) return rule
+  return { ...rule, statements: [...rule.statements, { sql: 'INSERT INTO organization_scopes (scope_id) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM organization_scopes WHERE scope_id=?)', bindings: [id, id] }] }
 }
 
 /** Called only by the ops-guarded organization route; no user session or credential is minted. */
