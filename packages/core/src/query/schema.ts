@@ -1,4 +1,4 @@
-import { listTotalReferenceCost } from './compiler'
+import { listTotalQuery, listTotalReferenceCost } from './compiler'
 import { readableListViews, listPredicate } from './list-views'
 import { organizationPermission } from '../organization-permissions'
 import { userLinks } from '../user-link-fields'
@@ -204,11 +204,10 @@ function validateListQuery(kernel: KernelRegistry, scope: Scope, input: unknown,
   if (total) cost.exists += listTotalReferenceCost(kernel, scope, query, cost)
   if (!fits(cost)) throw new QueryError('query_too_expensive', [], cost)
   if (query.includeTotal) {
-    // The total is a statement of its own, so its probes do not add to the page's.
-    const exists = listTotalReferenceCost(kernel, scope, query, cost)
-    cost.statements++
-    cost.exists += exists
-    if (exists > L.exists || cost.statements > L.statements) throw new QueryError('query_too_expensive', [], cost)
+    // The total is a statement of its own: bound it alone, by the same rules as a
+    // view count (relation, access and reference probes), then add it to the request.
+    charge(validateListQuery(kernel, scope, listTotalQuery(query), legacyErrors, true).cost, cost)
+    if (cost.statements > L.statements) throw new QueryError('query_too_expensive', [], cost)
   }
   const viewQueries: { id: string; query: QueryInput }[] = []
   if (query.includeViewTotals) for (const view of views) {

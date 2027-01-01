@@ -315,6 +315,28 @@ it.each([false, true])('rejects a page that is too expensive on its own before S
   await expect(run({ ...wideInput, includeViewTotals }, actor, current, db)).rejects.toMatchObject({ code: 'query_too_expensive', cost: { exists: 17 } })
   expect(prepare).not.toHaveBeenCalled(); expect(batch).not.toHaveBeenCalled()
 })
+it('rejects a total that is too expensive on its own before SQL, although the page fits', async () => {
+  const { configured: seed } = wideTotalsFixture(1, 1)
+  const computed = { type: 'ref' as const, entity: 'people', computed: 'ref_0' }
+  const configured = defineInstance({ ...seed, entities: { ...seed.entities, tasks: { ...seed.entities.tasks,
+    fields: { ...seed.entities.tasks.fields, chosen: computed, picked: computed },
+    relations: { person: { entity: 'people', field: 'ref_0' } },
+  } } })
+  const current = new KernelRegistry(configured)
+  await setup(configured)
+  const actor = await wideScope(current)
+  // Eight relation probes fit beside the page's three references, not beside the count's eleven.
+  const input = { entity: 'tasks', select: ['id'], limit: 1, where: { and: [
+    ...Array.from({ length: 8 }, () => ({ person: { name: { eq: 'Sample' } } })),
+    { chosen: { isNull: false } }, { picked: { isNull: false } },
+  ] } }
+  expect(validateQuery(current, actor, input).cost).toMatchObject({ exists: 11, relations: 8 })
+  expect(listTotalReferenceCost(current, actor, input)).toBeLessThanOrEqual(L.exists)
+  const prepare = vi.fn(); const batch = vi.fn()
+  const db = { prepare, batch } as unknown as D1Database
+  await expect(run({ ...input, includeTotal: true }, actor, current, db)).rejects.toMatchObject({ code: 'query_too_expensive', cost: { exists: 19 } })
+  expect(prepare).not.toHaveBeenCalled(); expect(batch).not.toHaveBeenCalled()
+})
 it('omits a view count that does not fit with the request search and keeps the later ones', async () => {
   const { configured } = wideTotalsFixture(7, 3)
   configured.entities.tasks.relations = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`person_${i}`, { entity: 'people', field: `ref_${i}` }]))
