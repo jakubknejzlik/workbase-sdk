@@ -238,6 +238,23 @@ it('C7 F08 result counts partition every visible running paused and stopped stat
     expect(breakdown()).toContain('Not attempted 2')
   } finally { await act(async () => reject(new TypeError('settle test request'))) }
 })
+it.each(['stopped', 'paused'] as const)('U16 the list refresh after a %s import leaves focus on the control the user reached', async outcome => {
+  let finishWrite!: () => void, finishRefresh!: () => void
+  const write = vi.fn(() => new Promise((resolve, reject) => { finishWrite = () => outcome === 'stopped' ? resolve({ id: 'new-id' }) : reject(new TypeError('lost')) }))
+  const settled = vi.fn(() => new Promise<void>(resolve => { finishRefresh = resolve }))
+  await mount('en', { write, settled }); const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: en.importAction })); upload('name\nOne\nTwo')
+  await screen.findByText(en.importMappingHelp); await user.click(screen.getByRole('button', { name: en.importValidate })); await user.click(await screen.findByRole('button', { name: en.importReview }))
+  await user.click(screen.getByRole('button', { name: 'Import 2 records' })); await waitFor(() => expect(write).toHaveBeenCalledOnce())
+  if (outcome === 'stopped') await user.click(screen.getByRole('button', { name: en.importStop }))
+  await act(async () => finishWrite())
+  const heading = await screen.findByText(en[`importPhase_${outcome}`]); expect(document.activeElement).toBe(heading)
+  await waitFor(() => expect(settled).toHaveBeenCalledOnce())
+  const close = document.querySelector<HTMLButtonElement>('[data-slot="mutation-footer"] button')!
+  act(() => close.focus()); await act(async () => finishRefresh())
+  await waitFor(() => expect((screen.getByRole('button', { name: en.importDownload }) as HTMLButtonElement).disabled).toBe(false))
+  expect(document.activeElement).toBe(close)
+})
 it('C7 F07 observed-match acknowledgment control records user review without another write', async () => {
   let version = 1
   const write = vi.fn(async () => { throw new TypeError('lost') }), request = vi.fn(async () => ({ data: [{ id: 'one', version, name: version === 1 ? 'Before' : 'After' }], next_cursor: null }))
