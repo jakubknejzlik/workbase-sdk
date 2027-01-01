@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- List views no longer make ordinary filters and searches fail with
+  `query_too_expensive`. Cost limits now apply separately to the page and to the
+  total, not to their sum with every view count. A view count that does not fit
+  is left out of `viewTotals` instead of failing the request, so clients must not
+  assume an entry for every readable view.
+
 ### Added
 
 - The standalone template starts locally with sample data and real magic-link

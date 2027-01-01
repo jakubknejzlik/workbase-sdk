@@ -290,15 +290,72 @@ it('wide totals preserve row/tenant policy, required ref visibility and exact fi
   const denied = new KernelRegistry(configured, { plugins: [...configured.plugins!, { name: 'deny_totals', version: '1', tableFilter: () => ({ kind: 'none' as const }) }] })
   expect(await run(wideInput, await wideScope(denied), denied)).toMatchObject({ data: [], total: 0, viewTotals: {} })
 })
-it('wide totals still reject a view filter that genuinely demands many ref probes', async () => {
-  const { configured } = wideTotalsFixture(7, 5, true)
-  for (const view of configured.ui!.entities!.tasks.list!.views!.slice(1)) view.where = {
-    and: Array.from({ length: 7 }, (_, i) => ({ [`ref_${i}`]: { isNull: false } })),
-  }
+it('wide totals omit view counts beyond the request budget and still return the page', async () => {
+  const { configured } = wideTotalsFixture(7, 8, true)
+  const probes = Array.from({ length: 7 }, (_, i) => ({ [`ref_${i}`]: { isNull: false } }))
+  for (const view of configured.ui!.entities!.tasks.list!.views!.slice(1)) view.where = { and: probes }
   const current = new KernelRegistry(configured)
   await setup(configured)
   const actor = await wideScope(current)
-  expect(() => validateQuery(current, actor, wideInput)).toThrowError(expect.objectContaining({ code: 'query_too_expensive', cost: expect.objectContaining({ exists: 35, statements: 7 }) }))
+  // Page, total and the unfiltered tab need 7 probes each; the seventh filtered view would pass 4 x 16.
+  const input = { ...wideInput, where: { and: probes } }
+  const { cost, viewQueries } = validateQuery(current, actor, input)
+  expect(cost).toMatchObject({ exists: 63, statements: 9 })
+  expect(viewQueries.map(view => view.id)).toEqual(['all', ...Array.from({ length: 6 }, (_, i) => `stage_${i}`)])
+  const page = await run(input, actor, current)
+  expect(page).toMatchObject({ data: [], total: 0 })
+  expect(Object.keys(page.viewTotals!)).toEqual(viewQueries.map(view => view.id))
+})
+it.each([false, true])('rejects a page that is too expensive on its own before SQL (includeViewTotals=%s)', async includeViewTotals => {
+  const { configured, kernel: current } = wideTotalsFixture(17, 3)
+  await setup(configured)
+  const actor = await wideScope(current)
+  const prepare = vi.fn(); const batch = vi.fn()
+  const db = { prepare, batch } as unknown as D1Database
+  await expect(run({ ...wideInput, includeViewTotals }, actor, current, db)).rejects.toMatchObject({ code: 'query_too_expensive', cost: { exists: 17 } })
+  expect(prepare).not.toHaveBeenCalled(); expect(batch).not.toHaveBeenCalled()
+})
+it('omits a view count that does not fit with the request search and keeps the later ones', async () => {
+  const { configured } = wideTotalsFixture(7, 3)
+  configured.entities.tasks.relations = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`person_${i}`, { entity: 'people', field: `ref_${i}` }]))
+  configured.ui!.entities!.tasks.list!.views![1].where = { and: Array.from({ length: 4 }, (_, i) => ({ [`person_${i}`]: { name: { eq: 'Sample' } } })) }
+  const current = new KernelRegistry(configured)
+  await setup(configured)
+  const actor = await wideScope(current)
+  // Five searched labels and four view relations each fit the limit of eight; together they do not.
+  const input = { ...wideInput, search: { text: 'sample', fields: Array.from({ length: 5 }, (_, i) => `ref_${i}`) } }
+  expect((await run(input, actor, current)).viewTotals).toEqual({ all: 0, stage_1: 0 })
+  await expect(run({ ...input, view: 'stage_0' }, actor, current)).rejects.toMatchObject({ code: 'query_too_expensive', cost: { relations: 9 } })
+})
+it('runs search in each view of a three-view list with three relation columns', async () => {
+  const refs = ['client', 'slot', 'worker']
+  const views = [{ id: 'all', label: 'All', where: {} }, ...['open', 'done'].map(id => ({ id, label: id, where: { status: { eq: id } } }))]
+  const configured = defineInstance({ id: 'booking_totals', revision: 1, interactive: true,
+    plugins: [identity, localAuth, tenancy, legacyPermissions], roles: ['owner'],
+    entities: {
+      bookings: { fields: { title: { type: 'string' }, status: { type: 'string' }, ...Object.fromEntries(refs.map(ref => [`${ref}_id`, { type: 'ref' as const, entity: `${ref}s` }])) } },
+      ...Object.fromEntries(refs.map(ref => [`${ref}s`, { displayField: 'name', fields: { name: { type: 'string' as const } } }])),
+    },
+    permissions: { owner: Object.fromEntries(['bookings', ...refs.map(ref => `${ref}s`)].map(entity => [entity, ['read' as const]])) },
+    policies: Object.fromEntries(['bookings', ...refs.map(ref => `${ref}s`)].map(entity => [entity, { owner: 'all' as const }])),
+    ui: { entities: { bookings: { list: { views } } } },
+  })
+  const current = new KernelRegistry(configured)
+  await setup(configured)
+  const actor = await wideScope(current)
+  for (const ref of refs) await env.DB.prepare(`INSERT INTO ${ref}s(id,organization_id,name,created_at,updated_at) VALUES (?,'org-a',?,'now','now')`).bind(ref, `Sample ${ref}`).run()
+  for (const status of ['open', 'done']) await env.DB.prepare("INSERT INTO bookings(id,organization_id,title,status,client_id,slot_id,worker_id,created_at,updated_at) VALUES (?,'org-a','Visit',?,'client','slot','worker','now','now')").bind(status, status).run()
+  const labels = refs.map(ref => `${ref}_id`)
+  for (const view of views) {
+    const expected = view.id === 'all' ? ['done', 'open'] : [view.id]
+    for (const text of ['visit', 'sample slot']) {
+      const page = await run({ entity: 'bookings', select: ['id', 'title', ...labels], labels, limit: 10, view: view.id,
+        search: { text, fields: ['title', ...labels] }, includeTotal: true, includeViewTotals: true }, actor, current)
+      expect(page.data.map(row => row.id)).toEqual(expected)
+      expect(page.total).toBe(expected.length)
+      expect(page.viewTotals).toEqual({ all: 2, open: 1, done: 1 })
+    }
+  }
 })
 
 function repeatedVisibilityFixture() {
@@ -308,13 +365,15 @@ function repeatedVisibilityFixture() {
   } } })
   return { configured, current: new KernelRegistry(configured) }
 }
-it('repeated visibility rejects computed reference totals above the EXISTS budget', async () => {
+it('repeated visibility charges computed reference totals to the request EXISTS budget', async () => {
   const { configured, current } = repeatedVisibilityFixture()
   await setup(configured)
   const actor = await wideScope(current)
-  expect(() => validateQuery(current, actor, { entity: 'tasks', select: ['id'], limit: 1,
+  const input = { entity: 'tasks', select: ['id'], limit: 1,
     where: { chosen: { isNull: false } }, includeTotal: true, includeViewTotals: true,
-  })).toThrowError(expect.objectContaining({ code: 'query_too_expensive', cost: expect.objectContaining({ exists: 28, statements: 5 }) }))
+  }
+  expect(validateQuery(current, actor, input).cost).toMatchObject({ exists: 28, statements: 5 })
+  expect(await run(input, actor, current)).toMatchObject({ data: [], total: 0, viewTotals: { all: 0, stage_0: 0, stage_1: 0 } })
 })
 it.each(['owner', 'viewer'])('repeated visibility estimates cover each emitted count and aggregate for %s', async role => {
   const { configured, current: original } = repeatedVisibilityFixture()
