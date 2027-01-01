@@ -6,7 +6,7 @@ import { baseFields } from '../model-inputs'
 import type { KernelRegistry } from '../kernel/registry'
 import type { Scope } from '../types'
 import { invalid, QueryError, type QueryPath } from './errors'
-import { QUERY_LIMITS as L, type QueryCost } from './limits'
+import { QUERY_LIMITS as L, type QueryCost, QUERY_REQUEST_FACTOR } from './limits'
 import { isRestQuery } from './facade'
 import { labelPath } from './labels'
 import { expressionInfo, fieldExpression, readableComputed } from './expressions'
@@ -227,7 +227,7 @@ function validateListQuery(kernel: KernelRegistry, scope: Scope, input: unknown,
     }
     const next = { ...cost }
     charge(validated.cost, next)
-    if (!fits(next, L.requestFactor)) continue
+    if (!fits(next, QUERY_REQUEST_FACTOR)) continue
     Object.assign(cost, next)
     viewQueries.push({ id: view.id, query: validated.query })
   }

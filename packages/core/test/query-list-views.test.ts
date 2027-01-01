@@ -10,7 +10,7 @@ import { KernelRegistry } from '../src/kernel/registry'
 import type { Scope } from '../src/types'
 import { executeQuery, type QueryResult } from '../src/query/executor'
 import { fieldsFor, validateQuery } from '../src/query/schema'
-import { QUERY_LIMITS as L } from '../src/query/limits'
+import { QUERY_LIMITS as L, QUERY_REQUEST_FACTOR } from '../src/query/limits'
 import { resolveActor, requireScope } from '../src/authorization'
 import { sha256 } from '../src/crypto'
 import { createApp } from '../src/app'
@@ -183,9 +183,9 @@ it('charges all view source work against the request existence budget', async ()
   const input = { ...base, includeViewTotals: true }
   const { cost } = validateQuery(kernel, scope, input)
   // Four times this per-statement limit is just below the cost of all counts.
-  budget.exists = Math.ceil(cost.exists / L.requestFactor) - 1
+  budget.exists = Math.ceil(cost.exists / QUERY_REQUEST_FACTOR) - 1
   const admitted = validateQuery(kernel, scope, input)
-  expect(admitted.cost.exists).toBeLessThanOrEqual(budget.exists * L.requestFactor)
+  expect(admitted.cost.exists).toBeLessThanOrEqual(budget.exists * QUERY_REQUEST_FACTOR)
   expect(admitted.viewQueries.length).toBeLessThan(views.length)
   const { db, prepare } = trackedDB()
   const page = await run(input, kernel, scope, db)
