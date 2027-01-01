@@ -26,6 +26,23 @@ Stop and ask one question when the work needs any of these:
 - deleting or irreversibly rewriting stored data;
 - publishing a public demo.
 
+### Autonomous development, until the owner revokes it
+
+The owner approved autonomous development on 2027-01-01. Until the owner revokes
+it, agents decide these without asking:
+
+- a new UI pattern: choose the simplest one that fits, record the interaction
+  flow and the whole-page reference in the pattern record, and list the choice in
+  the PR under "Decisions made";
+- a breaking change of the public API, with migration notes in `CHANGELOG.md`;
+- a minor or breaking release, under the conditions in
+  [release.md](docs/sdk/release.md#all-releases-during-autonomous-development).
+
+The other items in the list above stay reserved for the owner, and so does a
+change of the direction of the product. CI, independent review and the
+independent visual verdict stay mandatory. When the owner revokes this, the list
+above applies in full again.
+
 ## Merging
 
 - A change merges after green required CI and an independent approval of the
