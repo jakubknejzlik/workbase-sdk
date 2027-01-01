@@ -6,4 +6,8 @@ export const QUERY_LIMITS = Object.freeze({
   levelRows: 2_000, rows: 5_000, statements: 16, bindings: 100,
   tableReferences: 64, sqlLength: 64_000, inputBytes: 64_000, cursorBytes: 8_000,
 })
+// relations, exists, fieldRows and nodes bound one statement (the page with its
+// includes, or one count). View counts share this multiple of them per request.
+// Not part of QUERY_LIMITS: /schema publishes those as client input limits.
+export const QUERY_REQUEST_FACTOR = 4
 export interface QueryCost { expressionSources?: number; statements: number; depth: number; relations: number; fieldRows: number; exists: number; nodes: number }

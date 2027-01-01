@@ -109,8 +109,16 @@ Views removed by console projection are omitted entirely, including their IDs;
 they do not receive a zero count. Selecting an unknown or unreadable view fails
 before SQL. A scope denied all rows executes no counts and returns an empty map.
 
-View counts are opt-in independently of `includeTotal`. Every count is charged
-against existing request/statement budgets; expensive combinations can be
-rejected before SQL. No instance-authored count configuration is accepted. Keep
+View counts are opt-in independently of `includeTotal`. Query cost limits on
+relations, `EXISTS` probes, field rows and nodes apply to one statement: the page
+with its includes, and separately the total. A page or total over these limits is
+rejected before SQL. Each view count must fit them too, and all admitted
+statements together must stay within four times those limits and within 16
+statements. Counts are admitted in configured view order; one that does not fit
+is left out of `viewTotals` and the page is still returned. So a readable view
+can be missing from the map: show no number for it, not zero. A single statement
+over the limits is still rejected when it is the page, for example a filter that
+is too expensive in the selected view. `check:schema` does not check query cost.
+No instance-authored count configuration is accepted. Keep
 view/count flags unchanged when following a signed cursor. UI wiring for tab
 counts, numbered pages, and draft-versus-confirmed filters belongs to #232.

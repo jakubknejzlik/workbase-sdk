@@ -10,6 +10,7 @@ import { KernelRegistry } from '../src/kernel/registry'
 import type { Scope } from '../src/types'
 import { executeQuery, type QueryResult } from '../src/query/executor'
 import { fieldsFor, validateQuery } from '../src/query/schema'
+import { QUERY_LIMITS as L, QUERY_REQUEST_FACTOR } from '../src/query/limits'
 import { resolveActor, requireScope } from '../src/authorization'
 import { sha256 } from '../src/crypto'
 import { createApp } from '../src/app'
@@ -143,8 +144,11 @@ it('charges view statements before SQL and enforces the exact cap', async () => 
   const input = { ...base, includeViewTotals: true }
   const { db, prepare } = trackedDB()
   budget.statements = 7
-  await expect(run(input, kernel, scope, db)).rejects.toMatchObject({ code: 'query_too_expensive', cost: { statements: 8 } })
-  expect(prepare).not.toHaveBeenCalled()
+  const capped = await run(input, kernel, scope, db)
+  expect(capped.data).toHaveLength(2); expect(capped.total).toBe(16)
+  expect(Object.keys(capped.viewTotals!)).toEqual(views.slice(0, -1).map(view => view.id))
+  expect(prepare).toHaveBeenCalledTimes(7)
+  prepare.mockClear()
   budget.statements = 8
   expect(validateQuery(kernel, scope, input).cost.statements).toBe(8)
   await run(input, kernel, scope, db)
@@ -178,10 +182,30 @@ it('uses normalized plugin views and synthesizes the unfiltered all tab', async 
 it('charges all view source work against the request existence budget', async () => {
   const input = { ...base, includeViewTotals: true }
   const { cost } = validateQuery(kernel, scope, input)
+  // Four times this per-statement limit is just below the cost of all counts.
+  budget.exists = Math.ceil(cost.exists / QUERY_REQUEST_FACTOR) - 1
+  const admitted = validateQuery(kernel, scope, input)
+  expect(admitted.cost.exists).toBeLessThanOrEqual(budget.exists * QUERY_REQUEST_FACTOR)
+  expect(admitted.viewQueries.length).toBeLessThan(views.length)
   const { db, prepare } = trackedDB()
-  budget.exists = cost.exists - 1
-  await expect(run(input, kernel, scope, db)).rejects.toMatchObject({ code: 'query_too_expensive' })
-  expect(prepare).not.toHaveBeenCalled()
+  const page = await run(input, kernel, scope, db)
+  expect(page.total).toBe(16)
+  expect(Object.keys(page.viewTotals!)).toEqual(admitted.viewQueries.map(view => view.id))
+  expect(prepare.mock.calls.filter(([sql]) => /COUNT\(/i.test(sql))).toHaveLength(1 + admitted.viewQueries.length)
+})
+// A worker list with five tabs, four of them by access state.
+const accessViews: { id: string; label: string; where: Record<string, unknown>; rowAccess?: typeof states[number] }[] = [{ id: 'all', label: 'All', where: {} }, ...states.map(state => ({ id: state, label: state, where: {}, rowAccess: state }))]
+it.each(states)('access filter %s with search runs in every view of a five-view access list', async rowAccess => {
+  const current = new KernelRegistry({ ...config, ui: { entities: { worker: { list: { rowAccess: { placement: 'panel', column: true }, views: accessViews } } } } })
+  const search = { text: 'match', fields: ['name'] }
+  const matching = fixture.filter(row => row.state === rowAccess && row.name.includes('Match')).map(row => row.id)
+  for (const view of accessViews) {
+    const expected = !view.rowAccess || view.rowAccess === rowAccess ? matching : []
+    const page = await run({ ...base, view: view.id, rowAccess, search, includeViewTotals: true }, current)
+    expect(page.data.map(row => row.id)).toEqual(expected.slice(0, base.limit))
+    expect(page.total).toBe(expected.length)
+    expect(page.viewTotals).toEqual(Object.fromEntries(accessViews.map(tab => [tab.id, !tab.rowAccess || tab.rowAccess === rowAccess ? matching.length : 0])))
+  }
 })
 it('can request only tab counts without the main total', async () => {
   const { db, prepare } = trackedDB()

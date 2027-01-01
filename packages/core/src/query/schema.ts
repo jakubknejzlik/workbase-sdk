@@ -1,4 +1,4 @@
-import { listTotalReferenceCost } from './compiler'
+import { listTotalQuery, listTotalReferenceCost } from './compiler'
 import { readableListViews, listPredicate } from './list-views'
 import { organizationPermission } from '../organization-permissions'
 import { userLinks } from '../user-link-fields'
@@ -6,7 +6,7 @@ import { baseFields } from '../model-inputs'
 import type { KernelRegistry } from '../kernel/registry'
 import type { Scope } from '../types'
 import { invalid, QueryError, type QueryPath } from './errors'
-import { QUERY_LIMITS as L, type QueryCost } from './limits'
+import { QUERY_LIMITS as L, type QueryCost, QUERY_REQUEST_FACTOR } from './limits'
 import { isRestQuery } from './facade'
 import { labelPath } from './labels'
 import { expressionInfo, fieldExpression, readableComputed } from './expressions'
@@ -190,29 +190,45 @@ function validateListQuery(kernel: KernelRegistry, scope: Scope, input: unknown,
     }
   }
   selection(entity, listPredicate(kernel, query), 0, 1, [])
-  function charge(count: QueryCost) {
+  function fits(count: QueryCost, factor = 1) {
+    // Statements and depth are hard caps of the executor and never scale.
+    return count.statements <= L.statements && count.depth <= L.relationDepth && count.relations <= L.relations * factor
+      && count.exists <= L.exists * factor && count.fieldRows <= L.fieldRows * factor && count.nodes <= L.nodes * factor
+  }
+  function charge(count: QueryCost, into: QueryCost) {
     for (const key of ['statements', 'relations', 'exists', 'fieldRows', 'nodes', 'expressionSources'] as const) {
-      if (count[key] !== undefined) cost[key] = (cost[key] ?? 0) + count[key]!
+      if (count[key] !== undefined) into[key] = (into[key] ?? 0) + count[key]!
     }
-    cost.depth = Math.max(cost.depth, count.depth)
+    into.depth = Math.max(into.depth, count.depth)
   }
   if (total) cost.exists += listTotalReferenceCost(kernel, scope, query, cost)
+  if (!fits(cost)) throw new QueryError('query_too_expensive', [], cost)
   if (query.includeTotal) {
-    cost.statements++
-    cost.exists += listTotalReferenceCost(kernel, scope, query, cost)
+    // The total is a statement of its own: bound it alone, by the same rules as a
+    // view count (relation, access and reference probes), then add it to the request.
+    charge(validateListQuery(kernel, scope, listTotalQuery(query), legacyErrors, true).cost, cost)
+    if (cost.statements > L.statements) throw new QueryError('query_too_expensive', [], cost)
   }
   const viewQueries: { id: string; query: QueryInput }[] = []
   if (query.includeViewTotals) for (const view of views) {
     // Count sources need conditions, not includes, labels or ordering. Validate
-    // each variant independently, then charge the complete request before SQL.
-    const validated = validateListQuery(kernel, scope, { entity, limit: 1, select: ['id'], view: view.id,
-      ...(query.where ? { where: query.where } : {}), ...(query.rowAccess ? { rowAccess: query.rowAccess } : {}),
-      ...(query.search ? { search: query.search } : {}), ...(query.labelWhere ? { labelWhere: query.labelWhere } : {}),
-    }, legacyErrors, true)
+    // each variant independently, then admit it into the request budget before SQL.
+    // A count that does not fit is omitted: it must never fail the page.
+    let validated: ReturnType<typeof validateQuery>
+    try {
+      validated = validateListQuery(kernel, scope, { entity, limit: 1, select: ['id'], view: view.id,
+        ...(query.where ? { where: query.where } : {}), ...(query.rowAccess ? { rowAccess: query.rowAccess } : {}),
+        ...(query.search ? { search: query.search } : {}), ...(query.labelWhere ? { labelWhere: query.labelWhere } : {}),
+      }, legacyErrors, true)
+    } catch (error) {
+      if (error instanceof QueryError && error.code === 'query_too_expensive') continue
+      throw error
+    }
+    const next = { ...cost }
+    charge(validated.cost, next)
+    if (!fits(next, QUERY_REQUEST_FACTOR)) continue
+    Object.assign(cost, next)
     viewQueries.push({ id: view.id, query: validated.query })
-    charge(validated.cost)
   }
-  if (cost.statements > L.statements || cost.depth > L.relationDepth || cost.relations > L.relations || cost.exists > L.exists || cost.fieldRows > L.fieldRows || cost.nodes > L.nodes)
-    throw new QueryError('query_too_expensive', [], cost)
   return { query, cost, viewQueries }
 }
