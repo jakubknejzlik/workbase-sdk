@@ -6,11 +6,12 @@ import { createApp } from '../src/app'
 import { defineInstance } from '../src/config'
 import sample from './fixtures/sample/config'
 const roles = ['owner', 'dispatcher', 'viewer']
-const config = defineInstance({ ...sample, account: { entity: 'users' }, entities: { ...sample.entities,
+const input = { ...sample, account: { entity: 'users' }, entities: { ...sample.entities,
   users: { fields: { name: { type: 'string' }, role: { type: 'enum', values: roles } } },
   probe: { displayField: 'name', fields: { name: { type: 'string', required: true }, extra: { type: 'string' }, status: { type: 'enum', values: ['open', ' closed '] }, locked: { type: 'string', readOnly: true }, user: { type: 'ref', entity: 'users', userLink: true } }, relations: { account: { field: 'user', entity: 'users' } } },
 }, permissions: Object.fromEntries(roles.map(role => [role, { ...sample.permissions[role], users: ['read'], probe: ['read', 'create', 'update'] }])),
-policies: { ...sample.policies, users: { owner: 'all', dispatcher: 'all', viewer: 'all' }, probe: { owner: 'all', dispatcher: 'all', viewer: 'all' } } })
+policies: { ...sample.policies, users: { owner: 'all', dispatcher: 'all', viewer: 'all' }, probe: { owner: 'all', dispatcher: 'all', viewer: 'all' } } } satisfies Parameters<typeof defineInstance>[0]
+const config = defineInstance(input)
 const meta: EntityMeta = { displayField: 'name', fields: Object.fromEntries(Object.entries(config.entities.probe.fields).map(([key, f]) => [key, { type: f.type, required: f.required, readOnly: !!f.readOnly, computed: !!f.computed, userLink: !!f.userLink }])) }
 let app: ReturnType<typeof createApp>, cookie: string
 const signal = () => new AbortController().signal
@@ -21,8 +22,9 @@ function client() {
   })
   return { api: createClient({ baseURL: '', orgId: 'org-a', actorId: 'owner-a', fetch }), fetch }
 }
-beforeEach(async () => {
-  app = await setup(config, async db => {
+/** A fresh instance with its owner signed in through the session cookie. */
+async function start(instance: typeof config) {
+  app = await setup(instance, async db => {
     await db.prepare("INSERT INTO organizations VALUES ('org-a','A'),('org-b','B')").run()
     await db.batch([
       db.prepare("INSERT INTO users (id,organization_id,name,email,role,created_at,updated_at) VALUES ('owner-a','org-a','Owner','owner.a@example.test','owner','now','now')"),
@@ -35,7 +37,8 @@ beforeEach(async () => {
   const url = await env.DB.prepare("SELECT body FROM email_outbox WHERE recipient='owner.a@example.test' ORDER BY rowid DESC LIMIT 1").first<string>('body')
   const signed = await app.request(url!)
   cookie = signed.headers.getSetCookie().find(value => value.startsWith('__Host-workbase.session='))!.split(';')[0]
-})
+}
+beforeEach(() => start(config))
 it('native D1: optional null clears, omitted retains, fresh Worker/client reads persisted create/edit', async () => {
   const { api, fetch } = client(), layout = ['name', 'extra', 'user', 'locked']
   const created = await api.create('probe', diff(meta, layout, {}, { name: ' A ', extra: 'set', user: 'forged', locked: 'forged' }), 'draft-1', signal())
@@ -89,4 +92,36 @@ it('native D1: search and sort traverse bounded opaque forward pages and reset o
   expect((await list.load({ search: 'Other', sort: 'name', dir: 'asc' }, signal())).data.map(row => row.name)).toEqual(['Other 53', 'Other 54', 'Other 55'])
   expect(fetch.mock.calls.every(([, init]) => JSON.parse(String(init.body)).limit === 25)).toBe(true)
   expect(JSON.parse(String(fetch.mock.calls.at(-1)![1].body)).cursor).toBeUndefined()
+})
+const all = <T,>(value: (name: string) => T, names: string[]) => Object.fromEntries(names.map(name => [name, value(name)]))
+const targets = ['alpha', 'beta', 'gamma', 'delta'], parts = ['a', 'b', 'c', 'd']
+it('native D1: labels are batched within the exists and relations budgets, without a request per row', async () => {
+  // Nine references on the root leave no room for a target with eight of its own.
+  const wide = Array.from({ length: 8 }, (_, i) => 'part_' + i), names = [...targets, ...parts, 'wide', 'leaf', 'hub']
+  const ref = (entity: string) => ({ type: 'ref' as const, entity })
+  const entity = (fields: Record<string, ReturnType<typeof ref>> = {}) => ({ displayField: 'name', fields: { name: { type: 'string' as const, required: true }, ...fields } })
+  const budget = defineInstance({ ...input, entities: { ...input.entities, leaf: entity(),
+    ...all(() => entity(), parts), ...all(() => entity(all(ref, parts)), targets),
+    wide: entity(all(() => ref('leaf'), wide)),
+    hub: entity({ ...all(ref, targets), ...all(() => ref('leaf'), parts.map(part => 'leaf_' + part)), wide: ref('wide') }),
+  }, permissions: Object.fromEntries(Object.entries(input.permissions).map(([role, grants]) => [role, { ...grants, ...all(() => ['read'], names) }])),
+  policies: { ...input.policies, ...all(() => ({ owner: 'all', dispatcher: 'all', viewer: 'all' }), names) } })
+  await start(budget)
+  const insert = (table: string, id: string, refs: Record<string, string> = {}) => env.DB.prepare(`INSERT INTO ${table} (id,organization_id,name,created_at,updated_at${Object.keys(refs).map(key => ',' + key).join('')}) VALUES (?,'org-a',?,'now','now'${',?'.repeat(Object.keys(refs).length)})`).bind(id, 'Name ' + id, ...Object.values(refs))
+  for (const table of names.filter(name => name !== 'hub')) await insert(table, table + '-1').run()
+  const refs = { ...all(name => name + '-1', targets), ...all(() => 'leaf-1', parts.map(part => 'leaf_' + part)), wide: 'wide-1' }
+  await env.DB.batch(Array.from({ length: 30 }, (_, n) => insert('hub', 'hub-' + String(n).padStart(2, '0'), refs)))
+  const spec = { type: 'ref', required: false, readOnly: false, computed: false, userLink: false, refDisplay: 'name' }
+  const fields = Object.keys(refs)
+  const hub: EntityMeta = { displayField: 'name', fields: { name: { ...spec, type: 'string' }, ...all(name => ({ ...spec, ref: budget.entities.hub.fields[name].entity! }), fields) } }
+  const { api, fetch } = client(), list = api.list('hub', hub, undefined, fields)
+  const expectLabels = (row: Record<string, unknown>) => expect(row.__labels).toMatchObject(all(name => ({ status: 'ok', row: { name: `Name ${(refs as Record<string, string>)[name]}` } }), fields))
+  const first = await list.load({}, signal())
+  expect(first.data).toHaveLength(25); first.data.forEach(expectLabels)
+  expect(fetch.mock.calls.length).toBeLessThanOrEqual(2 * fields.length)
+  const calls = fetch.mock.calls.length
+  const next = await list.more(signal())
+  expect(next.data).toHaveLength(5); next.data.forEach(expectLabels)
+  expect(fetch.mock.calls.length - calls).toBeLessThanOrEqual(2 * fields.length)
+  expectLabels({ __labels: await api.labels('hub', hub, first.data[0], fields, signal()) })
 })

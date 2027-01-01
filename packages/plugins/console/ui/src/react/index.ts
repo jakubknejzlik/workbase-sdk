@@ -92,10 +92,10 @@ function labelText(label: RefLabel | undefined, translate: Translate): string {
   const value = label.status === 'ok' && label.display ? label.row[label.display] : undefined
   return label.status === 'ok' && value != null && value !== '' ? valueText(value, label.entity, label.display!, translate) : translate('sdk:unavailable')
 }
-function useRefLabels(entity: string, record: Record<string, unknown>, fields: string[]) {
+function useRefLabels(entity: string, metadata: EntityMeta, record: Record<string, unknown>, fields: string[]) {
   const { client } = useRuntime(), id = String(record.id ?? ''), version = record.version
   const enabled = !!id && fields.length > 0
-  const query = useQuery({ queryKey: [cacheKey('labels', entity, { id, version, fields })], enabled, queryFn: ({ signal }) => client.labels(entity, id, version, fields, signal) })
+  const query = useQuery({ queryKey: [cacheKey('labels', entity, { id, version, fields })], enabled, queryFn: ({ signal }) => client.labels(entity, metadata, { ...record, id }, fields, signal) })
   return { labels: query.data, pending: enabled && query.isPending, error: query.error }
 }
 type FieldProps = { field: FieldMeta; name: string; t: Translate; enumKey: string; value: unknown; change: (value: unknown) => void; error?: string }
@@ -203,7 +203,7 @@ function Form({ props, metadata, initial, reload }: { props: ViewProps; metadata
   const [draftKey] = useState(() => crypto.randomUUID()), controller = useRef<AbortController | null>(null)
   const dirty = canonicalJSON(base) !== canonicalJSON(draft)
   const [picked, setPicked] = useState<Record<string, RefChoice>>({})
-  const references = useRefLabels(definition.entity!, base, referenceFields(metadata, definition.layout))
+  const references = useRefLabels(definition.entity!, metadata, base, referenceFields(metadata, definition.layout))
   useAuthDirty(dirty)
   useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false) }, [dirty, onDirty])
   useEffect(() => () => controller.current?.abort(), [])
@@ -258,7 +258,7 @@ function referenceLink(props: ViewProps, caps: Capabilities | undefined, entity:
 function RecordView({ props, metadata, id }: { props: ViewProps; metadata: EntityMeta; id: string }) {
   const runtime = useRuntime(), { state, reload } = useRecord(props.definition.entity!, id)
   const detail = props.definition.mode !== 'edit' && state.kind === 'ready'
-  const references = useRefLabels(props.definition.entity!, detail ? state.data : {}, referenceFields(metadata, props.definition.layout))
+  const references = useRefLabels(props.definition.entity!, metadata, detail ? state.data : {}, referenceFields(metadata, props.definition.layout))
   if (state.kind !== 'ready') return message(state, runtime.t)
   if (props.definition.mode === 'edit') return h(Form, { props, metadata, initial: state.data, reload })
   const ctx = { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity: props.definition.entity!, record: state.data, mode: props.definition.mode, labels: references.labels, openReference: (entity: string, target: string) => referenceLink(props, runtime.caps, entity, target) }

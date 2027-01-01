@@ -6,7 +6,7 @@ import { grants } from './grants'
 import { ConsoleProvider, PageView } from '../src/react'
 import { entityCreatePage, entityDetailPage, entityEditPage, entityListPage } from '../src/index'
 import type { Manifest } from '../src/check'
-import type { ClientRequestInit, EntityMeta } from '../src/client'
+import { createClient, type ClientRequestInit, type EntityMeta } from '../src/client'
 const field = { required: false, readOnly: false, computed: false, userLink: false }
 const entities: Record<string, EntityMeta> = {
   contact: { displayField: 'name', fields: { name: { ...field, type: 'string' }, company: { ...field, type: 'ref', ref: 'company', refDisplay: 'title' } } },
@@ -125,4 +125,24 @@ test('without permission to read the target there is no picker', async () => {
   expect(await screen.findByText('Unavailable')).toBeTruthy()
   expect(screen.queryByRole('combobox', { name: 'Company' })).toBeNull()
   expect(calls).toEqual([])
+})
+test('a list halves refused label batches and reads an over-budget target directly', async () => {
+  const fields = ['one', 'two', 'three', 'four']
+  const meta: EntityMeta = { displayField: 'name', fields: Object.fromEntries(fields.map(name => [name, { ...field, type: 'ref', ref: 'company', refDisplay: 'title' }])) }
+  const rows = Array.from({ length: 25 }, (_, i) => ({ id: 'r' + i, version: 1, one: 'a', two: 'a', three: 'a', four: i ? 'a' : null }))
+  const calls: any[] = []
+  // Synthetic budget: one label per query, and never `four`.
+  const fetch = async (_url: string, init: ClientRequestInit) => {
+    const body = JSON.parse(String(init.body)); calls.push(body)
+    if (body.labels?.length > 1 || body.labels?.includes('four')) return json({ error: 'query_too_expensive' }, 400)
+    if (body.entity === 'company') return json({ data: [{ id: 'a', title: 'Alpha' }], next_cursor: null })
+    return json({ data: rows.map(row => ({ ...row, __labels: Object.fromEntries((body.labels ?? []).map((name: string) => [name, ok('a', 'Alpha')])) })), next_cursor: null })
+  }
+  const api = createClient({ baseURL: '', orgId: 'one', actorId: 'a', fetch })
+  const page = await api.list('item', meta, undefined, fields).load({}, new AbortController().signal)
+  expect(page.data).toHaveLength(25)
+  expect((page.data[1] as any).__labels).toMatchObject(Object.fromEntries(fields.map(name => [name, { status: 'ok', row: { title: 'Alpha' } }])))
+  expect((page.data[0] as any).__labels.four).toBeUndefined()
+  expect(calls.length).toBeLessThanOrEqual(2 * fields.length + 1)
+  expect(calls.at(-1)).toMatchObject({ entity: 'company', where: { id: { in: ['a'] } } })
 })

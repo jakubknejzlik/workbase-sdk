@@ -9,8 +9,9 @@ export type RecordData = Record<string, unknown> & { id: string; version: number
 /** The server's answer for one reference. `unavailable` deliberately carries no identifier. */
 export type RefLabel = { status: 'ok'; entity: string; display: string | null; row: Record<string, unknown> & { id: string } } | { status: 'unavailable' | 'empty' }
 export type RefLabels = Record<string, RefLabel>
-/** Labels per request; each one is a server-side join counted against the query budget. */
+/** The server accepts at most this many labels in one query; its cost budgets may allow fewer. */
 const LABEL_LIMIT = 8
+const tooExpensive = (error: unknown) => error instanceof ApiFailure && error.code === 'query_too_expensive'
 type CacheEvent = { kind: 'invalidate'; refetch: boolean } | { kind: 'detail'; entity: string; id: string; record: RecordData } | { kind: 'settled'; entity: string; id: string }
 /** Missing or malformed metadata is unknown, including on otherwise readable records. */
 function hasAvailability(row: Record<string, unknown>): boolean {
@@ -97,6 +98,42 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     return value as T
   }
   const entityPath = (entity: string) => '/api/' + encodeURIComponent(entity)
+  const query = (kind: string, entity: string, request: object, signal: AbortSignal, version?: unknown) =>
+    read<ListData>(kind, entity, { request, version }, signal, () => wire('/query', signal, 'POST', request))
+  /** Adds labels to a page of rows. The server's `relations` and `exists` budgets depend on every
+   * reference of the entity and of its targets, so a refused batch is halved: requests grow with
+   * the number of reference fields, never with the number of rows.
+   */
+  async function labelled<T extends Record<string, unknown> & { id: string }>(entity: string, meta: EntityMeta, rows: T[], fields: string[], signal: AbortSignal): Promise<(T & { __labels?: RefLabels })[]> {
+    if (!rows.length || !fields.length) return rows
+    const labels: RefLabels[] = rows.map(row => ({ ...row.__labels as RefLabels | undefined }))
+    const ids = rows.map(row => row.id), versions = rows.map(row => row.version)
+    for (let start = 0, size = LABEL_LIMIT; start < fields.length;) {
+      const batch = fields.slice(start, start + size)
+      try {
+        const page = await query('labels', entity, { entity, select: ['id'], where: { id: { in: ids } }, labels: batch, limit: rows.length }, signal, versions)
+        const found = new Map(page.data.map(row => [row.id, row.__labels as RefLabels]))
+        ids.forEach((id, i) => Object.assign(labels[i], found.get(id)))
+        start += batch.length
+      } catch (error) {
+        if (!tooExpensive(error)) throw error
+        if (batch.length > 1) { size = batch.length >> 1; continue }
+        // Even one label exceeds the budget next to this entity's own references: read its targets
+        // directly. The server sends a hidden reference as null, which only a required field proves.
+        const name = batch[0], { ref, refDisplay, required } = meta.fields[name]
+        const targets = [...new Set(rows.flatMap(row => row[name] == null ? [] : [String(row[name])]))]
+        const page = targets.length ? await query('targets', ref!, { entity: ref, select: [...new Set(['id', refDisplay!])], where: { id: { in: targets } }, limit: targets.length }, signal, versions) : undefined
+        const found = new Map(page?.data.map(row => [row.id, row]))
+        rows.forEach((row, i) => {
+          const target = found.get(String(row[name]))
+          if (target) labels[i][name] = { status: 'ok', entity: ref!, display: refDisplay!, row: target }
+          else if (row[name] != null || required) labels[i][name] = { status: 'unavailable' }
+        })
+        start++
+      }
+    }
+    return rows.map((row, i) => ({ ...row, __labels: labels[i] }))
+  }
   async function one(entity: string, request: { id: string }, signal: AbortSignal, requireDetail = false): Promise<RecordData> {
     const key = cacheKey('one', entity, request), row = cache.get(key) as RecordData | undefined, generation = epoch
     signal.throwIfAborted()
@@ -161,14 +198,9 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     detailFresh: (entity: string, id: string, row: RecordData) => writes === 0 && cache.get(cacheKey('one', entity, { id })) === row && hasAvailability(row),
     one,
     /** Labels of one record's references, authorized by the same list query as the rows. */
-    async labels(entity: string, id: string, version: unknown, fields: string[], signal: AbortSignal): Promise<RefLabels> {
-      const result: RefLabels = {}
-      for (let i = 0; i < fields.length; i += LABEL_LIMIT / 2) {
-        const request = { entity, select: ['id'], where: { id: { eq: id } }, labels: fields.slice(i, i + LABEL_LIMIT / 2), limit: 1 }
-        const page = await read<ListData>('labels', entity, { ...request, version }, signal, () => wire('/query', signal, 'POST', request))
-        Object.assign(result, page.data[0]?.__labels)
-      }
-      return result
+    async labels(entity: string, meta: EntityMeta, record: Record<string, unknown> & { id: string }, fields: string[], signal: AbortSignal): Promise<RefLabels> {
+      const [row] = await labelled(entity, meta, [record], fields, signal)
+      return row.__labels ?? {}
     },
     /** Records of a referenced entity that the current user may read, searched on the server. */
     choices(entity: string, display: string, search: string, cursor: string | null, signal: AbortSignal): Promise<ListData> {
@@ -178,7 +210,8 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     },
     /** A list session owns its opaque forward cursor; search/sort changes start a new chain. */
     list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = []) {
-      let bind: ListBind = {}, cursor: string | null = null, generation = 0
+      // `fit` is the number of labels the server last accepted on the list query itself.
+      let bind: ListBind = {}, cursor: string | null = null, generation = 0, fit = Math.min(labels.length, LABEL_LIMIT)
       async function page(input: ListBind, signal: AbortSignal, more: boolean): Promise<ListData> {
         if (Object.keys(input).some(key => !['search', 'sort', 'dir'].includes(key)) || input.dir && !['asc', 'desc'].includes(input.dir) || input.sort && !readable && !(input.sort === 'id' || Object.hasOwn(meta.fields, input.sort))) throw new ApiFailure(0, 'manifest_error')
         const changed = canonicalJSON(input) !== canonicalJSON(bind)
@@ -188,15 +221,23 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         const allowed = readable ? new Set(readable) : undefined
         const selected = [...new Set(['id', 'version', ...Object.keys(meta.fields)])].filter(field => !allowed || allowed.has(field))
         const sort = input.sort && (!allowed || allowed.has(input.sort)) ? input.sort : !allowed || allowed.has(meta.displayField) ? meta.displayField : 'id'
-        const request = { entity, select: selected, limit: 25, ...(labels.length ? { labels: labels.slice(0, LABEL_LIMIT) } : {}),
+        const request = { entity, select: selected, limit: 25,
           orderBy: [{ field: sort, dir: input.dir || 'asc' }],
           ...(input.search && (!allowed || allowed.has(meta.displayField)) && meta.displayField !== 'id' ? { search: { text: input.search, fields: [meta.displayField] } } : {}), ...(more && cursor ? { cursor } : {}),
         }
-        const result = await read<ListData>('list', entity, request, signal, () => wire('/query', signal, 'POST', request))
+        let result: ListData
+        for (;;) {
+          try { result = await query('list', entity, { ...request, ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal); break }
+          catch (error) {
+            if (!fit || !tooExpensive(error)) throw error
+            fit >>= 1
+          }
+        }
+        const data = await labelled(entity, meta, result.data, labels.slice(fit), signal)
         signal.throwIfAborted()
         if (ticket !== generation) throw new DOMException('Superseded list', 'AbortError')
         cursor = result.next_cursor
-        return result
+        return { ...result, data: data as RecordData[] }
       }
       return { load: (input: ListBind, signal: AbortSignal) => page(input, signal, false), more: (signal: AbortSignal) => page(bind, signal, true) }
     },

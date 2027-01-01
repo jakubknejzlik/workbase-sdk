@@ -86,9 +86,12 @@ version. Unknown field types show an explicit unsupported error.
 A `ref` field (except `userLink`, which stays with the access card) shows the
 `displayField` of the referenced record, never its ID. A record or label the user
 may not read shows **Unavailable**. The list asks for labels in its own list
-query, so rows add no requests; one list labels at most 8 reference fields, and
-further ones stay blank. Detail and edit add one labels query per record (split
-for more than 4 references). In detail the label links to the referenced entity's
+query, so rows add no requests. The server limits what one query may join; when
+it answers `query_too_expensive`, the client halves the label batch and loads the
+rest in further queries for the whole page, never one per row. A label that does
+not fit even alone is read from the referenced entity itself; there an optional
+reference the user may not read stays blank. Detail and edit load the labels of
+their one record the same way. In detail the label links to the referenced entity's
 single detail page when the user may open it; otherwise it is plain text.
 
 Create and edit use a picker with the interaction of the generated console's
