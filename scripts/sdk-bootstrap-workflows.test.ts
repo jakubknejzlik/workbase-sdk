@@ -220,9 +220,9 @@ function assertCiWorkflowPolicy(document: { source: string; parsed: Workflow }) 
 }
 
 describe('exported public bootstrap workflow policy', () => {
-  it('contains exactly the two public workflows and SDK root documentation', () => {
+  it('contains exactly the four public workflows and SDK root documentation', () => {
     expect(readdirSync(join(root, '.github')).sort()).toEqual(['pull_request_template.md', 'workflows'])
-    expect(readdirSync(join(root, '.github/workflows')).sort()).toEqual(['ci.yml', 'release.yml'])
+    expect(readdirSync(join(root, '.github/workflows')).sort()).toEqual(['ci.yml', 'release-prepare.yml', 'release-publish.yml', 'release.yml'])
     for (const name of ['README.md', 'CONTRIBUTING.md', 'SECURITY.md']) {
       const content = readFileSync(join(root, name), 'utf8')
       expect(customerTerms.test(content)).toBe(false)
@@ -315,6 +315,38 @@ describe('exported public bootstrap workflow policy', () => {
   })
   it.skipIf(!existsSync(join(process.cwd(), 'scripts/export-sdk.ts')))('keeps the private SDK release workflow absent', () => {
     expect(existsSync(join(process.cwd(), '.github/workflows/release.yml'))).toBe(false)
+  })
+})
+
+describe('patch release automation workflow policy', () => {
+  const token = { GH_TOKEN: '${{ github.token }}' }
+  const commands = (job: Job) => job.steps.filter(step => step.run).map(({ run, env }) => ({ run, env }))
+  it('prepares on a schedule or by hand with per-job minimum permissions', () => {
+    const document = workflow('release-prepare')
+    assertCommonWorkflowPolicy(document)
+    const { on, jobs } = document.parsed
+    expect(Object.keys(on).sort()).toEqual(['schedule', 'workflow_dispatch'])
+    expect(on.schedule[0].cron.split(' ')[4].split(',')).toHaveLength(2)
+    expect(Object.keys(jobs)).toEqual(['dry-run', 'prepare'])
+    expect(jobs['dry-run'].permissions).toEqual({ contents: 'read', issues: 'read', 'pull-requests': 'read' })
+    expect(commands(jobs['dry-run'])).toEqual([{ run: 'bun scripts/release-prepare.ts --dry-run', env: token }])
+    expect(jobs.prepare.if).toBe("github.ref == 'refs/heads/main' && !inputs.dry_run")
+    expect(jobs.prepare.permissions).toEqual({ actions: 'write', contents: 'write', issues: 'read', 'pull-requests': 'write' })
+    expect(commands(jobs.prepare)).toEqual([{ run: 'bun scripts/release-prepare.ts', env: token }])
+    expect(document.source).not.toContain('id-token')
+  })
+  it('publishes only after CI on main and never holds the npm identity', () => {
+    const document = workflow('release-publish')
+    assertCommonWorkflowPolicy(document)
+    const { on, jobs } = document.parsed
+    expect(Object.keys(on).sort()).toEqual(['workflow_dispatch', 'workflow_run'])
+    expect(on.workflow_run).toEqual({ workflows: [workflow('ci').source.match(/^name: (.+)$/m)![1]], types: ['completed'], branches: ['main'] })
+    expect(Object.keys(jobs)).toEqual(['publish'])
+    expect(jobs.publish.permissions).toEqual({ actions: 'write', contents: 'write', 'pull-requests': 'read' })
+    expect(jobs.publish.if).toContain("github.event.workflow_run.event == 'push'")
+    expect(jobs.publish.if).toContain('github.event.workflow_run.head_repository.full_name == github.repository')
+    expect(commands(jobs.publish)).toEqual([{ run: 'bun scripts/release-publish.ts', env: { ...token, RELEASE_SHA: '${{ github.event.workflow_run.head_sha || inputs.sha }}' } }])
+    expect(document.source).not.toContain('id-token')
   })
 })
 
