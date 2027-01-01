@@ -66,7 +66,8 @@ test('390px keyboard: create, edit and clear a relation against the Worker and D
     await page.getByLabel('Name', { exact: true }).fill('Related contact')
     const picker = page.getByRole('combobox', { name: 'Company', exact: true })
     await picker.focus(); await page.getByRole('option', { name: 'Beta Example', exact: true }).waitFor()
-    expect(await page.getByRole('option').allInnerTexts()).toEqual(['Alpha Example', 'Beta Example'])
+    // Scoped to the picker: the shell's language select has options too.
+    expect(await page.getByRole('listbox', { name: 'Company', exact: true }).getByRole('option').allInnerTexts()).toEqual(['Alpha Example', 'Beta Example'])
     await picker.fill('Bet'); await page.getByRole('option', { name: 'Alpha Example', exact: true }).waitFor({ state: 'detached' })
     await page.getByRole('option', { name: 'Beta Example', exact: true }).waitFor(); await fits(page); await capture(page, 'form')
     await picker.press('ArrowDown'); await picker.press('Enter')
