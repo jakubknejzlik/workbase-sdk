@@ -30,6 +30,15 @@ export function assertLocalStage(env: Pick<RuntimeEnv, 'STAGE' | 'SCHEMA_EXPECTE
   }
 }
 
+/** The stage and URL describe the caller, not the binding: a remote binding can be passed with a loopback URL.
+ * The local D1 simulator names itself in the result metadata; anything else is refused. This guards against a
+ * misconfigured command, not against a caller that forges the binding: such a caller can already query the database. */
+async function assertLocalDatabase(env: RuntimeEnv): Promise<void> {
+  assertLocalStage(env)
+  const { meta } = await env.DB.prepare('SELECT 1').all()
+  if (meta?.served_by !== 'miniflare.db') throw new Error('local_database_required: this command runs only against the local D1 simulator, not a remote binding')
+}
+
 /** Plain SQL with literal values, so any D1 transport can apply the same seed. */
 export function seedStatements(config: InstanceConfig, seed: InstanceSeed): string[] {
   const now = literal(new Date().toISOString())
@@ -51,7 +60,7 @@ export function seedStatements(config: InstanceConfig, seed: InstanceSeed): stri
 
 /** Applies SDK, plugin and Instance migrations, then the Instance seed. Safe to repeat. */
 export async function prepareLocalInstance(env: RuntimeEnv, input: InstanceInput, migrations: readonly Migration[], seed: InstanceSeed) {
-  assertLocalStage(env)
+  await assertLocalDatabase(env)
   const kernel = new KernelRegistry(input)
   if (!kernel.providers.has('organizations')) throw new Error('local_seed_requires_organizations')
   const applied = await migrateInstance(sql => env.DB.batch(splitStatements(sql).map(statement => env.DB.prepare(statement))) as never, migrations, kernel)
@@ -61,7 +70,7 @@ export async function prepareLocalInstance(env: RuntimeEnv, input: InstanceInput
 
 /** Same message shape as the deployed dev/test mailbox, read directly from the local outbox. */
 export async function readLocalMail(env: RuntimeEnv, recipient: string) {
-  assertLocalStage(env)
+  await assertLocalDatabase(env)
   const { results } = await env.DB.prepare(`SELECT id,recipient,subject,body,created_at,expires_at FROM email_outbox
     WHERE recipient=? ORDER BY created_at DESC,rowid DESC LIMIT 20`).bind(recipient).all()
   return { messages: results }
@@ -69,7 +78,7 @@ export async function readLocalMail(env: RuntimeEnv, recipient: string) {
 
 /** Gives the sample organization its first owner. The person must already have signed in. */
 export async function assignLocalOwner(env: RuntimeEnv, input: InstanceInput, seed: InstanceSeed, email: string) {
-  assertLocalStage(env)
+  await assertLocalDatabase(env)
   const config = new KernelRegistry(input, {}, env).config
   const organizationId = seed.organization.id
   const role = validateRole(config, config.organizationOwnerRole)
