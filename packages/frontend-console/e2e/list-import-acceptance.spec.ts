@@ -271,6 +271,18 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
         await expect(state(page)).toHaveAttribute('data-import-state', 'paused'); await expect(row(page, 1)).toContainText(scenario === 'unknown' ? copy.importRow_unknown : copy.importRow_pending); if (scenario === 'unknown') await expect(dialog(page).getByRole('button', { name: copy.importRetry, exact: true })).toBeEnabled(); else await expect(dialog(page).getByRole('button', { name: copy.importRetry, exact: true })).toBeDisabled()
       } else { await complete(page); if (scenario === 'partial') await expect(row(page, 2)).toContainText(copy.importRow_rejected) }
     }
+    if (scenario === 'stopped') {
+      // Row summaries wrap between words: no word of the status line may span two line boxes.
+      const broken = await row(page, 3).locator('p').first().evaluate(line => {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT), words: string[] = []
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.textContent!.matchAll(/\p{L}+/gu)) {
+          const range = document.createRange(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+          if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1) words.push(match[0])
+        }
+        return words
+      })
+      expect(broken, 'words split across lines').toEqual([])
+    }
     // Stress the settled description above the 128px CSS fallback; no layout CSS injection.
     const description = dialog(page).locator('[data-slot="dialog-description"]')
     const settledDescription = await description.textContent()

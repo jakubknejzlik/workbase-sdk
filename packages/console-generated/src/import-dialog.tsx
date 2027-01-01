@@ -194,7 +194,7 @@ function ImportWizard(props: Props & { definition: ImportDefinition; close: () =
             </li>))}</ul>
           </section>}
           <ol aria-label={t('importRows')} className="space-y-3 text-sm">
-            {rows.slice(page * 25, (page + 1) * 25).map(row => <li key={row.recordNumber} className="min-w-0 border rounded p-3 break-all" data-import-row={row.recordNumber}>
+            {rows.slice(page * 25, (page + 1) * 25).map(row => <li key={row.recordNumber} className="min-w-0 border rounded p-3 break-words" data-import-row={row.recordNumber}>
               <p>{t('importRecord', { record: row.recordNumber, line: row.lineStart })} · {t(`importMode_${row.operation}`)} · {t(`importRow_${row.state}`)}</p>
               {row.id && <p>ID: {row.id}</p>}
               {row.expectedVersion !== undefined && <p>{t('importVersion')}: {row.expectedVersion}</p>}
