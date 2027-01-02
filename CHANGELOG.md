@@ -24,7 +24,10 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
   another entity whose `ref` field points to the current record, with load more
   and a create form that has the reference filled in. The exported `Node` type has
   a new `related` member; code that switches over every node kind must handle it.
-  (PR #491)
+  The exported `Client` type has a new required method
+  `choice(entity, display, id, signal): Promise<RecordData | null>`. Code that only
+  calls `createClient()` needs no change; a hand-written adapter or test double typed
+  as `Client` must add it or delegate to `createClient().choice`. (PR #491)
 - `ListData` and `useList` gain `total`; `onAuthorizationFailure` receives a second
   `write` argument for refused record writes. (PR #487)
 - `check:access` and `access:lock` warn, with file and line, about a `create`,
