@@ -42,6 +42,8 @@ export function diff(meta: EntityMeta, layout: Node[], initial: Record<string, u
       const field = meta.fields[node]
       if (writable && !writable.includes(node) || !field || field.readOnly || field.computed || field.userLink) continue
       let value = draft[node]
+      // An untouched value is never rewritten, not even to trim it.
+      if (value !== undefined && value !== null && value !== '' && value === initial[node]) continue
       if ((field.type === 'string' || field.type === 'text') && typeof value === 'string') value = value.trim()
       if (value === '' || value === null || value === undefined) {
         // The server nulls a reference the user may not read; leaving it untouched keeps it.

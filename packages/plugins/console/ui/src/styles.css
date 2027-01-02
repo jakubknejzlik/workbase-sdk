@@ -45,6 +45,13 @@
 :where(.wb-field) { display: flex; flex-direction: column; gap: calc(var(--wb-spacing) * 2); overflow-wrap: anywhere; }
 :where(.wb-field > label) { color: var(--wb-muted-foreground); }
 :where(.wb-field > .wb-control) { width: 100%; }
+:where(.wb-field-control) { display: flex; flex-direction: column; min-width: 0; }
+:where(.wb-field-control > .wb-control) { width: 100%; }
+:where(textarea.wb-control) { resize: vertical; }
+:where(.wb-multiline) { white-space: pre-wrap; }
+:where(.wb-check) { display: flex; align-items: center; gap: calc(var(--wb-spacing) * 3); min-height: var(--wb-control-height); }
+:where(.wb-check > input) { width: 24px; height: 24px; margin: 0; accent-color: var(--wb-primary); }
+:where(.wb-check > input:focus-visible) { outline: var(--wb-focus-width) solid var(--wb-ring); outline-offset: var(--wb-focus-offset); }
 :where(.wb-picker) { display: flex; flex-direction: column; gap: var(--wb-spacing); min-width: 0; }
 :where(.wb-picker-control) { display: flex; gap: var(--wb-spacing); }
 :where(.wb-picker-control > input) { flex: 1 1 0; width: 100%; }

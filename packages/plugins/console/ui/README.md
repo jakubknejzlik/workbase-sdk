@@ -427,6 +427,28 @@ validated `ListSearch` pipeline remain an open integration point; this change
 exports the storage protocol and wires cleanup, without changing V3 list routing.
 
 
+## Stored values and form inputs
+
+List, detail and read-only form values follow the active SDK language; a host
+that passes no `i18n` to `ConsoleProvider` gets the browser's default locale.
+An empty value stays empty. Stored values and API contracts do not change.
+
+| Type | Read as | Edited as |
+| --- | --- | --- |
+| `datetime` | medium date and short time, browser time zone | `datetime-local` input |
+| `int`, `float` | grouped, language decimal separator, no rounding | number input |
+| `bool` | `sdk:true` / `sdk:false` (Yes/No, Ano/Ne) | checkbox |
+| `text`, not the display field | line breaks kept in detail and forms | multi-line input |
+
+A `datetime` is entered in the browser's time zone and sent as an ISO instant in
+UTC. A stored value without a zone is read as UTC. The input shows seconds and
+milliseconds only when the saved value has them, and a value nobody edited is not
+sent, so its precision and text stay as they are. A partly typed date blocks the
+save; emptying every segment by keyboard clears the value. An optional `datetime` or `bool` has a “Clear value” button that sends
+`null`; an unset optional `bool` shows as indeterminate. An unchecked required
+`bool` on a new record is sent as `false`. Untouched `string` and `text` values
+are not trimmed or resent.
+
 ## Default visual foundation
 
 The public React entry loads the shared V3 stylesheet automatically. A newly

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- V3 console: shows `datetime`, `int`, `float` and `bool` values in the format
+  of the active language, edits `datetime` in the browser's time zone, uses a
+  checkbox for `bool` and a multi-line input for long `text`, and no longer
+  resends an untouched value with surrounding whitespace. Stored values and API
+  contracts are unchanged.
 - V3 console: the list shows the total number of matching records (`includeTotal`),
   or "At least N" when the server cannot count them within its query limits.
 - V3 console: navigation keeps the order of `ui/nav.ts` instead of sorting by path.
