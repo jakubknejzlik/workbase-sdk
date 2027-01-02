@@ -137,18 +137,18 @@ for (const locale of ['en', 'cs'] as const) for (const width of [1440, 1280, 900
         await page.route('**/console-pages/neutral.home', async route => { await wait; await route.continue() })
       }
       if (state === 'error') await page.route('**/console-pages/neutral.home', async route => {
-        const response = await route.fetch(), body = await response.json()
+        const response = await route.fetch({ maxRetries: 1 }), body = await response.json()
         body.widgets = body.widgets.map((widget: { id: string; label: string }) => widget.id === 'attention' ? { id: widget.id, label: widget.label, kind: 'error', code: 'widget_failed' } : widget)
         await route.fulfill({ response, json: body })
       })
       if (state === 'permission-reduced') {
         // The real viewer projection removes status-filtered widgets and create/command actions.
         await page.route('**/console-model', async route => {
-          const response = await route.fetch({ headers: { ...route.request().headers(), Authorization: 'Bearer w29-viewer-session' } })
+          const response = await route.fetch({ maxRetries: 1, headers: { ...route.request().headers(), Authorization: 'Bearer w29-viewer-session' } })
           await route.fulfill({ response })
         })
         await page.route('**/console-pages/neutral.home', async route => {
-          const response = await route.fetch({ headers: { ...route.request().headers(), Authorization: 'Bearer w29-viewer-session' } })
+          const response = await route.fetch({ maxRetries: 1, headers: { ...route.request().headers(), Authorization: 'Bearer w29-viewer-session' } })
           await route.fulfill({ response })
         })
       }
