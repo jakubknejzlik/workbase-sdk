@@ -4,7 +4,7 @@ import { canonicalJSON, type EntityMeta } from './client'
 export { validateInstance, requiredKeys, inspectDictionaries } from './validate'
 export type { Finding } from './validate'
 export { canonicalJSON } from './client'
-import { buildPath, type Page, type Node, type Target } from './index'
+import { buildPath, type Page, type Node, type RelatedNode, type Target } from './index'
 import { assertChecked, SourceError, type Sources, type Entry } from './sources'
 export { checkSources, routePath, SourceError } from './sources'
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -22,6 +22,7 @@ const node: z.ZodType<Node> = z.lazy(() => z.union([
   z.strictObject({ kind: z.literal('col'), children: z.array(node).length(1), span: z.union([z.number(), z.strictObject(Object.fromEntries(['xs', 'sm', 'md', 'lg', 'xl'].map(bp => [bp, z.number().optional()])))]) }),
   z.strictObject({ kind: z.enum(['section', 'row', 'columns', 'tabs', 'tab']), title: title.optional(), children: z.array(node) }),
   z.strictObject({ kind: z.literal('action'), name: id }),
+  z.strictObject({ kind: z.literal('related'), entity: id, field: id, columns: z.array(id), title }),
   z.strictObject({ kind: z.literal('slot'), id, props: z.record(id, z.union([z.string(), z.boolean()])) }),
 ]))
 const pageSchema = z.strictObject({
@@ -88,6 +89,7 @@ function strictParse<T>(schema: z.ZodType<T>, input: unknown): T {
   return nullObjects(parsed)
 }
 export const manifestHash = (manifest: Manifest): string => createHash('sha256').update(canonicalJSON(manifest)).digest('hex')
+const relatedEntities = (nodes: Node[]): string[] => nodes.flatMap(node => typeof node === 'string' ? [] : node.kind === 'related' ? [node.entity] : 'children' in node ? relatedEntities(node.children) : [])
 export function normalise(sources: Sources, values: Record<string, unknown>, schema: Schema, configHash: string): Manifest {
   assertChecked(sources)
   const fail = (entry: Entry, message: string): never => { throw new SourceError(entry.location, message) }
@@ -135,6 +137,15 @@ export function normalise(sources: Sources, values: Record<string, unknown>, sch
       const spec = fields && Object.hasOwn(fields, name) ? fields[name] : undefined
       if (!spec || type && (type === 'userLink' ? !spec.userLink : spec.type !== type)) throw new Error(`Unknown or wrong field ${name}`)
     }
+    function related(node: RelatedNode) {
+      if (page.mode !== 'detail' || !page.entity) throw new Error('related is only allowed on an entity detail page')
+      if (!Object.hasOwn(schema, node.entity)) throw new Error(`Unknown related entity ${node.entity}`)
+      const fields = schema[node.entity].fields, own = (name: string) => Object.hasOwn(fields, name) ? fields[name] : undefined
+      const reference = own(node.field)
+      if (reference?.type !== 'ref' || reference.entity !== page.entity) throw new Error(`Related field ${node.entity}.${node.field} is not a ref to ${page.entity}`)
+      for (const column of node.columns) if (!own(column) || own(column)!.userLink) throw new Error(`Unknown related column ${node.entity}.${column}`)
+      if (new Set(node.columns).size !== node.columns.length) throw new Error(`Duplicate related column on ${node.entity}`)
+    }
     function walk(nodes: Node[]) {
       for (const node of nodes) {
         if (typeof node === 'string') { field(node); continue }
@@ -142,6 +153,7 @@ export function normalise(sources: Sources, values: Record<string, unknown>, sch
           if (!page.entity || !Object.hasOwn(schema[page.entity].actions ?? {}, node.name)) throw new Error(`Unknown action ${node.name}`)
           continue
         }
+        if (node.kind === 'related') { related(node); continue }
         if (node.kind !== 'slot') { walk(node.children); continue }
         const definition = slots[node.id]
         if (!definition) throw new Error(`Unknown slot ${node.id}`)
@@ -180,7 +192,7 @@ export function normalise(sources: Sources, values: Record<string, unknown>, sch
   }) : []
   const referenced = new Set(routes.flatMap(route => [
     ...(route.entity ? [route.entity] : []), ...Object.values(route.data).map(binding => binding.entity),
-    ...route.uses.map(use => use.split('.')[0]), ...[...Object.values(route.params), ...Object.values(route.search)].flatMap(spec => spec.kind === 'id' ? [spec.entity] : []),
+    ...route.uses.map(use => use.split('.')[0]), ...relatedEntities(route.layout), ...[...Object.values(route.params), ...Object.values(route.search)].flatMap(spec => spec.kind === 'id' ? [spec.entity] : []),
   ]))
   const entities = Object.fromEntries([...referenced].sort(compare).map(name => {
     const entity = schema[name]

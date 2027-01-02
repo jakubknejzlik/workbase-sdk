@@ -126,6 +126,21 @@ For later physical schema changes use `bun run migrate:plan --base <git-ref>`.
 also checks migration linkage. Regenerate derived artifacts after authored changes
 and review their diffs rather than hand-editing generated files.
 
+## Related records on a detail page
+
+To list, on a record's detail page, the records of another entity that refer to it,
+add `related` to the page layout in `ui/`:
+
+```ts
+related('contact', 'company', ['position', 'email'], 'companies.contacts')
+```
+
+This lists contacts whose `company` field points to the shown company, with their
+position and email. Add the heading key `companies.contacts` to every
+`locales/<lang>/ui.json` and run `bun run check:ui`. The card loads 25 rows at a
+time, respects read permissions and offers a create form with the reference filled
+in. See [the console UI contract](../../packages/plugins/console/ui/README.md#related-records-on-a-detail-page).
+
 Repeated init leaves matching files unchanged. Rewriting SDK dependencies or
 editing `schema/worker.ts` produces conflicts for those files with bytes intact.
 It also preserves generated artifacts and the lockfile.

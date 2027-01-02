@@ -15,6 +15,10 @@
   `update` or `delete` rule that can never match because a related entity does not
   allow the same operation for the role. Grants, lock files and exit codes are
   unchanged.
+- V3 console: the `related` layout node lists, on a detail page, the records of
+  another entity whose `ref` field points to the current record, with load more
+  and a create form that has the reference filled in. The exported `Node` type has
+  a new `related` member; code that switches over every node kind must handle it.
 
 ## 0.6.2 — 2027-01-02
 

@@ -10,16 +10,17 @@ import { mailOutbox } from '@workbasehq/plugins/mail-outbox'
 const all = { read: 'allow', create: 'allow', update: 'allow', delete: 'allow' } as const
 /** Synthetic instance with two related entities; staff cannot read restricted companies. */
 export function relationFixture() {
-  const config = defineConfig({ id: 'relation_fields', roles: ['admin', 'staff'], organizationOwnerRole: 'admin', languages: ['en'],
+  const config = defineConfig({ id: 'relation_fields', roles: ['admin', 'staff', 'guest'], organizationOwnerRole: 'admin', languages: ['en'],
     plugins: [identity, localAuth, legacyPermissions, members, createOrganizations(), mailOutbox()], interactive: false,
     entities: {
       company: defineEntity({ fields: { name: { type: 'text', required: true }, restricted: { type: 'bool', default: false } },
-        access: { admin: all, staff: { read: { where: { restricted: { eq: false } } }, create: 'deny', update: 'deny', delete: 'deny' } } }),
-      contact: defineEntity({ fields: { name: { type: 'text', required: true }, company: { type: 'ref', entity: 'company' } }, access: { admin: all, staff: all } }),
+        access: { admin: all, staff: { read: { where: { restricted: { eq: false } } }, create: 'deny', update: 'deny', delete: 'deny' }, guest: { read: 'allow', create: 'deny', update: 'deny', delete: 'deny' } } }),
+      contact: defineEntity({ fields: { name: { type: 'text', required: true }, company: { type: 'ref', entity: 'company' },
+        position: { type: 'text' }, email: { type: 'text' }, former_company: { type: 'ref', entity: 'company' } }, access: { admin: all, staff: all, guest: 'deny' } }),
     },
     access: defineAccess({ predicates: {},
-      roles: Object.fromEntries(['admin', 'staff'].map(role => [role, { system: Object.fromEntries(accessSystemActions.map(action => [action, role === 'admin' || action === 'invitations.accept' ? 'allow' : 'deny'])) }])),
-      entities: Object.fromEntries(accessEntities.map(entity => [entity, { admin: all, staff: 'deny' }])),
+      roles: Object.fromEntries(['admin', 'staff', 'guest'].map(role => [role, { system: Object.fromEntries(accessSystemActions.map(action => [action, role === 'admin' || action === 'invitations.accept' ? 'allow' : 'deny'])) }])),
+      entities: Object.fromEntries(accessEntities.map(entity => [entity, { admin: all, staff: 'deny', guest: 'deny' }])),
     }),
   })
   return bindSchemaLock(config, schemaLock(config))

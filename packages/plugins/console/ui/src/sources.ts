@@ -127,7 +127,7 @@ export function checkSources(root: string): Sources {
         const typeOnly = clause.isTypeOnly
         if (!typeOnly && node.moduleSpecifier.text === sdk) {
           if (clause.name || !names || !ts.isNamedImports(names)) fail(node, 'Expected named SDK imports')
-          for (const item of names.elements) if (!item.isTypeOnly && ![...helpers, 'defineNav', 'defineSlots', 'defineKeys', 'col', 'param', 'one', 'list', 'p', 'layout', 'slot', 'action', 'link', 'buildPath', 'parseParams'].includes((item.propertyName ?? item.name).text)) fail(item, `${(item.propertyName ?? item.name).text} is not in slice 7`)
+          for (const item of names.elements) if (!item.isTypeOnly && ![...helpers, 'defineNav', 'defineSlots', 'defineKeys', 'col', 'param', 'one', 'list', 'p', 'layout', 'slot', 'action', 'related', 'link', 'buildPath', 'parseParams'].includes((item.propertyName ?? item.name).text)) fail(item, `${(item.propertyName ?? item.name).text} is not in slice 7`)
         }
         if (!typeOnly && node.moduleSpecifier.text === sdk + '/react' && !isBrowser) {
           if (!allowComponent || clause.name || !names || !ts.isNamedImports(names) || names.elements.some(item => !item.isTypeOnly && (item.propertyName ?? item.name).text !== 'AccessCard')) fail(node, 'Only the SDK AccessCard is allowed as a registered component')

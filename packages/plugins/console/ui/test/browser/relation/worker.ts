@@ -28,7 +28,7 @@ export default { async fetch(request: Request, env: RuntimeEnv, ctx: ExecutionCo
   app ??= createApp(config, runtime)
   return app.fetch(original, runtime, ctx)
 } }
-/** One staff member, three companies (one withheld from staff) and a full page of contacts. */
+/** A staff member and a guest who may not read contacts, three companies (one withheld from staff) and a full page of contacts. */
 async function seed(db: D1Database) {
   const now = new Date().toISOString(), email = 'staff@example.test'
   await db.exec("INSERT INTO organizations VALUES ('org-a','A')")
@@ -37,10 +37,20 @@ async function seed(db: D1Database) {
   await db.prepare('INSERT INTO identity_profiles (user_id,first_name,last_name,updated_at) VALUES (?,?,?,?)').bind('staff', 'Staff', 'Example', now).run()
   await db.prepare("INSERT INTO identities VALUES ('staff','local','local','staff',?)").bind(now).run()
   await db.prepare("INSERT INTO memberships VALUES ('staff','org-a','staff')").run()
+  await db.prepare('INSERT INTO users (id,email,password_hash,salt,organization_id,name,role,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind('guest', 'guest@example.test', 'x', 'x', 'org-a', 'guest', 'guest', now, now).run()
+  await db.prepare('INSERT INTO "user" (id,name,email,"emailVerified","createdAt","updatedAt") VALUES (?,?,?,1,?,?)').bind('guest', 'guest', 'guest@example.test', now, now).run()
+  await db.prepare('INSERT INTO identity_profiles (user_id,first_name,last_name,updated_at) VALUES (?,?,?,?)').bind('guest', 'Guest', 'Example', now).run()
+  await db.prepare("INSERT INTO identities VALUES ('guest','local','local','guest',?)").bind(now).run()
+  await db.prepare("INSERT INTO memberships VALUES ('guest','org-a','guest')").run()
   for (const [id, name, restricted] of [['company-a', 'Alpha Example', 0], ['company-b', 'Beta Example', 0], ['company-hidden', 'Withheld Example', 1]] as const)
     await db.prepare('INSERT INTO company (id,organization_id,name,restricted,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind(id, 'org-a', name, restricted, now, now).run()
   for (let i = 1; i <= 25; i++) {
     const name = 'Contact ' + String(i).padStart(2, '0')
     await db.prepare('INSERT INTO contact (id,organization_id,name,company,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('contact-' + i, 'org-a', name, i === 2 ? 'company-hidden' : 'company-a', now, now).run()
+  }
+  // More than one page of members for the related card; they sort after the contacts above.
+  for (let i = 1; i <= 27; i++) {
+    const number = String(i).padStart(2, '0')
+    await db.prepare('INSERT INTO contact (id,organization_id,name,company,position,email,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').bind('member-' + i, 'org-a', 'Member ' + number, 'company-b', 'Role ' + number, `member${number}@example.test`, now, now).run()
   }
 }
