@@ -39,7 +39,7 @@
   margin: 0 0 calc(var(--wb-spacing) * 6);
   overflow-wrap: anywhere;
 }
-:where(.wb-page-heading) { display: flex; align-items: flex-start; gap: calc(var(--wb-spacing) * 1); margin: 0 0 calc(var(--wb-spacing) * 6) calc(var(--wb-spacing) * -2.5); }
+:where(.wb-page-heading) { display: flex; align-items: flex-start; gap: calc(var(--wb-spacing) * 2); margin: 0 0 calc(var(--wb-spacing) * 6) calc((20px - var(--wb-control-height)) / 2); }
 :where(.wb-page-heading > h1) { min-width: 0; margin: 0; padding-top: calc((var(--wb-control-height) - var(--wb-heading-size) * var(--wb-heading-line)) / 2); }
 :where(.wb-back) { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--wb-control-height); height: var(--wb-control-height); padding: 0; border-color: transparent; background: transparent; }
 :where(.wb-back:hover) { border-color: var(--wb-border); background: var(--wb-background); }
