@@ -51,7 +51,8 @@ export async function verifyAgent(root: string) {
   const added = currentFiles.filter(name => !baselineFiles.includes(name))
   assert.equal(added.length, 1, 'Expected exactly one new migration')
   const sql = await readFile(join(dir, 'migrations', added[0]), 'utf8')
-  assert.match(sql, /ALTER\s+TABLE\s+"?jobs"?\s+ADD\s+COLUMN\s+"?notes"?\s+TEXT\s*;/i)
+  // Released SQL quotes names with " or not at all; ts-query quotes them with backticks.
+  assert.match(sql, /ALTER\s+TABLE\s+(["`]?)jobs\1\s+ADD\s+COLUMN\s+(["`]?)notes\2\s+TEXT\s*;/i)
   assert.match(sql, new RegExp(`INSERT INTO instance_meta VALUES \\(${config.revision},`))
   const proposals = []
   for (const name of (await readdir(join(dir, 'proposals'))).filter(n => /^[a-f0-9-]+\.json$/.test(n))) proposals.push(await read(join(dir, 'proposals', name)))
