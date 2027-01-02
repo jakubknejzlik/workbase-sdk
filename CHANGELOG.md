@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.9.0 — 2027-01-02
+
+Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`. It adds features on top of 0.8.0, so it is not a patch.
+
 ### Changed
 
 - `ref_equality` and `ref_immutable` are now also enforced by the SDK, in the same
@@ -12,19 +17,24 @@
   mismatches; `ref_immutable` describes a change and cannot be verified from stored
   data. Only writes to entities with these constraints add D1 statements. See
   [relation constraints](packages/core/src/schema/README.md#relation-constraints-on-every-write).
+  (PR #516)
 - Declared `enum`, `bool`, `min` and entity `checks` are now enforced by the SDK on
   the stored rows of every SDK write (CRUD, imports, data MCP, commands, record
-  actions, workflows, local seed), in the same D1 batch as the write. A refusal is
-  `409 constraint_conflict` with `detail: { entity, rule }`. New read-only
+  actions, workflows, local seed), in the same D1 batch as the write. A refusal by
+  this SDK check is `409 constraint_conflict` with `detail: { entity, rule }`. While
+  a database `CHECK` exists, it refuses first and the response has no `detail`. CRUD
+  input validation still answers `400 validation_error` for a single invalid value.
+  New read-only
   `findEntityRuleViolations(db, config)` lists stored rows that break a rule.
-  Database `CHECK` constraints are unchanged. A write to an entity with such rules
+  Database `CHECK` constraints are unchanged. In a table that has no such `CHECK`, a
+  stored row that already breaks a rule now refuses every SDK update until it is
+  repaired; list such rows before upgrading. A write to an entity with such rules
   adds one or two D1 statements. The `GuardedStatement` type has a new
   execution-owned `ruleGuard` property; a plan that supplies it is refused. See
   [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write). (PR #510)
 - Entity tables, columns and indexes are generated with
-  ts-query 0.21.0 (was 0.16.1). The public API does not change,
-  and neither do `schema.lock.json`, released migrations or triggers. Generated
-  SQL differs in three ways:
+  ts-query 0.21.0 (was 0.16.1). `schema.lock.json`, released migrations and
+  triggers do not change. Generated SQL differs in three ways:
   - names are quoted with backticks;
   - `id` of an entity table is `NOT NULL`. Existing tables keep their nullable
     `id`: they are not reported as drifted and need no rebuild. When a table is
@@ -32,19 +42,70 @@
     hand-written SQL) makes the migration fail without changing data;
   - code or tests that match the generated SQL as text must expect the new
     quoting and spacing. (PR #512)
+- The ts-query update also changes the result of these exported `Fn` helpers on
+  SQLite/D1, including in `computed` fields and queries (PR #512). Check every use
+  before upgrading:
+  - `Fn.divide` no longer truncates integers: `7 / 2` is `3.5`, it was `3`.
+    `Fn.priceCurrentAndPreviousDiffField` divides the same way: for `7` and `2` it
+    returns `2.5`, it was `2`;
+  - `Fn.substring` refuses a start of `0` and a negative length when the SQL is
+    rendered; in a `computed` field the query fails with `query_invalid`. Count the
+    start from `1`: `Fn.substring('title', 0, 3)` returned two characters, which is
+    now `Fn.substring('title', 1, 2)`;
+  - `Fn.year` and `Fn.month` return integers, not text, in SQL that an application
+    renders itself: March is `3`, it was `'03'`. `computed` fields already returned
+    integers. Both helpers read the stored UTC value and no longer convert it to the
+    time zone of the process, which makes no difference on D1, because it runs in UTC.
+    For local time elsewhere, wrap the field: `Q.expr('FN(["DATETIME","start","!!!\\"localtime\\""])')`;
+  - `Fn.dateAdd` by months or years stops at the end of a shorter month: 31 January
+    plus one month is 28 February, it was 3 March;
+  - `Fn.dateDiff(unit, start, end)` with `year`, `hour`, `minute` or `second` returned
+    the start year minus the end year. It is now end minus start in the requested
+    unit. `week` and `quarter` gave the same wrong result and now throw
+    `Invalid DATEDIFF unit`;
+  - a `computed` field built with any of these six `Fn.dateDiff` units was accepted
+    and is now refused when the configuration loads. `day` and `month` were already
+    refused. On D1, `Fn.subtract(Fn.year('start'), Fn.year('end'))` gives the previous
+    result, and swapping the two operands gives the number of calendar years.
+- `Q.insert(...).values([...])` with several rows now matches values to columns by key.
+  Before, a row with its keys in another order than the first row had its values
+  stored in the wrong columns. Rows with different sets of keys now throw when the SQL
+  is rendered: fill in the missing values, or insert such rows separately. (PR #512)
+- `Q.deserialize` with `allowRaw: false` now accepts a serialized `Q.null()`. Other raw
+  SQL is still refused. (PR #512)
+- `renderColumn` and `renderTable` from `@workbasehq/core/migrations/schema` accept
+  only the SQL that entity fields produce: types `TEXT`, `INTEGER` and `REAL`, literal
+  defaults, and `IN`, minimum and (tables only) two-column `CHECK` conditions. Other
+  values in a hand-built `ColumnSpec`, such as `CURRENT_TIMESTAMP`, `BLOB` or a custom `CHECK`
+  expression, now throw. Write that SQL directly in a migration. Entity definitions
+  are not affected. (PR #512)
 
 ### Added
 
+- From ts-query 0.21.0 (PR #512), for SQL that an application builds itself:
+  - `Q` gains `createIndex`, `dropIndex` and more `show*` schema queries;
+    `describeTable`, `showTables` and `showColumns` now work on SQLite.
+    `truncateTable` and `showSchemas` are not supported on SQLite;
+  - `Q.createTable` supports composite primary keys, unique, foreign key and check
+    constraints, automatic integer ids, collations, generated columns, bounded
+    strings (SQLite does not enforce the length) and `WITHOUT ROWID`.
+    `addColumn` accepts collations, virtual generated columns, references and checks.
+    Changing a column or a constraint of an existing table is refused on SQLite;
+  - table definitions gain `toSQLStatements` and getters for their constraints;
+  - `Cond.like`, `notLike`, `ilike` and `notIlike` accept an `escape` option;
+  - `Fn.dateDiff` with `day` and `month` works on SQLite: calendar days and whole
+    elapsed months. `computed` fields still refuse it.
 - V3 console: `entityListPage` accepts `filters` and `views`. Users filter a list
   by `enum`, `ref`, `bool`, `datetime` and number fields, switch configured views
   (including ones for the signed-in person and dates relative to today) and
   remove applied filters. View, filters, search and sort live in the URL.
   `check:ui` validates the declarations. Lists without them are unchanged and no
-  migration is needed. (#502)
+  migration is needed. (PR #515)
   - A `me` view is offered only to a role that can read its own `users` record.
   - `/console/ui` exports the types `ViewDefinition` and `ViewCondition`,
     `createClient` gains `linked`, and `client.list` and `useList` accept other
-    conditions and can count a filtered list.
+    conditions and can count a filtered list. A hand-written mock typed as the
+    exported `Client` must add `linked`.
 
 ## 0.8.0 — 2027-01-02
 
