@@ -392,7 +392,10 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
   .list-v2-actions { flex-basis: 100%; }
   main:has([data-slot="list-page"]) [data-resource-header] { flex-direction: column; align-items: stretch; }
   main:has([data-slot="list-page"]) [data-resource-actions] { width: 100%; justify-content: space-between; }
-  .list-import-trigger[data-import-compact] { width: var(--wb-control-height); height: var(--wb-control-height); padding-inline: 0; gap: 0; }
+  /* The fit is measured with the full label. Size transitions would make that measurement, and the row
+     height it reacts to, drift between the two states, so only colours may animate. */
+  .list-import-trigger { transition-property: color, background-color, border-color, box-shadow; }
+  .list-import-trigger[data-import-compact] { width: max(var(--wb-control-height), calc(var(--spacing) * 9)); padding-inline: 0; gap: 0; }
   .list-import-trigger[data-import-compact] > svg { margin-right: 0; }
   .list-import-trigger[data-import-compact] > span { display: none; }
 }
