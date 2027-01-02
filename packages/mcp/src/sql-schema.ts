@@ -31,6 +31,17 @@ function canonicalCheck(input: SqlToken[], identifiers: ReadonlySet<string>) {
   }
   return tokenFingerprint(tokens, identifiers)
 }
+type ColumnInfo = Record<string, unknown>
+/** The `id` that the SDK owns: the primary key of an organization entity table.
+ * Released schemas left it nullable and ts-query writes NOT NULL. Offline
+ * comparisons treat both as the released, nullable form. */
+export function hasSdkId(columns: ColumnInfo[], foreignKeys: ColumnInfo[]) {
+  const is = (name: string, type: string, notnull?: number, pk = 0) => columns.some(c => c.name === name && String(c.type).toUpperCase() === type
+    && (notnull === undefined || c.notnull === notnull) && c.pk === pk)
+  return is('id', 'TEXT', undefined, 1) && is('organization_id', 'TEXT', 1) && is('created_at', 'TEXT', 1) && is('updated_at', 'TEXT', 1) && is('version', 'INTEGER', 1)
+    && foreignKeys.some(f => f.table === 'organizations' && f.from === 'organization_id' && f.to === 'id')
+}
+
 // PRAGMAs omit column collations, conflict policies, generated expressions and
 // FK deferral. Consume every clause; unknown syntax fails even on both sides.
 // Grammar decisions are made on typed tokens, before fingerprinting.
@@ -126,7 +137,7 @@ export function tableSemantics(tokens: SqlToken[], columns: { name: unknown; typ
 
 // The object declaration is a name position. Do not apply its name binding to
 // later expression tokens: the same quoted spelling could be a DQS literal.
-export function ddlFingerprint(sql: string, type: string, name: string, scope?: { table: string; columns: readonly string[]; indexColumns?: readonly (string | null)[] }) {
+export function ddlFingerprint(sql: string, type: string, name: string, scope?: { table: string; columns: readonly string[]; indexColumns?: readonly (string | null)[]; sdkId?: boolean }) {
   const tokens = tokenizeSQL(sql)
   if (isPunct(tokens.at(-1), ';')) tokens.pop()
   let nameAt = 1
@@ -141,6 +152,18 @@ export function ddlFingerprint(sql: string, type: string, name: string, scope?: 
   if (!token || !['identifier', 'quotedIdentifier', 'keyword'].includes(token.kind) || foldIdentifier(token.value) !== foldIdentifier(name)) unsupportedSchema()
   const fingerprint = tokens.map(token => normalizedToken(token))
   fingerprint[nameAt] = identifierToken(token)
+  if (type === 'table' && scope) {
+    // Quoting of the table's own columns and of a referenced table carries no meaning.
+    const columns = new Set(scope.columns.map(foldIdentifier))
+    tokens.forEach((current, i) => {
+      if (i !== nameAt) fingerprint[i] = isKeyword(tokens[i - 1], 'references') ? identifierToken(current) : normalizedToken(current, columns)
+    })
+    if (scope.sdkId) {
+      const at = tokens.findIndex((current, i) => i > nameAt && ['identifier', 'quotedIdentifier'].includes(current.kind) && foldIdentifier(current.value) === 'id'
+        && (isPunct(tokens[i - 1], '(') || isPunct(tokens[i - 1], ',')) && tokens[i + 1] && foldIdentifier(tokens[i + 1].value) === 'text')
+      if (at >= 0 && isKeyword(tokens[at + 2], 'not') && isKeyword(tokens[at + 3], 'null') && isKeyword(tokens[at + 4], 'primary')) fingerprint.splice(at + 2, 2)
+    }
+  }
   if (type === 'index') {
     // sqlite_master binds the ON table; table_xinfo supplies the expression
     // scope. Never bind an index/table name throughout the rest of its DDL.

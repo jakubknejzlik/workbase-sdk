@@ -34,7 +34,7 @@ it('initializes final bundle and r1 lock; rerun requires base; init refuses exis
   expect(JSON.parse(lock)).toMatchObject({ lockVersion: 2, revision: 1, parent: null, transitions: [] })
   expect(sql).toMatch(/^-- workbase:migration r1 parent=none manual=none\n-- workbase:begin pre-data\n-- workbase:end pre-data\n-- workbase:begin generated\nCREATE TABLE/)
   expect(sql).toMatch(/-- workbase:end generated\n-- workbase:begin post-data\n-- workbase:end post-data\n$/)
-  expect(sql).not.toMatch(/instance_meta|CREATE TABLE "users"|core_version/)
+  expect(sql).not.toMatch(/instance_meta|CREATE TABLE `users`|core_version/)
   await expect(runSchemaCli('plan', args)).rejects.toThrow('--base')
   await expect(runSchemaCli('plan', [...args, '--init'])).rejects.toThrow('already exists')
   expect(readFileSync(join(root, 'schema.lock.json'), 'utf8')).toBe(lock)
@@ -50,8 +50,8 @@ it('diff creates tables including refs and appends safe columns with revision bi
   expect(lock.revision).toBe(2)
   expect(lock.tables.map(t => t.name)).toEqual(['other', 'worker'])
   expect(lock.tables[1].columns.map(c => c.name)).toEqual([...base.tables[0].columns.map(c => c.name), 'a', 'z'])
-  expect(diffSpecs(base.tables, lock.tables)).toContain('ADD COLUMN "a" INTEGER NOT NULL DEFAULT 0')
-  expect(diffSpecs(base.tables, lock.tables)).toContain('REFERENCES "users"')
+  expect(diffSpecs(base.tables, lock.tables)).toContain('ADD COLUMN `a` INTEGER NOT NULL DEFAULT 0')
+  expect(diffSpecs(base.tables, lock.tables)).toContain('REFERENCES `users`')
   expect(schemaLock(next, lock).revision).toBe(2)
 })
 it('rejects caller revision in defineConfig, while the loader binds the lock revision', async () => {
@@ -79,7 +79,7 @@ it('check:schema identifies lock and config drift without writing', async () => 
   expect(await runSchemaCli('check', args)).toBe(0)
 })
 it('renderTable takes only TableSpec', () => {
-  expect(renderTable(physicalTable('worker', fixture.entities.worker))).toContain('CREATE TABLE "worker"')
+  expect(renderTable(physicalTable('worker', fixture.entities.worker))).toContain('CREATE TABLE `worker`')
   // @ts-expect-error Config entities cannot enter the SQL renderer.
   if (false) renderTable(fixture.entities.worker)
 })
@@ -128,13 +128,26 @@ it('domain SQL bytes survive a CORE_VERSION change', async () => {
   try { expect((await import('../../src/migrations/schema')).initialSchema(fixture)).toBe(before) }
   finally { vi.doUnmock('../../src/config'); vi.resetModules() }
 })
+/** Undo only what ts-query writes differently: name quoting, two spaces and NOT NULL on the SDK's `id`. */
+function releasedSpelling(sql: string) {
+  return sql.split('\n').map(line => {
+    const spaced = line.replace(/(ON|REFERENCES) (`[a-z0-9_]+`) \(/g, '$1 $2(')
+    // Released unique indexes quoted every name, everything else left the SDK's own names bare.
+    if (line.startsWith('CREATE UNIQUE INDEX `')) return spaced.replaceAll('`', '"')
+    // The account credential columns were bare too; authored fields of the same name were quoted.
+    return spaced.replace(/`(email)` (?=TEXT UNIQUE)|`(password_hash|salt)` (?=TEXT NOT NULL DEFAULT '')/g, '$1$2 ')
+      .replace(/`(id|organization_id|created_at|updated_at|version)`/g, '$1')
+      .replaceAll('REFERENCES `organizations`', 'REFERENCES organizations').replaceAll('`', '"')
+      .replace('id TEXT NOT NULL PRIMARY KEY', 'id TEXT PRIMARY KEY').replaceAll('IN (0, 1)', 'IN (0,1)')
+  }).join('\n').replace(/(id TEXT PRIMARY KEY,)\n  (email TEXT UNIQUE,)\n  (password_hash [^\n]*,)\n  (salt [^\n]*,)/, '$1 $2 $3 $4')
+}
 it('legacy fixture DDL byte snapshot captured before the projection refactor', async () => {
   const hashes: Record<string, string> = {}
   for (const name of ['sample', 'accounts', 'policy-graph']) {
     const { default: config } = await import(`../fixtures/${name}/config.ts`)
     // Retain the released 0.2.15 snapshot; separately verify today's revision
     // stamp instead of re-pinning historical SQL hashes on every SDK release.
-    hashes[name] = createHash('sha256').update(legacySQLAtHistoricalStamp(initialSchema(config), config.revision)).digest('hex')
+    hashes[name] = createHash('sha256').update(releasedSpelling(legacySQLAtHistoricalStamp(initialSchema(config), config.revision))).digest('hex')
   }
   expect(hashes).toMatchInlineSnapshot(`
     {

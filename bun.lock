@@ -46,7 +46,7 @@
         "hono": "4.13.13",
         "typescript": "^6.0.0",
         "zod": "4.6.7",
-        "@jakub.knejzlik/ts-query": "0.16.1"
+        "@jakub.knejzlik/ts-query": "0.21.0"
       },
       "devDependencies": {
         "jose": "6.2.13",
@@ -1855,7 +1855,7 @@
       "sha512-SQ7Kzhh9+D+ZW9MA0zkYv3VXhIDNx+LzM6EJ+/65I3QY+enU6Itte7E5XX7EWrqLW2FN4n06GWzBnPoC3th2aQ=="
     ],
     "@jakub.knejzlik/ts-query": [
-      "@jakub.knejzlik/ts-query@0.16.1",
+      "@jakub.knejzlik/ts-query@0.21.0",
       "",
       {
         "dependencies": {
@@ -1863,7 +1863,7 @@
           "pako": "^2.1.0"
         }
       },
-      "sha512-ZPVVAqSuh96hL6R84ZGe5fiDuungq+CqNbWyBNj3joH8lxxNvZUZxXOFh2+AvLFwqetuIToMBrn09o8Qo2KsmA=="
+      "sha512-u/tHl4wwPVXr1xbe1Yn1qDMaqVdHLmVV6opSUt4qoFWt8FWmf2b7SBQVvSDixFi2wfmN17ad+1FBoY54Xm+kBg=="
     ],
     "@jridgewell/gen-mapping": [
       "@jridgewell/gen-mapping@0.3.13",

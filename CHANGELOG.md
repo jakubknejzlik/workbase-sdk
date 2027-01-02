@@ -13,6 +13,17 @@
   - `ViewProps` gains an optional `location`, `client.list(...).load` accepts
     `page` and `limit`, and `/console/ui` exports `parseSearch`, which the
     generated routes now use.
+- Entity tables, columns and indexes are generated with
+  ts-query 0.21.0 (was 0.16.1). The public API does not change,
+  and neither do `schema.lock.json`, released migrations or triggers. Generated
+  SQL differs in three ways:
+  - names are quoted with backticks;
+  - `id` of an entity table is `NOT NULL`. Existing tables keep their nullable
+    `id`: they are not reported as drifted and need no rebuild. When a table is
+    rebuilt for another reason, a row with a `NULL` `id` (possible only through
+    hand-written SQL) makes the migration fail without changing data;
+  - code or tests that match the generated SQL as text must expect the new
+    quoting and spacing.
 - The SDK statements that write `webhook_deliveries`, `audit_outbox`,
   `email_outbox` and `_ops_relay_run` now add the `operational_history` entry
   themselves when the matching database trigger is missing. While the triggers

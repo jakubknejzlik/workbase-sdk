@@ -208,7 +208,7 @@ CREATE INDEX people_name_idx ON people (organization_id, name);\n`
     expect(await call('validate', args)).toMatchObject({ ok: true, errors: [], revision: 2 })
     const preview = await call('preview_migration', args)
     expect(preview).toMatchObject({ ok: true, revision: 2 })
-    expect(preview.sql).toContain('FOREIGN KEY (organization_id, "user") REFERENCES "users"(organization_id, id)')
+    expect(preview.sql).toContain('FOREIGN KEY (`organization_id`, `user`) REFERENCES `users` (`organization_id`, `id`)')
     const verified = await call('apply_to_disposable', { ...args, keep: true })
     if (verified.directory) roots.push(verified.directory)
     expect(verified).toMatchObject({ ok: true, verified: true, diffs: [] })

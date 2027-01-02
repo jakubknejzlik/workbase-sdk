@@ -125,7 +125,7 @@ it('retains index uniqueness', () => {
 })
 it('rejects CHECK drift in offline planning and persisted disposable D1', async () => {
   const config = defineInstance({ id: 'token_fixture', revision: 1, roles: ['owner'], entities: { records: { fields: { null: { type: 'bool' } } } } })
-  const sql = initialSchema(config), drift = sql.replace('CHECK ("null" IN (0,1))', 'CHECK (null IN (0,1))')
+  const sql = initialSchema(config), drift = sql.replace('CHECK (`null` IN (0, 1))', 'CHECK (null IN (0, 1))')
   expect(drift).not.toBe(sql)
   const bundle = { config, indexes: [], fingerprint: '', guards: {}, migrations: [{ name: '0001_initial.sql', sql }] }
   const planned = prepare(config, [], [{ kind: 'add_field', entity: 'records', field: 'notes', definition: { type: 'text' } }])

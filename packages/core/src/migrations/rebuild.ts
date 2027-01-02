@@ -15,7 +15,7 @@ const differences = ['rowid', 'columns', 'indexes', 'foreign_keys', 'inline_cons
  * Defaults use the same scanner without identifier folding and require one part;
  * only lexical whitespace is ignored, including between a sign and a number.
  */
-function definitions(source: string, foldIdentifiers = true) {
+function definitions(source: string, foldIdentifiers = true, canonical = (value: string) => value) {
   const ch = 'substr(body, pos, 1)', next = 'substr(body, pos + 1, 1)'
   const word = `${ch} GLOB '[a-zA-Z0-9_$]'`
   const digit = `${ch} GLOB '[0-9]'`
@@ -73,10 +73,22 @@ function definitions(source: string, foldIdentifiers = true) {
       CASE WHEN ${boundary} THEN json_insert(parts, '$[#]', definition) ELSE parts END
     FROM scan, source WHERE mode NOT IN ('done', 'invalid') AND pos <= length(body)
   ) SELECT json_group_array(value) FROM (
-    SELECT value FROM scan, source, json_each(parts)
+    SELECT ${canonical('value')} AS value FROM scan, source, json_each(parts)
     WHERE mode = 'done' AND trim(substr(body, pos), ' ' || char(9) || char(10) || char(12) || char(13)) = ''
       ${foldIdentifiers ? '' : "AND json_array_length(parts) = 1 AND value <> ''"} ORDER BY value
   ))`
+}
+
+/** Released schemas wrote the SDK's own names bare and let `id` be NULL.
+ * ts-query quotes every name and adds NOT NULL to the primary key. Both forms of
+ * these tokens are the same definition; nothing else is equated.
+ */
+function sdkForms(value: string) {
+  const bare = ['id', 'organization_id', 'created_at', 'updated_at', 'version', 'organizations']
+    .reduce((sql, name) => `replace(${sql}, ${literal(`"i:${name}",`)}, ${literal(`"w:${name}",`)})`, value)
+  const tokens = (...words: string[]) => words.map(word => `"w:${word}",`).join('')
+  const required = tokens('id', 'text', 'not', 'null', 'primary', 'key'), nullable = tokens('id', 'text', 'primary', 'key')
+  return `CASE WHEN substr(${bare}, 1, ${required.length}) = ${literal(required)} THEN ${literal(nullable)} || substr(${bare}, ${required.length + 1}) ELSE ${bare} END`
 }
 
 /** Use SQLite itself to describe both the physical table and a generator-built
@@ -95,7 +107,7 @@ function fingerprint(name: string, indexNames: [string, string][] = []) {
   const indexName = indexNames.length ? `CASE lower(name) ${indexNames.map(([physical, canonical]) => `WHEN lower(${literal(physical)}) THEN lower(${literal(canonical)})`).join(' ')} ELSE lower(name) END` : 'lower(name)'
   return `json_object(
     'rowid', (SELECT wr FROM pragma_table_list WHERE schema = 'main' AND lower(name) = lower(${table})),
-    'columns', (SELECT json_group_array(json_array(lower(name), lower(type), "notnull", CASE WHEN dflt_value IS NOT NULL THEN ${definitions("SELECT dflt_value || ')'", false)} END, pk, hidden)) FROM (SELECT * FROM pragma_table_xinfo(${table}) ORDER BY lower(name))),
+    'columns', (SELECT json_group_array(json_array(lower(name), lower(type), CASE WHEN lower(name) = 'id' AND pk = 1 AND lower(type) = 'text' THEN 0 ELSE "notnull" END, CASE WHEN dflt_value IS NOT NULL THEN ${definitions("SELECT dflt_value || ')'", false)} END, pk, hidden)) FROM (SELECT * FROM pragma_table_xinfo(${table}) ORDER BY lower(name))),
     'indexes', (SELECT json_group_array(json_array(index_name, origin, "unique", partial, json(columns))) FROM (
       SELECT CASE WHEN origin = 'c' THEN ${indexName} ELSE origin END AS index_name, origin, "unique", partial,
         (SELECT json_group_array(json_array(seqno, CASE WHEN cid < 0 THEN cid END, lower(name), "desc", lower(coll), "key")) FROM (SELECT * FROM pragma_index_xinfo(i.name) ORDER BY seqno)) AS columns
@@ -104,7 +116,7 @@ function fingerprint(name: string, indexNames: [string, string][] = []) {
       SELECT lower("table") AS "table", on_update, on_delete, match,
         (SELECT json_group_array(json_array(seq, lower("from"), lower("to"))) FROM (SELECT * FROM pragma_foreign_key_list(${table}) WHERE id = fk.id ORDER BY seq)) AS columns
       FROM pragma_foreign_key_list(${table}) fk WHERE seq = 0 ORDER BY "table", on_update, on_delete, match, columns)),
-    'inline_constraints', ${definitions(`SELECT substr(sql, instr(sql, '(') + 1) FROM sqlite_schema WHERE type = 'table' AND lower(name) = lower(${table})`)},
+    'inline_constraints', ${definitions(`SELECT substr(sql, instr(sql, '(') + 1) FROM sqlite_schema WHERE type = 'table' AND lower(name) = lower(${table})`, true, sdkForms)},
     'triggers', (SELECT count(*) FROM sqlite_schema WHERE type = 'trigger' AND lower(tbl_name) = lower(${table})),
     'incoming_actions', NOT EXISTS (SELECT 1 FROM sqlite_schema s, pragma_foreign_key_list(s.name) fk WHERE s.type = 'table' AND s.name NOT GLOB '_cf_*' AND s.name NOT GLOB 'sqlite_*' AND lower(fk."table") = lower(${table}) AND (fk.on_delete <> 'NO ACTION' OR fk.on_update <> 'NO ACTION'))
   )`
