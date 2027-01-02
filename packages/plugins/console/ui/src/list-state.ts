@@ -7,9 +7,9 @@ export const defaultPageSize = 25
 export const maxOffset = 10_000
 const maxSearch = 2000
 const settings = ['search', 'sort', 'dir', 'page', 'size'] as const
-export type ListSetting = typeof settings[number]
+export type ListSetting = typeof settings[number] | 'view' | 'filters'
 export type ListKeys = Record<ListSetting, string>
-type Definition = Pick<Page, 'mode' | 'data' | 'search' | 'params'>
+type Definition = Pick<Page, 'mode' | 'data' | 'search' | 'params' | 'filters' | 'views'>
 
 const binding = (definition: Definition) => Object.values(definition.data).find(value => value.kind === 'list')
 export const isList = (definition: Definition) => definition.mode ? definition.mode === 'list' : Object.values(definition.data)[0]?.kind === 'list'
@@ -19,7 +19,9 @@ export const isList = (definition: Definition) => definition.mode ? definition.m
  */
 export function listKeys(definition: Definition): ListKeys {
   const bind = binding(definition)?.bind ?? {}
-  return Object.fromEntries(settings.map(setting => {
+  // Only a page that declares views or filters owns their URL names.
+  const own: ListSetting[] = [...settings, ...(definition.views?.length ? ['view' as const] : []), ...(definition.filters?.length ? ['filters' as const] : [])]
+  return Object.fromEntries(own.map(setting => {
     const bound = bind[setting]?.name
     if (bound && Object.hasOwn(definition.search, bound)) return [setting, bound]
     return [setting, Object.hasOwn(definition.search, setting) || Object.hasOwn(definition.params, setting) ? 'list_' + setting : setting]

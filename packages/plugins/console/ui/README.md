@@ -100,7 +100,8 @@ single detail page when the user may open it; otherwise it is plain text.
 
 ### List pages
 
-A list page needs no authoring change. It follows the
+A list page needs no authoring change unless it declares
+[filters and views](#filters-and-views). It follows the
 [List v2 pattern](../../../../docs/ui/patterns/list-v2.md) of the prebuilt console,
 with its sizes and tokens written into `styles.css`: the shared components of
 `packages/ui` are private and built with Tailwind and global element rules, while
@@ -133,6 +134,73 @@ binds with `bind` uses the bound parameter's name; a declared search parameter
 with one of these names for another purpose keeps it, and the list uses
 `list_<name>`. A host that embeds `PageView` without `RouteView` keeps these
 settings in memory unless it passes the `location` prop.
+
+### Filters and views
+
+`entityListPage` takes two optional settings. A list without them looks, asks and
+works as before.
+
+```ts
+entityListPage<typeof task>('task', {
+  title: 'tasks.list', layout: ['status', 'owner', 'project', 'due'],
+  filters: ['status', 'owner', 'done', 'due', 'estimate'],
+  views: [
+    { id: 'mine', title: 'tasks.views.mine', default: true,
+      where: { owner: { me: true }, done: { eq: false } }, sort: { key: 'due', direction: 'asc' } },
+    { id: 'closing', title: 'tasks.views.closing', where: { due: { period: 'this_month' } } },
+  ],
+})
+```
+
+`filters` names fields of the listed entity, in the order of the panel. Neither a
+filter nor a view sort needs a column.
+
+| Field type | Control | Query |
+| --- | --- | --- |
+| `enum` | one checkbox for each value | `in` |
+| `ref` | the reference picker, one record | `eq` |
+| `bool` | Any, Yes or No | `eq` |
+| `datetime` | from and to dates, both included | `gte`, `lt` |
+| `int`, `float` | minimum and maximum | `gte`, `lte` |
+
+Other types and account links cannot filter. A referenced entity needs a
+`displayField`. Dates are whole days of the browser's time zone.
+
+A view has an `id`, a `title` (a `ui:` key), and optionally `where`, `sort`
+(`{ key, direction }`) and `default`. `where` uses the operators of the generic
+console's list views: `eq` and `isNull` for every type, `in` also for `enum` and
+`ref`, and `gte`, `gt`, `lte` and `lt` for dates and numbers. A `datetime`
+operand is an ISO instant in UTC. Two conditions stand alone on their field:
+
+- `me: true` on a `ref` field: the records of the referenced entity whose account
+  link is the signed-in user, or that user when the field refers to `users`;
+- `period`: `today`, `this_week` (from Monday), `this_month` or `this_year` on a
+  `datetime` field, in the browser's time zone.
+
+At most one view is the default; without one the list starts at **All**. The list
+adds **All** first, unless a view has the id `all`, which has no `where`. The view
+conditions, the chosen filters and the search narrow each other. Choosing a view
+keeps the filters and the search and starts at the view's sort.
+
+The panel is a draft until **Apply**; **Cancel** and Escape drop it. Each applied
+filter is a chip that can be removed, and **Clear filters** removes all of them,
+also from the empty state. View conditions are part of the view and have no chip.
+
+The server authorizes every query as before. A filter on a field the user may not
+read, or on a reference the user may not search, is absent, and so is a view that
+filters by such a field. A `me` view also needs `read` on `users`, which a policy
+can limit to the own row (`{ id: { eq: '$actor.id' } }`), and on the account link
+of the referenced entity. Filters and views change no query limit.
+
+The URL keeps `view` and `filters` next to the other list settings, so reload, a
+copied link and **Back** restore them. Unknown or invalid values are ignored.
+`check:ui` rejects an unknown or unsupported filter field, an invalid view
+condition or sort field, repeated view ids, two default views, a missing view
+title and these settings outside an entity list page.
+
+`test/browser/list-filters.test.ts` covers this against the local Worker and D1
+in Chromium, in English and Czech; `WORKBASE_UI_SCREENSHOTS` captures the list
+with open and active filters, views and the empty state at 390, 900 and 1440 px.
 
 ### Related records on a detail page
 
