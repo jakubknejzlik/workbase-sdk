@@ -176,3 +176,19 @@ test('a picker reference carries its target display field; account links do not'
   expect(fields.place.refDisplay).toBe('title')
   expect(fields.user).not.toHaveProperty('refDisplay')
 })
+
+test('navigation keeps the authored order, not the path order', () => {
+  const { root, put } = setup()
+  put('ui/nav.ts', `import { defineNav } from '${sdk}'; export default defineNav([])`)
+  put('ui/alpha/index.ts', declaration); put('ui/workers/index.ts', declaration)
+  const values = {
+    'ui/index.ts': page({ title: 'sample.title' }),
+    'ui/alpha/index.ts': entityListPage('task', { title: 'task.list' }),
+    'ui/workers/index.ts': entityListPage('worker', { title: 'worker.list' }),
+    'ui/nav.ts': [{ title: 'worker.nav', target: { entity: 'worker', mode: 'list' } }, { title: 'task.nav', target: { entity: 'task', mode: 'list' } }],
+  }
+  const withTask = { ...schema, task: schema.worker }
+  const manifest = normalise(checkSources(root), values, withTask, 'hash')
+  expect(manifest.nav.map(item => item.link.to)).toEqual(['/workers', '/alpha'])
+  expect(manifestHash(normalise(checkSources(root), values, withTask, 'hash'))).toBe(manifestHash(manifest))
+})

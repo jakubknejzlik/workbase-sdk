@@ -6,6 +6,8 @@
   "refEqualityMismatch": "The selected references do not agree. Change the values and try again.",
   "refImmutable": "This record is referenced by other records, so this value can no longer be changed. Keep the original value and try again.",
   "uniqueConflict": "A record with the same combination of values already exists. Change the values and try again.",
+  "atLeast": "At least {{caption}}",
+  "saveRefused": "This change is not allowed. Your input is kept; change it and try again.",
   "network": "Network error",
   "validation": "Check the form",
   "unsupported": "Unsupported",

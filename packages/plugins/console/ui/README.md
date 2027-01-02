@@ -193,7 +193,9 @@ accessible mobile disclosure. Parameterized nav targets require its `params`.
 The pure `gate(caps, manifest)` is shared by routes, navigation and fields.
 Missing grants deny. `ConsoleProvider` is available for custom hosts, which must
 supply `caps` and handle `onAuthorizationFailure`; omitting caps grants no data
-access in the renderer. Session drops to loading on a data 403, refetches on tab
+access in the renderer. Session drops to loading on a data read 403. After a refused
+record create or update it reloads capabilities behind the mounted page instead, and
+the form keeps its draft while it may still be opened. Session also refetches on tab
 visibility, and replaces the client, query cache and drafts whenever canonical
 `[actorId, orgId, caps]` changes. No capability data persists outside that scope.
 Slots receive only declared authorized props and `t`. Action nodes consume only

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- V3 console: the list shows the total number of matching records (`includeTotal`),
+  or "At least N" when the server cannot count them within its query limits.
+- V3 console: navigation keeps the order of `ui/nav.ts` instead of sorting by path.
+- V3 console: a list page no longer shows **Back** to itself.
+- V3 console: a create or update refused with 403 keeps the draft and says that the
+  change is not allowed; capabilities are still reloaded and lost access still
+  closes the page.
+- `ListData` and `useList` gain `total`; `onAuthorizationFailure` receives a second
+  `write` argument for refused record writes.
+
 ## 0.6.2 — 2027-01-02
 
 - Page header buttons are larger than the reference on mobile (PR #486)

@@ -2,6 +2,7 @@ import { createElement as h, useCallback, useEffect, useRef, useState } from 're
 import { ApiFailure, canonicalJSON } from '../client'
 import { parseCapabilities, type Capabilities } from '../gate'
 import { ConsoleProvider, type ProviderProps } from './index'
+import { KeptDraftContext, type KeptDrafts } from './kept-draft'
 class RemovedMembership extends Error {}
 type ActorDocument = { actor: { id: string }; memberships: { organization_id: string }[] }
 function parseActor(value: unknown): ActorDocument {
@@ -14,6 +15,7 @@ type Props = Omit<ProviderProps, 'identity' | 'caps' | 'onAuthorizationFailure'>
 const environment = globalThis as typeof globalThis & { document?: { visibilityState: string; addEventListener(event: string, fn: () => void): void; removeEventListener(event: string, fn: () => void): void } }
 /** Only a successful parallel boot may mount any data observer or navigation. */
 export function Session({ orgId, timeoutMs = 10000, onState, ...props }: Props) {
+  const kept = useRef<KeptDrafts>({})
   const transport = props.fetch ?? globalThis.fetch, baseURL = props.baseURL ?? ''
   const scope = canonicalJSON([baseURL, orgId]), generation = useRef(0), controller = useRef<AbortController | null>(null)
   // Session owns this latch so dropping the provider and both caches cannot rearm it.
@@ -71,14 +73,18 @@ export function Session({ orgId, timeoutMs = 10000, onState, ...props }: Props) 
   const state = snapshot.scope === scope ? snapshot.state : { kind: 'loading' as const }
   useEffect(() => { onState?.(state.kind) }, [onState, state.kind])
   const readyScope = state.kind === 'ready' ? canonicalJSON([baseURL, state.actorId, orgId, state.caps]) : null
-  const authorizationFailure = useCallback((status: 401 | 403) => {
-    if (status === 403) {
+  kept.current.scope = readyScope
+  if (state.kind === 'unauthenticated' || state.kind === 'removed') kept.current.draft = undefined
+  const authorizationFailure = useCallback((status: 401 | 403, write?: boolean) => {
+    // A refused write reloads capabilities behind the mounted page; only a changed document replaces it.
+    if (status === 403 && write) void refresh(false)
+    else if (status === 403) {
       if (!recovery.current || recovery.current.scope !== readyScope || recovery.current.attempted) return
       recovery.current.attempted = true
       void refresh(true)
     }
     else { generation.current++; controller.current?.abort(); publish({ kind: 'unauthenticated' }) }
   }, [refresh, publish, readyScope])
-  if (state.kind === 'ready') return h(ConsoleProvider, { ...props, caps: state.caps, identity: { actorId: state.actorId, orgId }, onAuthorizationFailure: authorizationFailure }, props.children)
+  if (state.kind === 'ready') return h(KeptDraftContext.Provider, { value: kept.current }, h(ConsoleProvider, { ...props, caps: state.caps, identity: { actorId: state.actorId, orgId }, onAuthorizationFailure: authorizationFailure }, props.children))
   return h('div', { className: 'wb-ui wb-state', role: state.kind === 'loading' ? 'status' : 'alert' }, props.t('sdk:' + state.kind), state.kind === 'failed' && h('button', { className: 'wb-control', type: 'button', onClick: () => { recovery.current = null; void refresh(true) } }, props.t('sdk:retry')))
 }
