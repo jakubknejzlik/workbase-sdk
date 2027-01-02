@@ -54,7 +54,7 @@ export const col = <F extends string, A extends string = string>(node: Node<F, A
 export const defineKeys = <const T extends Record<string, readonly string[]>>(keys: T): T => keys
 export const slot = (id: string, props: Record<string, string | boolean> = {}): Node<never> => ({ kind: 'slot', id, props })
 export const action = <E extends EntityShape = EntityShape>(name: ActionName<E>): { kind: 'action'; name: typeof name } => ({ kind: 'action', name })
-export const related = <R extends EntityShape = EntityShape>(entity: string, field: Field<R>, columns: Field<R>[], title: string): Node<never> => ({ kind: 'related', entity, field, columns, title })
+export const related = <R extends EntityShape = EntityShape>(entity: string, field: Field<R>, columns: Field<R>[], title: string): RelatedNode => ({ kind: 'related', entity, field, columns, title })
 export const layout = <E extends EntityShape>(nodes: Node<Field<E>, ActionName<E>>[]): Node<Field<E>, ActionName<E>>[] => nodes
 export type Target = { entity: string; mode: 'list' | 'detail' | 'edit' }
 export const link = (entity: string, mode: Target['mode'] = 'detail'): Target => ({ entity, mode })

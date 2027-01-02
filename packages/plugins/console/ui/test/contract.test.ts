@@ -13,10 +13,15 @@ test('data params, required recordParam and exact buildPath bindings', () => {
 
 // Consumer type imports retain defineEntity's literal field names.
 import type worker from '../../../../core/test/fixtures/config-era/schema/worker'
-import { layout } from '../src/index'
+import { layout, related } from '../src/index'
 layout<typeof worker>(['name'])
 // @ts-expect-error unknown field must fail without typing through config
 layout<typeof worker>(['not_a_field'])
+// A related card belongs in the typed layout of the record that it points to.
+layout<typeof worker>(['name', related<typeof worker>('worker', 'name', ['name'], 'workers.related')])
+entityDetailPage<typeof worker>('worker', { title: 'worker.detail', recordParam: 'workerId', layout: [related('worker', 'name', [], 'workers.related')] })
+// @ts-expect-error columns of a typed related card are fields of the related entity
+related<typeof worker>('worker', 'name', ['not_a_field'], 'workers.related')
 // @ts-expect-error detail pages never assume an id parameter
 entityDetailPage('worker', { title: 'worker.detail' })
 
