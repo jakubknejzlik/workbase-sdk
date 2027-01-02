@@ -71,6 +71,19 @@ three `local:*` commands work only on the local database. They refuse a deployed
 `STAGE`, a deployed schema binding and any `AUTH_BASE_URL` that is not loopback
 HTTP. To start over, stop the Worker and delete `.wrangler/state`.
 
+### Invite a second person
+
+Continue as the owner, with `bun run dev` still running:
+
+1. Open a sample worker from the list. Under **Application access**, enter
+   `staff@example.test` and choose **Invite**.
+2. Run `bun run local:mail staff@example.test` and copy the `accept_url` of the
+   newest message. It is the link the invitation e-mail would carry, and only a
+   pending invitation has one.
+3. Open it in a separate Chromium-based browser profile, so the owner stays
+   signed in, and choose **Accept invitation**. Enter a first and last name when
+   asked; the second person now has the `staff` role.
+
 ## Author and generate
 
 During phase 2, author `config.ts`, `schema/*`, `access.ts`, `ui/*` and

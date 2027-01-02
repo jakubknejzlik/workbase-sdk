@@ -21,7 +21,7 @@ try {
   // A deployed STAGE from either the shell or the Worker configuration is refused.
   const env = { ...proxy.env, STAGE: [process.env.STAGE, proxy.env.STAGE].find(stage => stage && stage !== 'local') }
   const result = command === 'setup' ? await prepareLocalInstance(env, config, await readMigrationFiles('./migrations'), seed)
-    : command === 'mail' ? await readLocalMail(env, email)
+    : command === 'mail' ? await readLocalMail(env, email, config)
       : await assignLocalOwner(env, config, seed, email)
   console.log(JSON.stringify(result))
 } finally { await proxy.dispose() }

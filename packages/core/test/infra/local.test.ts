@@ -4,7 +4,7 @@ import { assignLocalOwner, prepareLocalInstance, readLocalMail, seedStatements, 
 import { defineConfig, bindSchemaLock, defineEntity, accountLink, defineAccess, accessEntities, accessSystemActions } from '../../src/schema'
 import { schemaLock } from '../../src/migrations/schema-lock'
 import { initialSchema } from '../../src/migrations/schema'
-import { KernelRegistry } from '../../src/kernel/registry'
+import { KernelRegistry, kernelFor } from '../../src/kernel/registry'
 import { sha256 } from '../../src/crypto'
 import { createIdentity } from '../../../plugins/identity/src'
 import { createMembers } from '../../../plugins/members/src'
@@ -15,6 +15,7 @@ import { audit } from '../../../plugins/audit/src'
 import { consoleUI } from '../../../plugins/console/src'
 import { createLocalAuth } from '../../../plugins/local-auth/src'
 import seed from '../../../mcp/templates/standalone/seed'
+import { invitationMailbox } from '../helpers/invitation-mailbox'
 import type { RuntimeEnv } from '../../src/types'
 
 const roles = ['admin', 'staff']
@@ -148,5 +149,36 @@ describe('local start', () => {
       .bind(recipient, recipient, 'Workbase sign-in', 'http://127.0.0.1:9290/auth/magic-link/verify', '2027-01-01').run()
     expect((await readLocalMail(env, 'owner@example.test')).messages).toMatchObject([{ recipient: 'owner@example.test' }])
     expect((await readLocalMail(env, 'nobody@example.test')).messages).toEqual([])
+  })
+
+  it('adds the delivered accept link to a pending invitation and leaves sign-in messages unchanged', async () => {
+    const mailbox = invitationMailbox()
+    const env = { ...local(), ...mailbox.delivery } as RuntimeEnv
+    await prepareLocalInstance(env, input, await migrations(), seed)
+    const config = new KernelRegistry(input, {}, env).config
+    const recipient = 'second@example.test', selector = 'a'.repeat(64), expires = new Date(Date.now() + 86_400_000).toISOString()
+    await env.DB.prepare('INSERT INTO email_outbox (id,recipient,subject,body,created_at) VALUES (?,?,?,?,?)')
+      .bind('sign_in', recipient, 'Workbase sign-in', 'http://127.0.0.1:9290/auth/magic-link/verify', '2027-01-01').run()
+    const signInOnly = (await readLocalMail(env, recipient)).messages
+    await env.DB.prepare('INSERT INTO users (id,organization_id,email,name,role,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').bind('inviter', seed.organization.id, 'owner@example.test', 'Sample Owner', 'admin', '2027-01-01', '2027-01-01').run()
+    const mail = await kernelFor(config).invitationMail.prepare(env, config, 'invite_message', seed.organization.id, recipient, selector,
+      { inviterId: 'inviter', role: 'staff', expiresAt: expires, kind: 'invite' })
+    const intent = mail.intent(expires)
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO invitations (id,organization_id,email,role,token_hash,delivery_token_hash,expires_at,inviter_id,created_at,delivery_outbox_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .bind('invitation', seed.organization.id, recipient, 'staff', await sha256('b'.repeat(64)), await sha256(selector), expires, 'inviter', new Date().toISOString(), 'invite_message'),
+      env.DB.prepare(intent.sql).bind(...intent.bindings ?? []),
+    ])
+    await mail.deliver()
+    const { messages } = await readLocalMail(env, recipient, input)
+    expect(messages).toHaveLength(2)
+    expect(messages[0]).toMatchObject({ id: 'invite_message', accept_url: mailbox.acceptUrl().href })
+    expect(messages[1]).toStrictEqual(signInOnly[0])
+    // A message written for another origin gets no link and hides nothing.
+    const moved = await readLocalMail({ ...env, AUTH_BASE_URL: 'http://localhost:9290' }, recipient, input)
+    expect(moved.messages).toHaveLength(2)
+    expect(moved.messages[0]).not.toHaveProperty('accept_url')
+    await env.DB.prepare("UPDATE invitations SET revoked_at=? WHERE id='invitation'").bind(new Date().toISOString()).run()
+    expect((await readLocalMail(env, recipient, input)).messages[0]).not.toHaveProperty('accept_url')
   })
 })

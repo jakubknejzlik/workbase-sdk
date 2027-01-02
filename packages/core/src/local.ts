@@ -68,12 +68,21 @@ export async function prepareLocalInstance(env: RuntimeEnv, input: InstanceInput
   return applied
 }
 
-/** Same message shape as the deployed dev/test mailbox, read directly from the local outbox. */
-export async function readLocalMail(env: RuntimeEnv, recipient: string) {
+/** Same message shape as the deployed dev/test mailbox, read directly from the local outbox.
+ * With the Instance configuration, a pending invitation message also carries its `accept_url`. */
+export async function readLocalMail(env: RuntimeEnv, recipient: string, input?: InstanceInput) {
   await assertLocalDatabase(env)
   const { results } = await env.DB.prepare(`SELECT id,recipient,subject,body,created_at,expires_at FROM email_outbox
     WHERE recipient=? ORDER BY created_at DESC,rowid DESC LIMIT 20`).bind(recipient).all()
-  return { messages: results }
+  const kernel = input ? new KernelRegistry(input, {}, env) : undefined
+  const invitations = kernel?.providers.has('members') ? kernel.invitationMail : undefined
+  if (!invitations?.pendingLink) return { messages: results }
+  const messages = []
+  for (const message of results) {
+    const link = await invitations.pendingLink(env, String(message.id), String(message.body))
+    messages.push(link ? { ...message, accept_url: link } : message)
+  }
+  return { messages }
 }
 
 /** Gives the sample organization its first owner. The person must already have signed in. */
