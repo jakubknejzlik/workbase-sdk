@@ -2,13 +2,8 @@
 
 ## Unreleased
 
-- The SDK statements that write `webhook_deliveries`, `audit_outbox`,
-  `email_outbox` and `_ops_relay_run` now add the `operational_history` entry
-  themselves when the matching database trigger is missing. While the triggers
-  exist they keep writing it, so nothing is duplicated. History entries and the
-  operations API are unchanged, and no migration is needed. The exported
-  `outboxStatement` takes an optional fourth argument, the instance config; pass
-  it so that the new audit row keeps its history once the triggers are removed.
+### Changed
+
 - Declared `enum`, `bool`, `min` and entity `checks` are now enforced by the SDK on
   the stored rows of every SDK write (CRUD, imports, data MCP, commands, record
   actions, workflows, local seed), in the same D1 batch as the write. A refusal is
@@ -17,9 +12,53 @@
   Database `CHECK` constraints are unchanged. A write to an entity with such rules
   adds one or two D1 statements. The `GuardedStatement` type has a new
   execution-owned `ruleGuard` property; a plan that supplies it is refused. See
-  [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write).
+  [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write). (PR #510)
+
+## 0.8.0 — 2027-01-02
+
+Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`. It adds features on top of 0.7.0, so it is not a patch.
+
+### Fixed
+
+- Instance configuration: an access rule whose `where` is an empty value other than
+  `{}`, such as `[]`, is rejected again. 0.7.0 accepted it. `{}` still matches
+  every row. (PR #504)
+
+### Added
+
+- V3 console: a list is a table with aligned columns following the List v2 pattern,
+  sorts by clicking a column header, and has numbered pages with the exact total.
+  Narrow screens keep stacked rows. Search, sort, direction, page and page size
+  live in the URL, and **Back** from a record returns to the same list. The
+  `related` card uses the same rows. Existing `entityListPage` definitions need no
+  change. (PR #509)
+  - The list offers sorting only by its own columns; a saved link that sorted by
+    another field shows the default order.
+  - `ViewProps` gains an optional `location`, `client.list(...).load` accepts
+    `page` and `limit`, and `/console/ui` exports `parseSearch`, which the
+    generated routes now use.
+  - Code that calls `client.list(...).load` itself: without a `where` argument,
+    `sort` on a reference field that has a display field now orders by the displayed
+    label. 0.7.0 ordered by the stored identifier. Code that needs the identifier
+    order must send its own `/query` list request with `orderBy` and no `label`.
+  - Code that calls `useList` itself: without a `where` argument it keeps returning
+    the previous rows until the new ones arrive, and the result has a new required
+    `stale: boolean` that is true meanwhile. A hand-written mock typed as the return
+    value of `useList` must add `stale`.
+
+### Changed
+
+- The SDK statements that write `webhook_deliveries`, `audit_outbox`,
+  `email_outbox` and `_ops_relay_run` now add the `operational_history` entry
+  themselves when the matching database trigger is missing. While the triggers
+  exist they keep writing it, so nothing is duplicated. History entries and the
+  operations API are unchanged, and no migration is needed. The exported
+  `outboxStatement` takes an optional fourth argument, the instance config; pass
+  it so that the new audit row keeps its history once the triggers are removed.
+  (PR #507)
 - V3 console: **Back** on a detail is an arrow next to the page title instead of a
-  separate button above the panel. Its accessible name is unchanged.
+  separate button above the panel. Its accessible name is unchanged. (PR #505)
 
 ## 0.7.0 — 2027-01-02
 

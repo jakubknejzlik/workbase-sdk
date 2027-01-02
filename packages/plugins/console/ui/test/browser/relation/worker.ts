@@ -50,6 +50,8 @@ async function seed(db: D1Database) {
     await db.prepare('INSERT INTO company (id,organization_id,name,restricted,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind(id, 'org-a', name, restricted, now, now).run()
   await db.prepare('INSERT INTO booking (id,organization_id,title,starts,seats,price,paid,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)').bind('booking-precise', 'org-a', 'Precise booking', '2026-07-01T10:00:30.500Z', 12345, 1234.5, 1, 'First line\nSecond line', now, now).run()
   await db.prepare('INSERT INTO booking (id,organization_id,title,starts,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('booking-plain', 'org-a', 'Plain booking', '2026-03-01T08:00:00.000Z', now, now).run()
+  // A display value far longer than its neighbours, for the alignment of the table's columns.
+  await db.prepare('INSERT INTO booking (id,organization_id,title,seats,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('booking-long', 'org-a', 'A booking with an unusually long synthetic title that does not fit into its column at any tested width', 7, now, now).run()
   await db.prepare('INSERT INTO deadline (id,organization_id,title,due,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('deadline-a', 'org-a', 'Required deadline', '2026-07-01T10:00:00.000Z', now, now).run()
   for (let i = 1; i <= 25; i++) {
     const name = 'Contact ' + String(i).padStart(2, '0')

@@ -20,7 +20,7 @@ test.describe('refusal worker', () => {
       await page.setViewportSize({ width, height: 900 })
       await context.addInitScript(language => localStorage.setItem('console-language', language), language)
       if (code !== 'query_too_expensive') await page.route('**/console-pages/summary', async route => {
-        const response = await route.fetch()
+        const response = await route.fetch({ maxRetries: 1 })
         const body = await response.json()
         const refused = body.widgets.find((widget: { id: string }) => widget.id === 'references')
         expect(refused).toEqual({ id: 'references', label: 'Recent jobs', kind: 'error', code: 'query_too_expensive' })

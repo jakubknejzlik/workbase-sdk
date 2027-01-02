@@ -487,7 +487,7 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) test(`
 test('C2a B05 metadata readOnly computed hidden and absent masks stay forbidden', async ({ page }) => {
   // Controlled metadata negative case; server authority is tested separately above.
   await page.route('**/o/org-a/console-model', async intercepted => {
-    const response = await intercepted.fetch(), document = await response.json()
+    const response = await intercepted.fetch({ maxRetries: 1 }), document = await response.json()
     document.model.entities.worker.fields.code.readOnly = true
     document.model.entities.worker.fields.amount.ui = { hidden: true }
     document.model.entities.worker.fields.due_on.readOnly = true
