@@ -22,5 +22,7 @@ export interface InvitationMailPort {
       intent(expiresAt: string): GuardedStatement
       deliver(): Promise<void>
     }>
+  /** Local development only: the delivered accept link of a stored, still pending invitation message. */
+  pendingLink?(env: RuntimeEnv, outboxId: string, body: string): Promise<string | null>
   status(env: RuntimeEnv, config: InstanceConfig, outboxId: string | null): Promise<InvitationDeliveryStatus>
 }

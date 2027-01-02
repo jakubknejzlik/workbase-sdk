@@ -32,14 +32,33 @@ const mailInputs = z.strictObject({
   }),
 })
 
-export const invitationMailRenderer = (env: RuntimeEnv, expectedHash: string): MailDeliveryRenderer => async ({ body }) => {
+/** Turns a stored template payload into the recipient's link; delivery and the local mailbox share it. */
+async function invitationMailLink(env: RuntimeEnv, body: string, expectedHash: string) {
   const inputs = mailInputs.parse(JSON.parse(body))
   if (inputs.origin !== invitationOrigin(env, inputs.origin) || await sha256(inputs.selector) !== expectedHash) {
     throw new InvitationLinkError('invitation_link_invalid')
   }
   const acceptUrl = await buildInvitationAcceptUrl(env, { selector: inputs.selector, purpose: 'email', localFallback: inputs.origin })
+  return { inputs, acceptUrl }
+}
+
+export const invitationMailRenderer = (env: RuntimeEnv, expectedHash: string): MailDeliveryRenderer => async ({ body }) => {
+  const { inputs, acceptUrl } = await invitationMailLink(env, body, expectedHash)
   return renderInvitationEmail({ ...inputs.template, expiresAt: new Date(inputs.template.expiresAt), acceptUrl,
     configuredOrigin: inputs.origin, allowLocalHttp: !env.STAGE || env.STAGE === 'local' })
+}
+
+/** Null for other mail, and for an invitation that delivery would no longer send or could not link. */
+export async function pendingInvitationLink(env: RuntimeEnv, outboxId: string, body: string): Promise<string | null> {
+  const row = await env.DB.prepare('SELECT id,organization_id,delivery_token_hash AS hash FROM invitations WHERE delivery_outbox_id=?')
+    .bind(outboxId).first<{ id: string; organization_id: string; hash: string }>()
+  if (!row || !await invitationDeliveryEligible(env.DB, row.id, row.organization_id, outboxId, row.hash)) return null
+  try { return (await invitationMailLink(env, body, row.hash)).acceptUrl }
+  catch (error) {
+    // A message written for another origin must not hide the rest of the mailbox.
+    if (error instanceof InvitationLinkError) return null
+    throw error
+  }
 }
 
 /** Members owns the P10 template and credential eligibility; the shared port owns transport. */

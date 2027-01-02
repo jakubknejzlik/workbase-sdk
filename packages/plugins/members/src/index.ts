@@ -4,7 +4,7 @@ import { migrations } from './migrations/index'
 import { z } from 'zod'
 import { builtinPlugin } from '@workbasehq/core/kernel/builtin-source'
 import type { WorkbasePlugin } from '@workbasehq/core/kernel/plugin'
-import { invitationMail, invitationDeliveryStatus } from './mail'
+import { invitationMail, invitationDeliveryStatus, pendingInvitationLink } from './mail'
 import { memberRoutes } from './routes'
 import { recipientPendingIndexSQL, recipientExpiryTriggerSQL } from './migrations/003-recipients'
 import { membersConsoleContribution } from './console-contribution'
@@ -27,7 +27,7 @@ export const members: WorkbasePlugin = builtinPlugin({
   },
   policyInConfig: true,
   tableFilter: (_entity, scope) => ({ kind: 'where', predicate: { organization_id: { eq: scope.organizationId } } }),
-  invitationMail: { copyLink: (env, selector, localFallback) => buildInvitationAcceptUrl(env, { selector, purpose: 'copy', localFallback }), prepare: invitationMail, status: invitationDeliveryStatus },
+  invitationMail: { copyLink: (env, selector, localFallback) => buildInvitationAcceptUrl(env, { selector, purpose: 'copy', localFallback }), prepare: invitationMail, status: invitationDeliveryStatus, pendingLink: pendingInvitationLink },
   routes: memberRoutes,
 })
 
