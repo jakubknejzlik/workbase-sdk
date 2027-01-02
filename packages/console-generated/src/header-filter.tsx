@@ -93,7 +93,7 @@ function RelationFilterInput(props: FilterContext & { descriptor: FilterDescript
     }}>
       {[...new Set([...values, ...choices.rows.map(row => row.id)])].map(id => { const row = [...selected.rows, ...choices.rows].find(row => row.id === id); return <button key={id} type="button" role="option" aria-selected={values.includes(id)} disabled={!values.includes(id) && values.length >= selectionCap} className="flex min-h-9 min-w-0 items-center gap-2 rounded px-2 text-left text-sm hover:bg-muted disabled:opacity-50" onClick={() => {
         selected.seed(row); props.onChange(values.includes(id) ? values.filter(value => value !== id) : [...values, id])
-      }}><span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center rounded border">{values.includes(id) ? '✓' : ''}</span><span className="min-w-0 break-words">{row ? name(row) : t('unavailableRecord')}</span></button> })}
+      }}><span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center rounded border border-muted-foreground">{values.includes(id) ? '✓' : ''}</span><span className="min-w-0 break-words">{row ? name(row) : t('unavailableRecord')}</span></button> })}
     </div>
     {choices.loading && <p role="status">{t('loading')}</p>}
     {!choices.loading && !choices.rows.length && <p>{t('noResults')}</p>}

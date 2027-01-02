@@ -65,9 +65,11 @@ async function expectIdentity(menu: Locator, copy: typeof en, variant: Variant, 
 async function settled(page: Page) {
   await sdkStylesheetReady(page)
   await expect(list(page)).toBeVisible()
+  // /health answers before the Worker has served a query. On a busy runner the first page of a
+  // run then fills its access cells for more than the default 5 s; this waits, it measures nothing.
   for (const copy of [en, cs]) {
-    await expect(list(page).getByText(copy.loading, { exact: true })).toHaveCount(0)
-    await expect(list(page).getByText(copy.rowAccessRefreshing, { exact: true })).toHaveCount(0)
+    await expect(list(page).getByText(copy.loading, { exact: true })).toHaveCount(0, { timeout: 20_000 })
+    await expect(list(page).getByText(copy.rowAccessRefreshing, { exact: true })).toHaveCount(0, { timeout: 20_000 })
   }
   await expect(footer(page).locator('[data-list-range]')).toBeVisible()
   await page.evaluate(async () => { await document.fonts.ready })
@@ -1074,9 +1076,9 @@ for (const width of [1440, 390]) for (const language of ['en', 'cs'] as const) {
     // Approved vs Name offset (content: wrapped legend plus the toggle's own Value row) is classified only when it is fully explained by the measured layout.
     const approved = geometry.find(control => control.name === `Approved: ${copy.filterValue}`)!, nameControl = geometry.find(control => control.name === `Name: ${copy.filterContains}`)!
     expect.soft(Math.abs(approved.top - nameControl.top - ((approved.captionHeight - nameControl.captionHeight) + (approved.labelBottom - approved.labelTop) + approved.rowGap!)), `Approved offset vs Name is content: ${JSON.stringify({ approved, nameControl })}`).toBeLessThanOrEqual(1)
-    // The visible Access select is exactly 36px (hosted A3c measurement; the old 39px was the preview baseline).
+    // #477: panel controls are 40px, as in the reference (the A3c measurement was 36px).
     const accessGeometry = geometry.find(control => control.name === copy.rowAccessFilter)!
-    expect(accessGeometry.height, 'Access select height').toBe(36)
+    expect(accessGeometry.height, 'Access select height').toBe(40)
     // Inventory derived from the DOM: the named controls are every user-visible text/select control in the filter area.
     const visibleControls = await filters.locator('input, select, textarea, [role="combobox"]').evaluateAll(controls => controls.filter(control => {
       const rect = control.getBoundingClientRect(), style = getComputedStyle(control)

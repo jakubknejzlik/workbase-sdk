@@ -443,3 +443,22 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 }
 [data-list-density] th { background-color: #f6f7fd; }
 [data-list-density] th:is([aria-sort="ascending"], [aria-sort="descending"]), [data-list-density] th:is([aria-sort="ascending"], [aria-sort="descending"]) button { color: var(--foreground); }
+
+/* #477: literal values of the canonical reference filter panel. Checkbox options keep the row colour. */
+[data-list-slot="panel"] { background: #f8faff; border-color: #e1e8f4; }
+[data-list-slot="panel"] :is(legend, label:not(:has([data-slot="checkbox"]))) { font-size: 11px; line-height: 1.48; color: #495472; }
+[data-list-slot="panel"] label:has([data-slot="checkbox"]) { font-size: .75rem; }
+[data-list-slot="panel"] :where(input, select, button:not([data-slot="checkbox"], [role="option"])) { min-height: var(--wb-control-height); font-size: .75rem; }
+[data-list-slot="panel"] :is(input, select, [data-slot="select-trigger"]) { background-color: #fff; color: var(--foreground); }
+[data-list-slot="panel"] p:not([role="alert"]) { font-size: 11px; line-height: 1.48; }
+@media (max-width: 767px) {
+  /* Typed fields stay at 16px: smaller ones make iOS zoom the page. */
+  [data-list-slot="panel"] input { font-size: var(--wb-text-input-mobile); }
+  [data-list-slot="toolbar"] :is(button, .list-toolbar-select) { font-size: 11px; line-height: 1.48; }
+}
+/* #477: the page-level action in Settings is navy in the reference; green stays the primary elsewhere. */
+[data-slot="settings-heading"], [data-slot="settings-actions"] { --primary: #000050; --primary-foreground: #fff; }
+[data-slot="settings-heading"] button, [data-slot="settings-actions"] > button { min-height: var(--wb-control-height); font-size: .75rem; }
+/* #477: detail header actions share the height and text size of the outlined reference buttons. */
+[data-slot="detail-page"] :is(.wb-write-actions, .wb-write-actions > [data-row-actions]) > button { min-width: var(--wb-control-height); min-height: var(--wb-control-height); border-radius: 9px; font-size: .75rem; }
+[data-slot="detail-page"] .wb-write-actions > [data-row-actions] > button { border: 1px solid var(--border); background-color: var(--background); }

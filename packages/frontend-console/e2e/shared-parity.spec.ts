@@ -63,9 +63,9 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true, animations: 'disabled' })
 }
 
-/** WCAG ratio of an element's text against its first opaque ancestor background, in any CSS color syntax. */
-function contrast(target: Locator) {
-  return target.evaluate(element => {
+/** WCAG ratio of an element's text or border against its first opaque ancestor background, in any CSS color syntax. */
+function contrast(target: Locator, property: 'color' | 'borderTopColor' = 'color') {
+  return target.evaluate((element, property) => {
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
     const rgba = (color: string) => { context.clearRect(0, 0, 1, 1); context.fillStyle = color; context.fillRect(0, 0, 1, 1); return [...context.getImageData(0, 0, 1, 1).data] }
     const luminance = (channels: number[]) => {
@@ -77,9 +77,9 @@ function contrast(target: Locator) {
       const [r, g, b, alpha] = rgba(getComputedStyle(node).backgroundColor)
       if (alpha === 255) { background = [r, g, b]; break }
     }
-    const [high, low] = [luminance(rgba(getComputedStyle(element).color).slice(0, 3)), luminance(background)].sort((x, y) => y - x)
+    const [high, low] = [luminance(rgba(getComputedStyle(element)[property]).slice(0, 3)), luminance(background)].sort((x, y) => y - x)
     return (high + 0.05) / (low + 0.05)
-  })
+  }, property)
 }
 
 const headerGeometry = (page: Page) => page.locator('[data-list-density] table').evaluate(table => {
@@ -295,7 +295,7 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
           expect.soft(toolbar.top, `${kind}: mobile actions own their row`).toBeGreaterThanOrEqual(toolbar.previousBottom)
           expect.soft(toolbar.marginLeft).toBe('0px')
         }
-        expect.soft([...new Set(toolbar.buttonFonts)], `${kind}: toolbar button text`).toEqual([width >= 768 ? '12px' : '14px'])
+        expect.soft([...new Set(toolbar.buttonFonts)], `${kind}: toolbar button text`).toEqual([width >= 768 ? '12px' : '11px'])
         await noPageOverflow(page, kind)
       }
     })
@@ -470,6 +470,112 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
         expect.soft(measured, `${kind} sidebar items equal the list page`).toEqual(items.list)
         if (width >= 768) for (const [name, item] of Object.entries(measured)) expect.soft(item.fontSize, `${kind} ${name}`).toBe('12px')
       }
+    })
+  })
+}
+
+// #477: shared controls, the failed list and the page actions that differed in the final comparison.
+const look = (target: Locator) => target.evaluate(element => {
+  const css = getComputedStyle(element)
+  return { fontSize: css.fontSize, lineHeight: parseFloat(css.lineHeight), color: css.color, backgroundColor: css.backgroundColor, borderTopWidth: css.borderTopWidth, borderTopColor: css.borderTopColor, height: element.getBoundingClientRect().height }
+})
+for (const language of ['en', 'cs'] as const) for (const width of [1280, 390] as const) {
+  const copy = language === 'cs' ? cs : en
+  const navy = { color: 'rgb(255, 255, 255)', backgroundColor: 'rgb(0, 0, 80)' }
+
+  test(`${language} ${width}: #477 display menu, filter panel and toolbar`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'list')
+      const toolbar = page.locator('[data-list-slot="toolbar"]')
+      const buttons = Object.fromEntries(await Promise.all([copy.sortAndFilter, copy.listView, copy.listExport].map(async name => [name, await look(toolbar.getByRole('button', { name, exact: true }))] as const)))
+      for (const [name, button] of Object.entries(buttons)) {
+        expect.soft(button.fontSize, name).toBe(width === 390 ? '11px' : '12px')
+        if (width === 390) expect.soft(button.lineHeight, name).toBeCloseTo(16.28, 1)
+        expect.soft(button.height, name).toBeGreaterThanOrEqual(40)
+      }
+
+      await toolbar.getByRole('button', { name: copy.sortAndFilter, exact: true }).click()
+      const panel = page.locator('[data-list-slot="panel"]')
+      await expect(panel).toBeVisible()
+      const surface = await look(panel)
+      const labels = await Promise.all((await panel.locator('legend:not(.sr-only)').all()).map(look))
+      expect(labels.length).toBeGreaterThan(0)
+      const controls = await Promise.all((await panel.locator('select, button:not([data-slot="checkbox"], [role="option"])').all()).map(look))
+      const inputs = await Promise.all((await panel.locator('input:visible').all()).map(look))
+      expect.soft(surface).toMatchObject({ backgroundColor: 'rgb(248, 250, 255)' })
+      expect.soft(await panel.evaluate(element => getComputedStyle(element).borderBottomColor)).toBe('rgb(225, 232, 244)')
+      for (const label of labels) { expect.soft(label).toMatchObject({ fontSize: '11px', color: 'rgb(73, 84, 114)' }); expect.soft(label.lineHeight).toBeCloseTo(16.28, 1) }
+      for (const control of controls) { expect.soft(control.fontSize).toBe('12px'); expect.soft(control.height).toBeGreaterThanOrEqual(40) }
+      for (const input of inputs) { expect.soft(input.backgroundColor).toBe('rgb(255, 255, 255)'); expect.soft(input.fontSize).toBe(width === 390 ? '16px' : '12px'); expect.soft(input.height).toBeGreaterThanOrEqual(40) }
+      await noPageOverflow(page, 'filter panel')
+      await screenshot(page, info, `477-filters-${language}-${width}`)
+      await panel.getByRole('button', { name: copy.cancel, exact: true }).click()
+
+      await toolbar.locator('button.list-toolbar-filter').first().click()
+      const option = page.getByRole('dialog').locator('[data-slot="checkbox"][data-state="unchecked"]').first()
+      await expect(option).toBeVisible()
+      const optionContrast = await contrast(option, 'borderTopColor')
+      expect.soft(optionContrast, 'multi-select filter checkbox').toBeGreaterThanOrEqual(3)
+      await page.keyboard.press('Escape')
+      await expect(option).toHaveCount(0)
+
+      await toolbar.getByRole('button', { name: copy.listView, exact: true }).click()
+      const unchecked = page.locator('[data-list-display] [data-slot="checkbox"][data-state="unchecked"]')
+      await expect(unchecked.first()).toBeVisible()
+      const ratios = await Promise.all((await unchecked.all()).map(box => contrast(box, 'borderTopColor')))
+      for (const ratio of ratios) expect.soft(ratio, 'display menu checkbox').toBeGreaterThanOrEqual(3)
+      expect.soft((await look(page.locator('[data-list-display] [data-slot="checkbox"][data-state="checked"]').first())).backgroundColor).toBe('rgb(14, 118, 103)')
+      await settleAnimations(page)
+      await noPageOverflow(page, 'display menu')
+      await screenshot(page, info, `477-display-${language}-${width}`)
+      await evidence(info, `477-controls-${language}-${width}`, { buttons, surface, labels, controls, inputs, optionContrast, ratios })
+    })
+  })
+
+  test(`${language} ${width}: #477 failed list request`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'list')
+      await page.route('**/query', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal_error' } }) }))
+      await page.goto(`${paths.list}?search=Worker`)
+      const alert = page.locator('[data-list-error]')
+      await expect(alert).toBeVisible({ timeout: 20_000 })
+      await expect(alert).toHaveAttribute('role', 'alert')
+      const tile = await look(alert.locator(':scope > span')), title = await look(alert.locator(':scope > p').first())
+      const retry = alert.getByRole('button', { name: copy.listRetry, exact: true }), action = await look(retry)
+      await evidence(info, `477-error-${language}-${width}`, { tile, title, action })
+      expect.soft(tile).toMatchObject({ color: 'rgb(11, 107, 84)', backgroundColor: 'rgb(231, 255, 246)', height: 56 })
+      expect.soft(title).toMatchObject({ fontSize: '18px', color: 'rgb(14, 26, 80)' })
+      expect.soft(action).toMatchObject({ fontSize: '12px', height: 40 })
+      expect.soft(action.backgroundColor, 'primary fill').not.toBe('rgba(0, 0, 0, 0)')
+      await noPageOverflow(page, 'failed list')
+      await screenshot(page, info, `477-error-${language}-${width}`)
+      await page.unroute('**/query')
+      await retry.click()
+      await expect(page.locator('[data-list-range]')).toBeVisible()
+      await expect(alert).toHaveCount(0)
+      expect(new URL(page.url()).searchParams.get('search')).toBe('Worker')
+    })
+  })
+
+  test(`${language} ${width}: #477 detail edit and settings actions`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'detail')
+      const edit = await look(page.locator('.wb-write-actions > button').filter({ has: page.locator('svg.lucide-pencil') }))
+      const more = await look(page.locator('.wb-write-actions [data-row-actions] > button'))
+      await noPageOverflow(page, 'detail')
+      await screenshot(page, info, `477-detail-${language}-${width}`)
+      await open(page, 'members')
+      const invite = await look(page.locator('[data-slot="settings-heading"] button').first())
+      await noPageOverflow(page, 'members')
+      await open(page, 'settings')
+      const save = await look(page.locator('[data-slot="settings-actions"] > button'))
+      await noPageOverflow(page, 'settings')
+      await screenshot(page, info, `477-settings-${language}-${width}`)
+      await evidence(info, `477-actions-${language}-${width}`, { edit, more, invite, save })
+      expect.soft(edit).toMatchObject({ borderTopWidth: '1px', fontSize: '12px', height: 40 })
+      expect.soft(more).toMatchObject({ borderTopWidth: '1px', backgroundColor: edit.backgroundColor, height: 40 })
+      expect.soft(invite).toMatchObject({ ...navy, height: 40 })
+      expect.soft(save).toMatchObject({ ...navy, height: 40 })
     })
   })
 }
