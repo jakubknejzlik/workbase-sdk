@@ -125,6 +125,86 @@ test('an unreadable reference reads as unavailable and survives an unrelated edi
   finally { await page.close() }
 }, 60000)
 
+const booking = async (title: string) => (await context.request.get('/__test/booking?title=' + encodeURIComponent(title), { headers: control })).json()
+/** The signed-in session in a zone that is never UTC, with a fixed order of the date segments. */
+async function zoned() {
+  const local = await browser.newContext({ baseURL: origin, viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Prague', locale: 'en-US', storageState: { cookies: (await context.storageState()).cookies, origins: [] } })
+  const page = await local.newPage()
+  page.setDefaultTimeout(10000); page.on('pageerror', error => console.error('Browser page error:', error.message))
+  return { page, close: () => local.close() }
+}
+
+test('390px keyboard in Europe/Prague: create, edit and clear a datetime, boolean and long text against the Worker and D1', async () => {
+  const { page, close } = await zoned()
+  try {
+    await page.goto('/bookings/new')
+    await page.getByLabel('Title', { exact: true }).fill('Typed booking')
+    const starts = page.getByLabel('Starts', { exact: true }), paid = page.getByRole('checkbox', { name: 'Paid', exact: true })
+    await starts.focus()
+    await page.keyboard.type('12232026'); await page.keyboard.press('Tab'); await page.keyboard.type('0130p')
+    expect(await starts.inputValue()).toBe('2026-12-23T13:30')
+    await page.getByLabel('Seats', { exact: true }).fill('12345')
+    await page.getByLabel('Price', { exact: true }).fill('99.5')
+    await paid.focus(); await page.keyboard.press('Space')
+    const notes = page.getByRole('textbox', { name: 'Notes', exact: true })
+    await notes.focus(); await page.keyboard.type('First line'); await page.keyboard.press('Enter'); await page.keyboard.type('Second line')
+    await fits(page); await capture(page, 'values-form')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('heading', { name: 'Booking detail', exact: true }).waitFor()
+    await page.getByText('Dec 23, 2026, 1:30 PM', { exact: true }).waitFor()
+    await page.getByText('12,345', { exact: true }).waitFor(); await page.getByText('99.5', { exact: true }).waitFor(); await page.getByText('Yes', { exact: true }).waitFor()
+    expect(await page.locator('.wb-multiline', { hasText: 'Second line' }).innerText()).toBe('First line\nSecond line')
+    await fits(page); await capture(page, 'values-detail')
+    expect(await booking('Typed booking')).toMatchObject({ starts: '2026-12-23T12:30:00.000Z', seats: 12345, price: 99.5, paid: 1, notes: 'First line\nSecond line' })
+
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await starts.focus(); await page.keyboard.type('07012026'); await page.keyboard.press('Tab'); await page.keyboard.type('0900a')
+    await paid.focus(); await page.keyboard.press('Space')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByText('Jul 1, 2026, 9:00 AM', { exact: true }).waitFor()
+    expect(await booking('Typed booking')).toMatchObject({ starts: '2026-07-01T07:00:00.000Z', paid: 0 })
+
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    // A partly typed value is refused and nothing is written.
+    await starts.focus(); await page.keyboard.press('Delete')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByText('Check the form', { exact: true }).waitFor()
+    expect(await booking('Typed booking')).toMatchObject({ starts: '2026-07-01T07:00:00.000Z' })
+    for (const name of ['Starts', 'Paid']) { await page.getByRole('button', { name: 'Clear value: ' + name, exact: true }).focus(); await page.keyboard.press('Enter') }
+    expect(await starts.inputValue()).toBe('')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('heading', { name: 'Booking detail', exact: true }).waitFor()
+    await expect.poll(() => booking('Typed booking')).toMatchObject({ starts: null, paid: null, seats: 12345 })
+  } catch (error) { console.error('Values browser body:', await page.locator('body').innerText()); throw error }
+  finally { await close() }
+}, 60000)
+
+test('a precise datetime survives other edits, and the list reads in Czech', async () => {
+  const { page, close } = await zoned()
+  try {
+    await page.goto('/bookings/booking-precise/edit')
+    const starts = page.getByLabel('Starts', { exact: true })
+    await expect.poll(() => starts.inputValue()).toMatch(/^2026-07-01T12:00:30\.50{0,2}$/)
+    const writes: string[] = []
+    page.on('request', request => { if (request.method() === 'PATCH') writes.push(request.postData()!) })
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('heading', { name: 'Booking detail', exact: true }).waitFor()
+    expect(writes).toEqual([])
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await page.getByLabel('Seats', { exact: true }).fill('7')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('heading', { name: 'Booking detail', exact: true }).waitFor()
+    expect(writes.map(body => JSON.parse(body))).toEqual([{ seats: 7 }])
+    expect(await booking('Precise booking')).toMatchObject({ starts: '2026-07-01T10:00:30.500Z', notes: 'First line\nSecond line' })
+
+    await page.goto('/bookings?lang=cs')
+    await page.getByText('1. 7. 2026 12:00', { exact: true }).waitFor(); await page.getByText('Ano', { exact: true }).waitFor()
+    await page.getByText(/^1\s234,5$/).waitFor()
+    await fits(page); await capture(page, 'values-list-cs')
+  } catch (error) { console.error('Values browser body:', await page.locator('body').innerText()); throw error }
+  finally { await close() }
+}, 60000)
+
 test('a company lists its contacts with one query per page and loads more by keyboard', async () => {
   const page = await open(), queries: { entity: string; where?: unknown }[] = []
   page.on('request', request => { if (new URL(request.url()).pathname === '/query') queries.push(request.postDataJSON()) })

@@ -8,6 +8,7 @@ import { entityCreatePage, entityDetailPage, related } from '../src/index'
 import type { Manifest } from '../src/check'
 import type { Capabilities } from '../src/gate'
 import type { ClientRequestInit } from '../src/client'
+import { createI18n } from '../src/i18n'
 
 const field = { type: 'text', required: false, readOnly: false, computed: false, userLink: false }
 const entities: Manifest['entities'] = {
@@ -139,4 +140,20 @@ test('leaving an untouched prefilled form asks nothing, and a foreign prefill is
   render(view(server().fetch, { create: true, prefill: { ...prefill, entity: 'parent' } }))
   expect(picker().value).toBe('')
   confirm.mockRestore()
+})
+
+test('card titles and columns follow the active language', async () => {
+  const typed: Manifest['entities'] = { parent: entities.parent, item: { displayField: 'starts', fields: {
+    starts: { ...field, type: 'datetime' }, seats: { ...field, type: 'int' }, paid: { ...field, type: 'bool' }, owner: entities.item.fields.owner } } }
+  const starts = '2026-07-01T10:00:00.000Z'
+  const api = vi.fn(async (url: string) => url === '/query' ? json({ data: [{ id: 'item-1', version: 1, starts, seats: 12345, paid: true, owner: 'p' }], next_cursor: null }) : json({ id: 'p', version: 1, name: 'Alpha' }))
+  const i18n = createI18n({ languages: ['en', 'cs'], profile: { language: 'cs' }, catalogs: Object.fromEntries(['en', 'cs'].map(language => [language, {
+    domain: { 'entity.item_one': 'item', 'entity.item_few': 'items', 'entity.item_many': 'items', 'entity.item_other': 'items' }, ui: {} }])) })
+  const route = { ...entityDetailPage('parent', { title: 'parents.detail', recordParam: 'parentId', layout: ['name', related('item', 'owner', ['seats', 'paid'], 'parents.items')] }), path: paths.detail, source: 'a', links: {} } as Manifest['routes'][number]
+  const manifest = [route, { ...routes[2], layout: ['starts'] }] as Manifest['routes']
+  render(h(ConsoleProvider, { caps: grants(typed), identity: { actorId: 'a', orgId: 'o' }, t: i18n.t, i18n, fetch: api }, h(PageView, { definition: route, route, routes: manifest, entities: typed, params: { parentId: 'p' }, search: {}, navigate })))
+  const date = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(starts))
+  expect(await screen.findByRole('button', { name: date })).toBeTruthy()
+  expect(screen.getByText(new Intl.NumberFormat('cs-CZ').format(12345).replace(/\s/g, ' '))).toBeTruthy()
+  expect(screen.getByText('Ano')).toBeTruthy()
 })

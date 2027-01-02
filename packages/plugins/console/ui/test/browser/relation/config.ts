@@ -15,6 +15,7 @@ export function relationFixture() {
     entities: {
       company: defineEntity({ fields: { name: { type: 'text', required: true }, restricted: { type: 'bool', default: false } },
         access: { admin: all, staff: { read: { where: { restricted: { eq: false } } }, create: 'deny', update: 'deny', delete: 'deny' }, guest: { read: 'allow', create: 'deny', update: 'deny', delete: 'deny' } } }),
+      booking: defineEntity({ fields: { title: { type: 'text', required: true }, starts: { type: 'datetime' }, seats: { type: 'int' }, price: { type: 'float' }, paid: { type: 'bool' }, notes: { type: 'text' } }, access: { admin: all, staff: all, guest: 'deny' } }),
       contact: defineEntity({ fields: { name: { type: 'text', required: true }, company: { type: 'ref', entity: 'company' },
         position: { type: 'text' }, email: { type: 'text' }, former_company: { type: 'ref', entity: 'company' } }, access: { admin: all, staff: all, guest: 'deny' } }),
     },
