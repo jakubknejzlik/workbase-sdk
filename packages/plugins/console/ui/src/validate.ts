@@ -48,6 +48,7 @@ export function requiredKeys(config: { entities: Schema }, manifest: Manifest, s
   for (const route of manifest.routes) {
     const file = resolve(sources?.root ?? '.', route.source)
     add('ui:' + route.title, at(file, route.title))
+    for (const view of route.views ?? []) add('ui:' + view.title, at(file, view.title))
     function walk(nodes: Node[]) {
       for (const node of nodes) if (typeof node !== 'string') {
         if ('title' in node && node.title) add('ui:' + node.title, at(file, node.title))

@@ -33,6 +33,19 @@
   - code or tests that match the generated SQL as text must expect the new
     quoting and spacing. (PR #512)
 
+### Added
+
+- V3 console: `entityListPage` accepts `filters` and `views`. Users filter a list
+  by `enum`, `ref`, `bool`, `datetime` and number fields, switch configured views
+  (including ones for the signed-in person and dates relative to today) and
+  remove applied filters. View, filters, search and sort live in the URL.
+  `check:ui` validates the declarations. Lists without them are unchanged and no
+  migration is needed. (#502)
+  - A `me` view is offered only to a role that can read its own `users` record.
+  - `/console/ui` exports the types `ViewDefinition` and `ViewCondition`,
+    `createClient` gains `linked`, and `client.list` and `useList` accept other
+    conditions and can count a filtered list.
+
 ## 0.8.0 — 2027-01-02
 
 Minor release of `@workbasehq/core`, `@workbasehq/plugins` and

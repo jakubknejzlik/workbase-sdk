@@ -117,5 +117,17 @@
   "nextPage": "Další stránka",
   "listRange": "{{start}}–{{end}} z {{total}}",
   "listScrollRegion": "Posuvné sloupce seznamu",
-  "listScrollHint": "Další sloupce zobrazíte vodorovným posunutím."
+  "listScrollHint": "Další sloupce zobrazíte vodorovným posunutím.",
+  "listFilters": "Filtry",
+  "listFilterApply": "Použít",
+  "listClearFilters": "Zrušit filtry",
+  "listActiveFilters": "Aktivní filtry",
+  "listRemoveFilter": "Odebrat filtr: {{field}}",
+  "listFrom": "Od",
+  "listTo": "Do",
+  "listMin": "Minimum",
+  "listMax": "Maximum",
+  "listAny": "Vše",
+  "listViews": "Pohledy",
+  "listAllRecords": "Vše"
 }

@@ -75,8 +75,9 @@ for verified-scope and cleanup integration.
 The V3 console (`@workbasehq/plugins/console/ui`) renders this pattern's page
 heading with its create button, search, table, sort icons and footer. The whole
 page reference is this pattern's; the sizes and tokens are written into the V3
-stylesheet. Filters, views, column choice, export and bulk actions are not part
-of it and leave no placeholder.
+stylesheet. Column choice, export and bulk actions are not part of it and leave
+no placeholder. Filters and configured views appear only on a list that declares
+them and follow [V3 list filters and views](v3-list-filters.md).
 
 Interaction flow: typing commits the search after a pause and returns to page 1;
 a column header goes ascending, descending, default; a page or page size change
