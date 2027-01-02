@@ -206,7 +206,9 @@ test('a role without read permission on contacts sees the company and no card', 
     expect(await page.getByRole('region').count()).toBe(0)
     expect(await visibleText(page)).not.toMatch(/Company contacts|Former contacts|Member/)
     expect(queries).toEqual([])
-    const refused = await session.request.post('/query', { headers: { Origin: origin, 'X-Organization-Id': 'org-a' }, data: { entity: 'contact', select: ['id'], where: { company: { eq: 'company-b' } }, limit: 25 } })
+    // APIRequestContext does not send Secure cookies over HTTP loopback, so the guest's session goes explicitly.
+    const cookie = (await session.cookies()).map(entry => entry.name + '=' + entry.value).join('; ')
+    const refused = await session.request.post('/query', { headers: { Cookie: cookie, Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'X-Organization-Id': 'org-a' }, data: { entity: 'contact', select: ['id'], where: { company: { eq: 'company-b' } }, limit: 25 } })
     expect(refused.status()).toBe(403)
   } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
   finally { await session.close() }
