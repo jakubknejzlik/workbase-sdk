@@ -26,6 +26,10 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
   - `ViewProps` gains an optional `location`, `client.list(...).load` accepts
     `page` and `limit`, and `/console/ui` exports `parseSearch`, which the
     generated routes now use.
+  - Code that calls `client.list(...).load` itself: without a `where` argument,
+    `sort` on a reference field that has a display field now orders by the displayed
+    label. 0.7.0 ordered by the stored identifier. Code that needs the identifier
+    order must send its own `/query` list request with `orderBy` and no `label`.
   - Code that calls `useList` itself: without a `where` argument it keeps returning
     the previous rows until the new ones arrive, and the result has a new required
     `stale: boolean` that is true meanwhile. A hand-written mock typed as the return
