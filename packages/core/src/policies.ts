@@ -57,7 +57,8 @@ export function validatePolicies(config: InstanceConfig) {
       visit(policy.where)
       storedPolicyFields(entity, policy.where)
       // Validate references separately: a string operand must not accept an unknown actor name as a literal.
-      if (Object.keys(policy.where).length) policySchema(entity, 0).parse(policy.where)
+      // `{}` matches every row; any other value, including an empty non-object, goes through the grammar.
+      if (Object.keys(policy.where).length || Object.getPrototypeOf(policy.where) !== Object.prototype) policySchema(entity, 0).parse(policy.where)
       if (policy.fields?.some((field: string) => !fieldsFor(config, entity).includes(field))) throw new Error(`Unknown policy field: ${entity}`)
     }
   }
