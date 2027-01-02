@@ -24,6 +24,10 @@
   another entity whose `ref` field points to the current record, with load more
   and a create form that has the reference filled in. The exported `Node` type has
   a new `related` member; code that switches over every node kind must handle it.
+- A Worker that has been idle answers its first request sooner. Access rules now
+  share one filter grammar instead of building it per rule, which dominated startup
+  of Instances with many entities, roles and relations. `console-model` and
+  `/query` reuse the query grammar between requests. Responses are unchanged.
 - `local:mail` adds an `accept_url` to a pending invitation message, so a second
   person can be invited and tried locally. An existing Instance gets it by passing
   its configuration in `scripts/local.ts`: `readLocalMail(env, email, config)`.

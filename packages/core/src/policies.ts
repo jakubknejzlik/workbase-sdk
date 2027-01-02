@@ -47,6 +47,8 @@ export function validatePolicies(config: InstanceConfig) {
   }
   const policies: (readonly [string, InstanceConfig['policies'][string]])[] = config.effectiveAccess ? config.effectiveAccess.entities.filter(rule => config.entities[rule.entity] && rule.decision === 'allow').map(rule => [rule.entity, { [rule.role]: { where: rule.where, fields: rule.fields ?? undefined } }] as const) : Object.entries(config.policies)
   if (config.effectiveAccess) policies.push(...config.effectiveAccess.actions.flatMap(action => action.conditions.filter(condition => 'when' in condition).map(condition => [action.entity, { [config.roles[0]]: { where: condition.when, fields: undefined } }] as const)))
+  // One grammar for every rule: it covers the whole relation graph, so building it per rule dominates startup.
+  const policySchema = filterSchema(config, false, 4, actorValue)
   for (const [entity, roles] of policies) {
     if (!Object.hasOwn(config.entities, entity)) throw new Error(`Unknown policy entity: ${entity}`)
     for (const [role, policy] of Object.entries(roles)) {
@@ -55,7 +57,7 @@ export function validatePolicies(config: InstanceConfig) {
       visit(policy.where)
       storedPolicyFields(entity, policy.where)
       // Validate references separately: a string operand must not accept an unknown actor name as a literal.
-      filterSchema(config, false, 4, actorValue)(entity, 0).parse(policy.where)
+      if (Object.keys(policy.where).length) policySchema(entity, 0).parse(policy.where)
       if (policy.fields?.some((field: string) => !fieldsFor(config, entity).includes(field))) throw new Error(`Unknown policy field: ${entity}`)
     }
   }
