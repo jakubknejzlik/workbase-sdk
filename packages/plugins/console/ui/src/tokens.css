@@ -151,10 +151,13 @@
   --wb-table-header-height: 45px;
   --wb-focus-width: 2px;
   --wb-focus-offset: 2px;
+  --wb-radius-control: 9px;
+  --wb-table-header-background: #f6f7fd;
   --wb-radius-small: calc(var(--wb-radius) - 2px);
 }
 
 .dark {
   --wb-row-foreground: var(--wb-foreground);
   --wb-row-border: var(--wb-border);
+  --wb-table-header-background: var(--wb-muted);
 }

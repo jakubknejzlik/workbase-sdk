@@ -207,7 +207,7 @@ test('generated wrappers bind the real renderer, manifest metadata, parameters a
   const wrapper = readFileSync(join(root, '.workbase-ui/routes/workers/$workerId/index.ts'), 'utf8')
   expect(view).toContain("from '@workbasehq/plugins/console/ui/react'")
   expect(wrapper).toContain('manifest.entities'); expect(wrapper).toContain('Route.useParams()'); expect(wrapper).toContain('Route.useSearch()')
-  expect(wrapper).toContain('parseParams(definition.search, search)'); expect(wrapper).toContain('parseParams(definition.params, params)')
+  expect(wrapper).toContain('parseSearch(definition, search)'); expect(wrapper).toContain('parseParams(definition.params, params)')
   expect(wrapper).toContain('ui/-slots.ts'); expect(view).not.toContain('Placeholder')
 })
 
