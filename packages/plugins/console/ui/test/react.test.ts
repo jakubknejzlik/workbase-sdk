@@ -123,7 +123,7 @@ test('create keeps one idempotency key through retry; cancel/back confirm dirty 
   fireEvent.click(screen.getByText('sdk:cancel')); expect(navigate).toHaveBeenCalledWith('/items/x')
   cleanup(); navigate.mockReset()
   render(view(async () => json(row))); await screen.findByText('Server')
-  fireEvent.click(screen.getByText('sdk:back')); expect(navigate).toHaveBeenCalledWith('/items')
+  fireEvent.click(screen.getByRole('button', { name: 'sdk:back' })); expect(navigate).toHaveBeenCalledWith('/items')
 })
 test('recursive structures, injected titles, slots, and explicit unsupported field/ref', async () => {
   const layout: Node[] = [{ kind: 'tabs', title: 'layout.tabs', children: [{ kind: 'tab', children: [{ kind: 'columns', children: [{ kind: 'row', children: [{ kind: 'section', children: ['name', 'extra'] }] }] }] }] }]
@@ -412,11 +412,11 @@ test.each([['en', 'At least 1 items', '2 items'], ['cs', 'Alespoň 1 items', '2 
 test('a list page has no link to itself, while a list bound on another path keeps it', async () => {
   const empty = async () => json({ data: [], next_cursor: null })
   render(view(empty, 'list'))
-  await screen.findByText('sdk:empty'); expect(screen.queryByText('sdk:back')).toBeNull()
+  await screen.findByText('sdk:empty'); expect(screen.queryByRole('button', { name: 'sdk:back' })).toBeNull()
   cleanup()
   const definition = { ...route('list', []), path: '/items/recent' }
   render(h(ConsoleProvider, { caps: grants({ probe: meta }), identity: { actorId: 'a', orgId: 'one' }, t, fetch: empty }, h(PageView, { definition, route: definition, entities: { probe: meta }, params: {}, search: {}, navigate })))
-  fireEvent.click(screen.getByText('sdk:back')); expect(navigate).toHaveBeenCalledWith('/items')
+  const back = screen.getByRole('button', { name: 'sdk:back' }); expect(back.nextElementSibling?.tagName).toBe('H1'); expect(back.textContent).toBe(''); fireEvent.click(back); expect(navigate).toHaveBeenCalledWith('/items')
 })
 test('a total that does not fit is dropped without giving up the labels on the list query', async () => {
   const requests: { labels?: string[]; includeTotal?: boolean }[] = []

@@ -397,7 +397,12 @@ export function PageView(input: ViewProps) {
   const id = binding?.bind.id && String(props.params[binding.bind.id.name] ?? props.search[binding.bind.id.name] ?? '')
   const back = path(route.links.list)
   const content = definition.kind === 'customPage' ? h(definition.component!) : !metadata ? h('div', null, ...definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, { ...runtime, slots: props.slots ?? runtime.slots, metadata: { displayField: '', fields: {} }, entity: '', record: {} })))) : definition.mode === 'list' ? h(ListView, { props, metadata }) : definition.mode === 'create' ? h(Form, { props, metadata, initial: {} }) : id ? h(RecordView, { key: definition.entity + ':' + id, props, metadata, id }) : h('p', { role: 'alert' }, translate('sdk:notFound'))
-  return h('main', { className: 'wb-ui wb-page' }, h('h1', null, translate('ui:' + definition.title)), back && back !== route.path && !['create', 'edit'].includes(definition.mode ?? '') && h('button', { className: 'wb-control', onClick: () => props.navigate(back) }, translate('sdk:back')), content)
+  const heading = h('h1', null, translate('ui:' + definition.title))
+  const showBack = back && back !== route.path && !['create', 'edit'].includes(definition.mode ?? '')
+  return h('main', { className: 'wb-ui wb-page' }, showBack ? h('div', { className: 'wb-page-heading' },
+    h('button', { className: 'wb-control wb-back', type: 'button', 'aria-label': translate('sdk:back'), title: translate('sdk:back'), onClick: () => props.navigate(back) },
+      h('svg', { 'aria-hidden': true, viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: 'm12 19-7-7 7-7M19 12H5' }))),
+    heading) : heading, content)
 }
 /** Generated wrappers run inside TanStack Router; browser back also guards drafts. */
 export function RouteView(props: Omit<ViewProps, 'navigate' | 'onDirty' | 'prefill'>) {

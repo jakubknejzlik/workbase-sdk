@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- V3 console: **Back** on a detail is an arrow next to the page title instead of a
+  separate button above the panel. Its accessible name is unchanged.
 - V3 console: shows `datetime`, `int`, `float` and `bool` values in the format
   of the active language, edits `datetime` in the browser's time zone, uses a
   checkbox for `bool` and a multi-line input for long `text`, and no longer
