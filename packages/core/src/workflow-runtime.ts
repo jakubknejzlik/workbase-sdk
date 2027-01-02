@@ -1,4 +1,5 @@
 import { outboxInsert } from './execution/outbox'
+import { hasAuditHistory } from './operational-history'
 import { kernelFor } from './kernel/registry'
 import { z } from 'zod'
 import type { InstanceConfig } from './config'
@@ -110,7 +111,7 @@ export class D1WorkflowRuntime implements WorkflowRuntime {
   }
   private audit(scope: Scope, id: string, code: string, stepId?: string, errorCode?: string): GuardedStatement {
     const event = makeEvent(this.config, scope, code, 'workflows', id, {}, {}, { run_id: id, ...(stepId ? { step_id: stepId } : {}), ...(errorCode ? { code: errorCode } : {}) })
-    return outboxInsert(event)
+    return outboxInsert(event, hasAuditHistory(this.config))
   }
   // Snapshot budgets before the fenced commit; a stolen lease rolls back both
   // the transition and its audit event. Keep the Queue envelope identical to D1.
@@ -120,7 +121,7 @@ export class D1WorkflowRuntime implements WorkflowRuntime {
     const stepId = event.details?.step_id
     const counts = await this.env.DB.prepare(`SELECT coalesce(sum(attempts),0) AS attempts,coalesce(sum(compensation_attempts),0) AS compensation_attempts FROM workflow_steps WHERE run_id=? AND (? IS NULL OR step_id=?)`)
       .bind(id, stepId ?? null, stepId ?? null).first<{ attempts: number; compensation_attempts: number }>()
-    return outboxInsert({ ...event, details: { ...event.details, state: status, ...counts } })
+    return outboxInsert({ ...event, details: { ...event.details, state: status, ...counts } }, hasAuditHistory(this.config))
   }
 
   private scope(run: Run): Scope {

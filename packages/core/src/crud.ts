@@ -18,6 +18,7 @@ import { kernelFor } from './kernel/registry'
 import { bodyValidator, type InstanceConfig, type Operation } from './config'
 import type { App, AppContext, RuntimeEnv, Scope } from './types'
 import { ApiError } from './errors'
+import { hasAuditHistory, pendingHistory } from './operational-history'
 import { makeEvent, type AuditEvent } from './events'
 import { publishCommittedEvents } from './event-delivery'
 import { quote } from './migrations/schema'
@@ -54,7 +55,9 @@ export function crudRoutes(app: App, config: InstanceConfig, env: RuntimeEnv) {
     const plan = enforcePlan(kernel, scope, { rules: [{ name: 'crud_write', statements: [{ ...statement, expectRows: 1 }] }], event: { entity: name, entityId: '', operation: 'crud' }, result: { status: 200, body: {} } })
     const sql = compile({ runId: crypto.randomUUID(), rules: plan.rules })
     const cleanup = sql.pop()!
-    try { await env.DB.batch([...sql.map(s => env.DB.prepare(s.sql).bind(...(s.bindings ?? []))), env.DB.prepare('INSERT INTO audit_outbox (event_id,organization_id,payload,created_at) VALUES (?,?,?,?)').bind(event.event_id, event.organization_id, JSON.stringify(event), event.occurred_at), ...tail, env.DB.prepare(cleanup.sql).bind(...(cleanup.bindings ?? []))]) }
+    const history = hasAuditHistory(config)
+    const outboxSql = `INSERT INTO audit_outbox (event_id,organization_id,payload,created_at${history ? ',operational_history' : ''}) VALUES (?,?,?,?${history ? `,${pendingHistory('audit_outbox')}` : ''})`
+    try { await env.DB.batch([...sql.map(s => env.DB.prepare(s.sql).bind(...(s.bindings ?? []))), env.DB.prepare(outboxSql).bind(event.event_id, event.organization_id, JSON.stringify(event), event.occurred_at), ...tail, env.DB.prepare(cleanup.sql).bind(...(cleanup.bindings ?? []))]) }
     catch (error) {
       if (/CHECK constraint failed: policy_ok\s*=\s*1/i.test(String(error))) throw new ApiError(403, 'policy_violation')
       if (/CHECK constraint failed: actor_ok\s*=\s*1/i.test(String(error))) throw new ApiError(403, 'field_forbidden')

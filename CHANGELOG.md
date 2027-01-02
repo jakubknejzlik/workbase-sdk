@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The SDK statements that write `webhook_deliveries`, `audit_outbox`,
+  `email_outbox` and `_ops_relay_run` now add the `operational_history` entry
+  themselves when the matching database trigger is missing. While the triggers
+  exist they keep writing it, so nothing is duplicated. History entries and the
+  operations API are unchanged, and no migration is needed. The exported
+  `outboxStatement` takes an optional fourth argument, the instance config; pass
+  it so that the new audit row keeps its history once the triggers are removed.
 - V3 console: **Back** on a detail is an arrow next to the page title instead of a
   separate button above the panel. Its accessible name is unchanged.
 

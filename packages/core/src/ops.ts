@@ -1,4 +1,5 @@
 import { queryMetrics } from './query/observability'
+import { relayInsertHistory, relayUpdateHistory } from './operational-history'
 import type { RuntimeEnv } from './types'
 import { outboxStats } from './audit'
 import { schemaStatus } from './schema-compatibility'
@@ -10,7 +11,7 @@ export async function relayMetrics(env: RuntimeEnv, now = Date.now()) {
   return { backlog: stats.backlog, oldestAgeSeconds: stats.oldest_undelivered_age_seconds, failed: (failures?.failed ?? 0) + (errors?.failed ?? 0) }
 }
 export async function recordRelayRun(env: RuntimeEnv, metrics: Awaited<ReturnType<typeof relayMetrics>> & { delivered: number; webhookDelivered: number; errors: number }) {
-  await env.DB.prepare('INSERT INTO _ops_relay_run (id,ts,backlog,oldest_age_seconds,failed,delivered,webhook_delivered,errors) VALUES (1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ts=excluded.ts,backlog=excluded.backlog,oldest_age_seconds=excluded.oldest_age_seconds,failed=excluded.failed,delivered=excluded.delivered,webhook_delivered=excluded.webhook_delivered,errors=excluded.errors')
+  await env.DB.prepare(`INSERT INTO _ops_relay_run (id,ts,backlog,oldest_age_seconds,failed,delivered,webhook_delivered,errors,operational_history) VALUES (1,?1,?2,?3,?4,?5,?6,?7,${relayInsertHistory}) ON CONFLICT(id) DO UPDATE SET ts=excluded.ts,backlog=excluded.backlog,oldest_age_seconds=excluded.oldest_age_seconds,failed=excluded.failed,delivered=excluded.delivered,webhook_delivered=excluded.webhook_delivered,errors=excluded.errors,operational_history=${relayUpdateHistory}`)
     .bind(new Date().toISOString(), metrics.backlog, metrics.oldestAgeSeconds, metrics.failed, metrics.delivered, metrics.webhookDelivered, metrics.errors).run()
 }
 async function lastRelayRun(env: RuntimeEnv) {

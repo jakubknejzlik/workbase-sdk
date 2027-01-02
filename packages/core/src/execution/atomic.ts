@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { ApiError } from '../errors'
 import { makeEvent } from '../audit-event'
 import { outboxInsert } from './outbox'
+import { hasAuditHistory } from '../operational-history'
 import { requestHash } from '../idempotency'
 import { infrastructure, authorizeAtomic } from './context'
 import { memberManagementMode } from '../organizations'
@@ -59,7 +60,7 @@ export async function executeAtomic<S extends z.ZodType>(operation: AtomicOperat
     const event = makeEvent(config, scope, plan.event.operation, plan.event.entity, plan.event.entityId, plan.event.before, plan.event.after, plan.event.details)
     const response = policyIdentity ? receiptExpression(config, plan.rules, runId, plan.result, policyIdentity) : { sql: '?', bindings: [JSON.stringify(plan.result)] }
     const submission: StorePlan = { runId, rules: [...plan.rules,
-      { name: 'audit_outbox', statements: [outboxInsert(event, { sql: 'NOT EXISTS (SELECT 1 FROM atomic_assert WHERE run_id=? AND ok<>1)', bindings: [runId] })] },
+      { name: 'audit_outbox', statements: [outboxInsert(event, hasAuditHistory(config), { sql: 'NOT EXISTS (SELECT 1 FROM atomic_assert WHERE run_id=? AND ok<>1)', bindings: [runId] })] },
       ...(key ? [{ name: 'idempotency_key', statements: [{ sql: `INSERT INTO idempotency_keys (organization_id,key,command,response_json,request_hash) SELECT ?,?,?,${response.sql},? WHERE changes()=1`, bindings: [scope.organizationId, key, operation.name, ...(response.bindings ?? []), hash!], expectRows: 1 as const }] }] : []),
     ] }
     // Validate for every adapter, including capability markers and SQL shape.
