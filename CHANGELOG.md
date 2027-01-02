@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.6.2 — 2027-01-02
+
+- Page header buttons are larger than the reference on mobile (PR #486)
+
 ## 0.6.1 — 2027-01-02
 
 - Final parity differences: checkbox border, filter panel, mobile toolbar text, list error state (PR #478)
