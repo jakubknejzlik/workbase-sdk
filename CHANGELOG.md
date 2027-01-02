@@ -20,8 +20,11 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
   (PR #516)
 - Declared `enum`, `bool`, `min` and entity `checks` are now enforced by the SDK on
   the stored rows of every SDK write (CRUD, imports, data MCP, commands, record
-  actions, workflows, local seed), in the same D1 batch as the write. A refusal is
-  `409 constraint_conflict` with `detail: { entity, rule }`. New read-only
+  actions, workflows, local seed), in the same D1 batch as the write. A refusal by
+  this SDK check is `409 constraint_conflict` with `detail: { entity, rule }`. While
+  a database `CHECK` exists, it refuses first and the response has no `detail`. CRUD
+  input validation still answers `400 validation_error` for a single invalid value.
+  New read-only
   `findEntityRuleViolations(db, config)` lists stored rows that break a rule.
   Database `CHECK` constraints are unchanged. In a table that has no such `CHECK`, a
   stored row that already breaks a rule now refuses every SDK update until it is
@@ -30,9 +33,8 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
   execution-owned `ruleGuard` property; a plan that supplies it is refused. See
   [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write). (PR #510)
 - Entity tables, columns and indexes are generated with
-  ts-query 0.21.0 (was 0.16.1). The public API does not change,
-  and neither do `schema.lock.json`, released migrations or triggers. Generated
-  SQL differs in three ways:
+  ts-query 0.21.0 (was 0.16.1). `schema.lock.json`, released migrations and
+  triggers do not change. Generated SQL differs in three ways:
   - names are quoted with backticks;
   - `id` of an entity table is `NOT NULL`. Existing tables keep their nullable
     `id`: they are not reported as drifted and need no rebuild. When a table is
@@ -40,9 +42,28 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
     hand-written SQL) makes the migration fail without changing data;
   - code or tests that match the generated SQL as text must expect the new
     quoting and spacing. (PR #512)
+- The ts-query update also changes the exported `Fn.dateDiff(unit, start, end)` on
+  SQLite/D1 (PR #512):
+  - for `year`, `hour`, `minute` and `second`, 0.8.0 returned the start year minus
+    the end year. The result is now end minus start in the requested unit;
+  - `week` and `quarter` gave the same wrong result and now throw
+    `Invalid DATEDIFF unit`;
+  - a `computed` field built with any of these units was accepted by 0.8.0 and is now
+    refused when the configuration loads. `day` and `month` were already refused. To
+    keep the previous result of such a field, write the year subtraction explicitly:
+    `Fn.subtract(Fn.year('start'), Fn.year('end'))`.
+- `renderColumn` and `renderTable` from `@workbasehq/core/migrations/schema` accept
+  only the SQL that entity fields produce: types `TEXT`, `INTEGER` and `REAL`, literal
+  defaults, and `IN`, minimum and (tables only) two-column `CHECK` conditions. Other
+  values in a hand-built `ColumnSpec`, such as `CURRENT_TIMESTAMP`, `BLOB` or a custom `CHECK`
+  expression, now throw. Write that SQL directly in a migration. Entity definitions
+  are not affected. (PR #512)
 
 ### Added
 
+- From ts-query 0.21.0: `Q` gains `createIndex`, `dropIndex`, `truncateTable` and
+  `show*` schema queries, and `Cond.like`, `notLike`, `ilike` and `notIlike` accept an
+  `escape` option. (PR #512)
 - V3 console: `entityListPage` accepts `filters` and `views`. Users filter a list
   by `enum`, `ref`, `bool`, `datetime` and number fields, switch configured views
   (including ones for the signed-in person and dates relative to today) and
