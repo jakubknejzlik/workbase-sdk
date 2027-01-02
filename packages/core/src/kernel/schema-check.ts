@@ -23,7 +23,8 @@ export async function checkEntityConstraints(db: D1Database, config: Pick<Instan
         const definition = constraintTriggers(physicalTable(table, entity), constraint, physicalTables(config))
         for (const object of definition.setup ?? []) {
           const stored = await db.prepare('SELECT sql FROM sqlite_schema WHERE type=? AND name=?').bind('table', object.name).first<{ sql: string }>()
-          if (stored?.sql !== object.sql.replace(/;$/, '')) throw new Error(`Schema drift: missing or changed ref immutable constraint ${table}.${constraint.name}`)
+          // Existing databases hold the released quoting of this table.
+          if (!stored || !sameDDL(stored.sql, object.sql)) throw new Error(`Schema drift: missing or changed ref immutable constraint ${table}.${constraint.name}`)
         }
         for (const trigger of definition.triggers) {
           const definition = await db.prepare('SELECT sql FROM sqlite_schema WHERE type=? AND name=?').bind('trigger', trigger.name).first<{ sql: string }>()

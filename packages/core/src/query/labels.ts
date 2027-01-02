@@ -112,3 +112,6 @@ export function labelDependencies(config: Pick<InstanceConfig, 'entities'>, enti
   visit(entity)
   return [...result.values()]
 }
+
+/** For other core modules that build statements. */
+export { Q }

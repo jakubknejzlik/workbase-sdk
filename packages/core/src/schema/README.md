@@ -568,7 +568,7 @@ Lock v3 records the typed declaration and physical FK dependency, from which the
 four named trigger definitions are deterministically derived. Generated bundles
 and live schema verification include their exact definitions. Old v1/v2 and
 unique-only v3 locks retain their byte contract. Adding equality emits a read-only
-data preflight using an SDK-owned CHECK guard before installing triggers. Bad
+data preflight using an SDK-owned NOT NULL guard before installing triggers. Bad
 existing data fails migration validation without changing records; preview shows
 the exact failing guard and constraint identity. Removing equality drops all four
 triggers, including both reverse guards. Renames in a constrained graph and schema

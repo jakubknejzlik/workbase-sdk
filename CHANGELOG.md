@@ -2,8 +2,35 @@
 
 ## Unreleased
 
+### Added
+
+- `@workbasehq/core/migrations/write`: write a plugin migration with ts-query
+  builders. `writeMigration` creates a module with fixed SQL text, so a later
+  ts-query upgrade cannot change the checksum of a released migration. See
+  [plugin migrations](docs/sdk/plugin-migrations.md).
+- V3 console: `entityListPage` accepts `filters` and `views`. Users filter a list
+  by `enum`, `ref`, `bool`, `datetime` and number fields, switch configured views
+  (including ones for the signed-in person and dates relative to today) and
+  remove applied filters. View, filters, search and sort live in the URL.
+  `check:ui` validates the declarations. Lists without them are unchanged and no
+  migration is needed. (#502)
+  - A `me` view is offered only to a role that can read its own `users` record.
+  - `/console/ui` exports the types `ViewDefinition` and `ViewCondition`,
+    `createClient` gains `linked`, and `client.list` and `useList` accept other
+    conditions and can count a filtered list.
+
 ### Changed
 
+- The remaining generated migration SQL (table rebuilds, the model B migration
+  and constraint migrations) is written by ts-query. Released migrations and
+  their checksums do not change.
+  - Migration guards stop with `NOT NULL constraint failed: <guard
+    table>.<reason>` instead of `CHECK constraint failed: <reason>`. The reason,
+    `SQLITE_CONSTRAINT`, the rollback and the configuration MCP diagnostics are
+    unchanged. The extended SQLite code is now `SQLITE_CONSTRAINT_NOTNULL`. Code
+    that matches the old message must match the new one.
+  - A generated but unreleased domain migration that adds a ref equality or ref
+    immutability constraint differs from the new output. Generate it again.
 - `ref_equality` and `ref_immutable` are now also enforced by the SDK, in the same
   D1 batch as the write and on the same write paths as the field rules below. The
   database triggers and snapshot table are unchanged, and so are
@@ -32,19 +59,6 @@
     hand-written SQL) makes the migration fail without changing data;
   - code or tests that match the generated SQL as text must expect the new
     quoting and spacing. (PR #512)
-
-### Added
-
-- V3 console: `entityListPage` accepts `filters` and `views`. Users filter a list
-  by `enum`, `ref`, `bool`, `datetime` and number fields, switch configured views
-  (including ones for the signed-in person and dates relative to today) and
-  remove applied filters. View, filters, search and sort live in the URL.
-  `check:ui` validates the declarations. Lists without them are unchanged and no
-  migration is needed. (#502)
-  - A `me` view is offered only to a role that can read its own `users` record.
-  - `/console/ui` exports the types `ViewDefinition` and `ViewCondition`,
-    `createClient` gains `linked`, and `client.list` and `useList` accept other
-    conditions and can count a filtered list.
 
 ## 0.8.0 — 2027-01-02
 

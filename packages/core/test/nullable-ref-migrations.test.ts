@@ -291,7 +291,7 @@ it.each([
   await apply(env.DB, initialSchema(baseline)); await seed(env.DB)
   await env.DB.exec(extra.replaceAll('\n', ' '))
   const before = await people(env.DB)
-  await expect(apply(env.DB, plan(baseline, withRef()).sql)).rejects.toThrow(/CHECK/)
+  await expect(apply(env.DB, plan(baseline, withRef()).sql)).rejects.toThrow(/NOT NULL constraint failed: workbase_rebuild_people_2_guard\.rebuild_requires_review_people_[a-z_]+: SQLITE_CONSTRAINT/)
   expect(await people(env.DB)).toEqual(before)
   expect(await env.DB.prepare('SELECT count(*) n FROM notes').first('n')).toBe(1)
 })

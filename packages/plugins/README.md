@@ -12,3 +12,6 @@ This is not a sandbox. Extraction first loads config through the SDK's static
 loader and validates the UI import graph, then evaluates UI data with browser
 components stubbed only in the extraction server. The app build uses the real
 components. Unresolved or unclassified imports are rejected.
+
+To add tables or indexes from your own plugin, see
+[plugin migrations](../../docs/sdk/plugin-migrations.md).

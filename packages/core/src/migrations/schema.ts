@@ -7,7 +7,7 @@ import { betterAuthSchema } from './better-auth-schema'
 import { emailDeliverySchema } from './email-delivery-schema'
 import { CORE_VERSION, type Field, type InstanceConfig } from '../config'
 import { usesSdkBaseline } from './reset-era'
-import { checkName, columnSQL, createIndexSQL, createTableSQL, dropIndexSQL } from './ddl'
+import { checkName, columnSQL, createGuardSQL, createIndexSQL, createSnapshotSQL, createTableSQL, dropIndexSQL, dropTableSQL, guardSQL } from './ddl'
 export function quote(name: string) {
   return `"${checkName(name)}"`
 }
@@ -150,11 +150,11 @@ export function refEqualityDefinition(table: TableSpec, constraint: RefEqualityC
     // distinct single-word role suffix keeps the global trigger names injective.
     { name: `${token}_replace`, sql: `CREATE TRIGGER ${quote(`${token}_replace`)} AFTER INSERT ON ${parent} WHEN ${reverseMismatch('NEW')} BEGIN ${immutableChecks}${immutableChecks ? ' ' : ''}${abort} END;` },
   ]
-  // CHECK preflight reads existing data without touching domain or audit rows.
-  const guard = quote(`${token}_guard`)
-  const preflight = `CREATE TABLE ${guard} ("valid" INTEGER CONSTRAINT ${quote(token)} CHECK ("valid" = 1));
-INSERT INTO ${guard} SELECT 0 FROM ${source} AS source WHERE ${mismatch('source')} LIMIT 1;
-DROP TABLE ${guard};`
+  // The guard preflight reads existing data without touching domain or audit rows.
+  const guard = `${token}_guard`
+  const preflight = [createGuardSQL(guard, [token]),
+    guardSQL(guard, [[token, `NOT EXISTS (SELECT 1 FROM ${source} AS source WHERE ${mismatch('source')})`]]),
+    dropTableSQL(guard)].join('\n')
   return { token, target, triggers, preflight }
 }
 /** Guard actual writes. BEFORE INSERT snapshots conflicting referenced identities;
@@ -169,7 +169,7 @@ export function refImmutableDefinition(table: TableSpec, constraint: RefImmutabl
   const field = quote(constraint.field), hop = quote(constraint.referencedBy.field)
   const guardName = `${token}_snapshot`, guard = quote(guardName)
   const referenced = (row: string) => `EXISTS (SELECT 1 FROM ${source} AS referrer WHERE referrer."organization_id" = ${row}."organization_id" AND referrer.${hop} = ${row}."id")`
-  const setup = [{ name: guardName, sql: `CREATE TABLE ${guard} ("id" TEXT PRIMARY KEY, "organization_id" TEXT NOT NULL, "value" TEXT);` }]
+  const setup = [{ name: guardName, sql: createSnapshotSQL(guardName) }]
   // Match SQLite UNIQUE semantics: NULLs do not conflict, and partial keys only
   // collide when both stored and proposed rows satisfy the declared predicate.
   const conflicts = [`previous."id" = NEW."id"`, ...table.constraints?.filter((c): c is UniqueConstraint => c.kind === 'unique').map(c => `(${['organization_id', ...c.fields].map(f => `previous.${quote(f)} = NEW.${quote(f)}`).join(' AND ')}${c.where ? ` AND previous.${quote(c.where.field)} = ${literal(c.where.value)} AND NEW.${quote(c.where.field)} = ${literal(c.where.value)}` : ''})`) ?? []].join(' OR ')
@@ -195,5 +195,5 @@ export function renderConstraintTriggers(tables: readonly TableSpec[]) {
 }
 export function dropConstraint(table: TableSpec, constraint: EntityConstraint) {
   return constraint.kind === 'unique' ? dropIndexSQL(uniqueIndexName(table.name, constraint.name))
-    : [...constraintTriggers(table, constraint).triggers.map(t => `DROP TRIGGER ${quote(t.name)};`), ...constraintTriggers(table, constraint).setup?.map(t => `DROP TABLE ${quote(t.name)};`) ?? []].join('\n')
+    : [...constraintTriggers(table, constraint).triggers.map(t => `DROP TRIGGER ${quote(t.name)};`), ...constraintTriggers(table, constraint).setup?.map(t => dropTableSQL(t.name)) ?? []].join('\n')
 }

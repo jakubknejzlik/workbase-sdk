@@ -18,15 +18,16 @@ type RebuildPart = typeof rebuildParts[number]
 type RebuildBlock = { entity?: string; part?: RebuildPart }
 const rebuildName = new RegExp(`^rebuild_requires_review_([a-z0-9_]+?)_(${rebuildParts.join('|')})$`)
 export function rebuildBlock(message: string, entities: readonly string[]): RebuildBlock | undefined {
-  // SQLite supplies one name after CHECK; Wrangler adds its fixed error code.
-  // Strip only terminal styling, never arbitrary text after the name.
-  const reported = message.match(/CHECK constraint failed: ([^\r\n]*)/)?.[1]
+  // SQLite supplies one name: the NOT NULL column of an SDK guard table, or the
+  // CHECK name of an already released migration. Wrangler adds its fixed error
+  // code. Strip only terminal styling, never arbitrary text after the name.
+  const reported = message.match(/(?:CHECK constraint failed: |NOT NULL constraint failed: workbase_(?:rebuild_[a-z0-9_]+|model_b_)guard\.)([^\r\n]*)/)?.[1]
   if (reported === undefined) {
     // A bare guard-like RAISE is not a constraint name. It may only select the
     // generic literal, and cannot attribute a part or entity.
     return /^rebuild_requires_review(?:_|$)/.test(message) ? {} : undefined
   }
-  const token = reported.replace(/\x1b\[[0-9;]*m/g, '').replace(/: SQLITE_CONSTRAINT(?: \(extended: SQLITE_CONSTRAINT_CHECK\))?$/, '').trim()
+  const token = reported.replace(/\x1b\[[0-9;]*m/g, '').replace(/: SQLITE_CONSTRAINT(?: \(extended: SQLITE_CONSTRAINT_(?:CHECK|NOTNULL)\))?$/, '').trim()
   if (token === 'rebuild_requires_review') return {}
   if (!token.startsWith('rebuild_requires_review_')) return undefined
   const detail = rebuildName.exec(token)

@@ -4,6 +4,8 @@ import type { PluginMigration } from '../kernel/plugin'
 import { accountRoleValue } from '../account-provisioning'
 import { MigrationDiagnostic } from './diagnostics'
 import { literal } from './schema'
+import { createGuardSQL, createTableAsSQL, dropTableSQL, guardSQL } from './ddl'
+import { Q } from '../query/labels'
 
 // Identifiers originate in the live SQLite catalog, including plugin-owned names.
 const identifier = (name: string) => `"${name.replaceAll('"', '""')}"`
@@ -118,7 +120,8 @@ export function coreMigrations(config?: InstanceConfig): readonly PluginMigratio
   return [{ name: '001_model_b', sql: '-- Model B v1: preserve live role tables; backfill configured users accounts', async statements(db) {
     const statements = await backfill(db, config)
     const witnesses: string[] = []
-    const guard = 'workbase_model_b_guard'
+    const guard = 'workbase_model_b_guard', reason = 'rebuild_requires_review'
+    const stopUnless = (condition: string) => guardSQL(guard, [[reason, condition]])
     for (const table of ['memberships', 'invitations', 'access_tokens']) {
       const master = await db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name=${literal(table)}`).first<{ sql: string }>()
       if (!master) continue
@@ -127,20 +130,21 @@ export function coreMigrations(config?: InstanceConfig): readonly PluginMigratio
       const incoming = incomingActions(table)
       const { results: referencing } = await db.prepare(`${incoming} ORDER BY s.name`).all<{ name: string }>()
       if (referencing.length) throw new MigrationDiagnostic({ code: 'migration_blocked', reason: 'incoming_foreign_key_actions', table, referencingTables: referencing.map(row => row.name) })
-      witnesses.push(`INSERT INTO ${guard} (ok) SELECT NOT EXISTS (${incoming})`)
+      witnesses.push(stopUnless(`NOT EXISTS (${incoming})`))
       const { results: columns } = await db.prepare(`SELECT name FROM pragma_table_info(${literal(table)})`).all<{ name: string }>()
       const { results: objects } = await db.prepare(`SELECT sql FROM sqlite_master WHERE tbl_name=${literal(table)} AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY type,name`).all<{ sql: string }>()
-      witnesses.push(`INSERT INTO ${guard} (ok) SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name=${literal(table)} AND sql=${literal(master.sql)}) AND (SELECT json_group_array(sql) FROM (SELECT sql FROM sqlite_master WHERE tbl_name=${literal(table)} AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY type,name))=${literal(JSON.stringify(objects.map(object => object.sql)))}`)
+      witnesses.push(stopUnless(`EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name=${literal(table)} AND sql=${literal(master.sql)}) AND (SELECT json_group_array(sql) FROM (SELECT sql FROM sqlite_master WHERE tbl_name=${literal(table)} AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY type,name))=${literal(JSON.stringify(objects.map(object => object.sql)))}`))
       const fields = columns.map(column => identifier(column.name)).join(',')
-      const rows = identifier(`workbase_model_b_${table}_rows`)
-      statements.push(`CREATE TABLE ${rows} AS SELECT ${fields} FROM ${identifier(table)}`, `DROP TABLE ${identifier(table)}`, sql,
-        `INSERT INTO ${identifier(table)} (${fields}) SELECT ${fields} FROM ${rows}`, ...objects.map(object => object.sql), `DROP TABLE ${rows}`)
+      // SELECT * keeps plugin-owned column names, which builders may not accept.
+      const rows = `workbase_model_b_${table}_rows`
+      statements.push(createTableAsSQL(rows, Q.select().from(table)), dropTableSQL(table), sql,
+        `INSERT INTO ${identifier(table)} (${fields}) SELECT ${fields} FROM ${identifier(rows)}`, ...objects.map(object => object.sql), dropTableSQL(rows))
     }
     if (!statements.length) return []
     // Like rebuild.ts: defer the graph, guard the final FK check in SQL, clean up
     // before the ledger receipt. Failure rolls back DDL, rows and receipt together.
-    const accounts = config?.account?.entity === 'users' ? [`INSERT INTO ${guard} (ok) SELECT NOT EXISTS (SELECT user_id FROM memberships GROUP BY user_id HAVING count(DISTINCT organization_id)>1) AND NOT EXISTS (SELECT 1 FROM memberships m WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id=m.user_id AND u.organization_id=m.organization_id))`] : []
-    return [`CREATE TABLE ${guard} (ok INTEGER CONSTRAINT rebuild_requires_review CHECK (ok = 1))`, 'PRAGMA defer_foreign_keys = ON', ...witnesses, ...statements, ...accounts,
-      `INSERT INTO ${guard} (ok) SELECT NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check)`, `DROP TABLE ${guard}`, 'PRAGMA defer_foreign_keys = OFF']
+    const accounts = config?.account?.entity === 'users' ? [stopUnless('NOT EXISTS (SELECT user_id FROM memberships GROUP BY user_id HAVING count(DISTINCT organization_id)>1) AND NOT EXISTS (SELECT 1 FROM memberships m WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id=m.user_id AND u.organization_id=m.organization_id))')] : []
+    return [createGuardSQL(guard, [reason]), 'PRAGMA defer_foreign_keys = ON', ...witnesses, ...statements, ...accounts,
+      stopUnless('NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check)'), dropTableSQL(guard), 'PRAGMA defer_foreign_keys = OFF']
   } }, modelBOperationalEvidenceMigration]
 }

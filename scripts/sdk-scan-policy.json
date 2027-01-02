@@ -651,7 +651,7 @@
     {
       "pathDigest": "616e9a931a0c7bea02752f9e4b81381f577c1cdd03da8446ff2678f5303fe79c",
       "lineDigest": "2adab90302c748f9878f63eaf7007d68d33001bf8ba9681e44593b4cac7dc5ef",
-      "lineNumber": 57,
+      "lineNumber": 58,
       "reason": "Required public npm dependency/import; exact package identity, not an owner deployment."
     },
     {
