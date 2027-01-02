@@ -1,4 +1,4 @@
-type Measured = { textContent: string | null; children: ArrayLike<Measured>; getBoundingClientRect(): { x: number; width: number; height: number } }
+type Measured = { textContent: string | null; children: ArrayLike<Measured>; clientWidth: number; getBoundingClientRect(): { x: number; width: number; height: number } }
 declare const document: { documentElement: { scrollWidth: number }; querySelector(selector: string): Measured | null; querySelectorAll(selector: string): ArrayLike<Measured> }
 declare const window: { innerWidth: number }
 declare function getComputedStyle(element: Measured): Record<string, string>
@@ -357,7 +357,12 @@ test.each([
       await page.setViewportSize({ width, height: 900 })
       const wide = width === 1440
       expect(await style(page, '.wb-list-page', ['borderTopLeftRadius'])).toEqual({ borderTopLeftRadius: '14px' })
-      expect(await style(page, '.wb-list-toolbar', ['paddingTop', 'paddingLeft', 'minHeight'])).toEqual({ paddingTop: '16px', paddingLeft: '22px', minHeight: '72px' })
+      // At 900 px the card is narrower than 750 px, where the prebuilt toolbar tightens and its search fills the row.
+      expect(await style(page, '.wb-list-toolbar', ['paddingTop', 'paddingLeft', 'minHeight'])).toEqual({ paddingTop: wide ? '16px' : '14px', paddingLeft: wide ? '22px' : '14px', minHeight: '72px' })
+      if (wide) expect(await style(page, '.wb-list-search', ['width'])).toEqual({ width: '332px' })
+      else expect(await page.evaluate(() => Math.round(document.querySelector('.wb-list-toolbar')!.clientWidth - document.querySelector('.wb-list-search')!.getBoundingClientRect().width))).toBe(28)
+      if (!wide) await page.locator('.wb-overflow-hint').waitFor()
+      if (!wide) expect(await style(page, '.wb-overflow-hint', ['backgroundColor', 'color', 'fontWeight'])).toEqual({ backgroundColor: 'rgb(244, 247, 253)', color: 'rgb(82, 100, 130)', fontWeight: '500' })
       expect(await style(page, '.wb-table thead th', ['fontSize', 'paddingLeft', 'backgroundColor'])).toEqual({ fontSize: '12px', paddingLeft: wide ? '9px' : '11px', backgroundColor: 'rgb(246, 247, 253)' })
       expect(Math.abs(await height(page, '.wb-table thead th') - 45)).toBeLessThanOrEqual(1)
       expect(Math.abs(await height(page, '.wb-table tbody td') - 66)).toBeLessThanOrEqual(1)
@@ -397,6 +402,27 @@ test.each([
     await page.keyboard.press('Space')
     await expect.poll(() => sortState(page, words.seats)).toBeNull()
     expect(query(page)).not.toHaveProperty('sort')
+  } catch (error) { console.error('List browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
+}, 60000)
+
+test.each([
+  { language: 'en', pages: 'Rows per page' },
+  { language: 'cs', pages: 'Řádků na stránku' },
+])('the page numbers follow the prebuilt footer at each width ($language)', async words => {
+  const page = await open()
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/contacts?lang=' + words.language + '&size=10')
+    await page.getByRole('combobox', { name: words.pages, exact: true }).waitFor()
+    const numbers = () => page.locator('.wb-page-number button:visible').allInnerTexts()
+    // From the first page: two steps away down to 768 px, one step below it, only the current page in a narrow card.
+    for (const [width, two, one] of [[1440, true, true], [900, true, true], [700, false, true], [390, false, false]] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect.poll(async () => [(await numbers()).includes('3'), (await numbers()).includes('2')], { message: width + ' px' }).toEqual([two, one])
+      expect(await numbers()).toContain('1')
+      await fits(page)
+    }
   } catch (error) { console.error('List browser body:', await page.locator('body').innerText()); throw error }
   finally { await page.close() }
 }, 60000)
