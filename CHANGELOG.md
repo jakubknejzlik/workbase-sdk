@@ -4,6 +4,14 @@
 
 ### Changed
 
+- `ref_equality` and `ref_immutable` are now also enforced by the SDK, in the same
+  D1 batch as the write and on the same write paths as the field rules below. The
+  database triggers and snapshot table are unchanged, and so are
+  `422 ref_equality_mismatch`, `409 ref_immutable` and `detail.constraintId`.
+  `findEntityRuleViolations(db, config)` also lists stored `ref_equality`
+  mismatches; `ref_immutable` describes a change and cannot be verified from stored
+  data. Only writes to entities with these constraints add D1 statements. See
+  [relation constraints](packages/core/src/schema/README.md#relation-constraints-on-every-write).
 - Declared `enum`, `bool`, `min` and entity `checks` are now enforced by the SDK on
   the stored rows of every SDK write (CRUD, imports, data MCP, commands, record
   actions, workflows, local seed), in the same D1 batch as the write. A refusal is

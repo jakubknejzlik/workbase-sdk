@@ -3,6 +3,7 @@
 // SQL CHECK semantics apply: a comparison with a null value passes.
 import type { InstanceConfig } from './config'
 import { physicalTable, quote } from './migrations/schema'
+import { equalityAssertions, equalityBroken, refEqualities, type Assertion } from './relation-rules'
 
 export interface EntityRule { name: string; sql: string }
 export interface EntityRuleViolation { entity: string; id: string; organizationId: string; rules: string[] }
@@ -34,6 +35,12 @@ export function entityRuleAssertion(config: Pick<InstanceConfig, 'entities'>, en
   return { before: `SELECT json_extract('{}', CASE ${cases} ELSE '$' END) FROM ${quote(entity)} WHERE `, after: ` AND (${broken(rules)})` }
 }
 
+/** Everything asserted on written rows after the plan: declared rules and `ref_equality`. */
+export function entityAssertions(config: Pick<InstanceConfig, 'entities'>, entity: string): Assertion[] {
+  const rules = entityRuleAssertion(config, entity)
+  return [...rules ? [rules] : [], ...equalityAssertions(config, entity)]
+}
+
 /** The rule named by a failed assertion, if the error is one. */
 export function failedEntityRule(error: unknown, config: Pick<InstanceConfig, 'entities'>): { entity: string; rule: string } | undefined {
   const match = new RegExp(`${marker}:([a-z][a-z0-9_]*):([0-9]{1,4})`).exec(String(error))
@@ -42,12 +49,13 @@ export function failedEntityRule(error: unknown, config: Pick<InstanceConfig, 'e
   if (rule) return { entity: match[1], rule: rule.name }
 }
 
-/** Lists stored rows that break a declared rule, for use after a migration or script.
+/** Lists stored rows that break a declared rule or `ref_equality`, for use after a migration or script.
  * It only reads, covers every organization and does not depend on CHECK constraints. */
 export async function findEntityRuleViolations(db: D1Database, config: Pick<InstanceConfig, 'entities'>): Promise<EntityRuleViolation[]> {
   const violations: EntityRuleViolation[] = []
   for (const entity of Object.keys(config.entities)) {
-    const rules = entityRules(config, entity)
+    const rules = [...entityRules(config, entity),
+      ...refEqualities(config, entity).map(({ constraint, target }) => ({ name: `ref_equality:${constraint.name}`, sql: `NOT (${equalityBroken(quote(entity), target, constraint)})` }))]
     if (!rules.length) continue
     // One text column lists the broken rules, so many rules never exceed D1's column limit.
     const flags = balanced(rules.map((rule, i) => `CASE WHEN NOT (${rule.sql}) THEN '${i},' ELSE '' END`), '||')
