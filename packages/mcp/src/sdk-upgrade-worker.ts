@@ -3,7 +3,7 @@
 import { replayInstance, replayQuery, replayError, readInstanceMeta, usesBaseline, MigrationReplayError } from './migration-replay.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { SqlTokenizationError } from './sql-tokens.ts'
-import { ddlFingerprint } from './sql-schema.ts'
+import { ddlFingerprint, hasSdkId } from './sql-schema.ts'
 import { registerHooks } from 'node:module'
 import { lstat, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -12,15 +12,19 @@ import { assertBound, bridgeDigest, consumerModules, digestBytes, inside, reques
 
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`
 // Compare full DDL (constraints/triggers included), columns, FKs and indexes.
-function physical(db: DatabaseSync) {
+export function physical(db: DatabaseSync) {
   return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE type IN ('table','index','trigger') AND sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name NOT IN ('_migrations','_plugin_migrations','d1_migrations') AND tbl_name NOT IN ('_migrations','_plugin_migrations','d1_migrations') ORDER BY type,name").all().map(row => {
     const scope = { table: String(row.tbl_name), columns: db.prepare(`PRAGMA table_xinfo(${q(String(row.tbl_name))})`).all().map(column => String(column.name)),
       indexColumns: row.type === 'index' ? db.prepare(`PRAGMA index_xinfo(${q(String(row.name))})`).all().filter(column => column.key === 1).map(column => Number(column.cid) >= 0 ? String(column.name) : null) : undefined }
+    const columns = row.type === 'table' ? db.prepare(`PRAGMA table_info(${q(String(row.name))})`).all() : []
+    const foreignKeys = row.type === 'table' ? db.prepare(`PRAGMA foreign_key_list(${q(String(row.name))})`).all() : []
+    const sdkId = hasSdkId(columns, foreignKeys)
     return {
-      type: row.type, name: row.name, table: row.tbl_name, sql: ddlFingerprint(String(row.sql), String(row.type), String(row.name), scope),
+      type: row.type, name: row.name, table: row.tbl_name,
+      sql: ddlFingerprint(String(row.sql), String(row.type), String(row.name), { ...scope, sdkId }),
       ...(row.type === 'table' ? {
-        columns: db.prepare(`PRAGMA table_info(${q(String(row.name))})`).all(),
-        foreignKeys: db.prepare(`PRAGMA foreign_key_list(${q(String(row.name))})`).all(),
+        columns: columns.map(c => sdkId && c.name === 'id' ? { ...c, notnull: 0 } : c),
+        foreignKeys,
       } : row.type === 'index' ? { columns: db.prepare(`PRAGMA index_info(${q(String(row.name))})`).all() } : {}),
     }
   })

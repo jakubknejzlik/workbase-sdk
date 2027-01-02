@@ -383,18 +383,20 @@ const count = () => (globalThis as unknown as { document: { querySelector(select
 
 test('list shows the total of matching records rather than the loaded rows, also after a search', async () => {
   const fetch = vi.fn(async (_url: string, init: ClientRequestInit) => {
-    const body = JSON.parse(String(init.body)), name = body.search ? 'Found' : body.cursor ? 'Second' : 'First'
-    return json({ data: [{ ...row, id: name, name }], next_cursor: body.search || body.cursor ? null : 'opaque', ...(body.includeTotal ? { total: body.search ? 7 : 60 } : {}) })
+    const body = JSON.parse(String(init.body)), name = body.search ? 'Found' : body.offset ? 'Second' : 'First'
+    return json({ data: [{ ...row, id: name, name }], next_cursor: body.search || body.offset ? null : 'opaque', ...(body.includeTotal ? { total: body.search ? 7 : 60 } : {}) })
   })
   const { i18n, element } = countView('en', fetch)
   render(element)
-  await screen.findByText('First'); expect(count()).toBe('60 items')
-  fireEvent.click(screen.getByText(i18n.t('sdk:loadMore'))); await screen.findByText('Second')
-  expect(count()).toBe('60 items')
-  // The cursor is bound to the query shape, so later pages repeat the first page's.
-  expect(JSON.parse(String(fetch.mock.calls[1][1].body))).toMatchObject({ cursor: 'opaque', includeTotal: true })
+  await screen.findByText('First'); expect(count()).toBe('1–25 of 60')
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('sdk:nextPage') })); await screen.findByText('Second')
+  expect(count()).toBe('26–50 of 60')
+  // A numbered page is read by offset, with the total, in one query.
+  expect(JSON.parse(String(fetch.mock.calls[1][1].body))).toMatchObject({ offset: 25, limit: 25, includeTotal: true })
+  expect(JSON.parse(String(fetch.mock.calls[1][1].body))).not.toHaveProperty('cursor')
+  expect(fetch).toHaveBeenCalledTimes(2)
   fireEvent.change(screen.getByLabelText(i18n.t('sdk:search')), { target: { value: 'x' } })
-  await screen.findByText('Found'); expect(count()).toBe('7 items')
+  await screen.findByText('Found'); expect(count()).toBe('1–7 of 7')
 })
 test.each([['en', 'At least 1 items', '2 items'], ['cs', 'Alespoň 1 items', '2 items']] as const)('an uncountable list says its number is a lower bound until every row is loaded (%s)', async (language, bound, exact) => {
   const fetch = vi.fn(async (_url: string, init: ClientRequestInit) => {

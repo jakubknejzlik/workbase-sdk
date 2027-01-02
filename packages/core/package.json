@@ -1,6 +1,6 @@
 {
   "name": "@workbasehq/core",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -54,7 +54,7 @@
   "dependencies": {
     "hono": "4.13.13",
     "zod": "4.6.7",
-    "@jakub.knejzlik/ts-query": "0.16.1",
+    "@jakub.knejzlik/ts-query": "0.21.0",
     "typescript": "^6.0.0"
   },
   "devDependencies": {

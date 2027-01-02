@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { InstanceConfig, Operation, OrganizationAction } from '../config'
 import type { Scope } from '../identity'
+import type { Assertion, ImmutableCheck } from '../relation-rules'
 import type { AuditEvent } from '../audit-event'
 
 export type SqlValue = string | number | null
@@ -10,12 +11,28 @@ export interface PolicyWriteGuard {
   entity: string; where?: SqlStatement; filter: SqlStatement; operation: string
   protected?: SqlStatement; id?: SqlValue; requireRow?: boolean; mutation?: SqlStatement
 }
+/** Generated only by the execution policy pass: asserts declared entity rules and relation
+ * constraints on the written rows. */
+export interface EntityRuleGuard {
+  entity: string
+  /** How the written rows are found after the whole plan has run. */
+  rows: 'id' | 'policy' | 'inserted' | 'updated' | 'table'
+  /** Run after the whole plan. */
+  assertions: readonly Assertion[]
+  /** `ref_immutable`: captured before this write and compared right after it. */
+  immutable?: readonly ImmutableCheck[]
+  id?: SqlValue
+  /** 'updated' only: the UPDATE without its WHERE clause, and that clause. */
+  mutation?: SqlStatement
+  where?: SqlStatement
+}
 export interface GuardedStatement extends SqlStatement {
   /** Outbox event committed by this statement; used only after batch success. */
   outboxEvent?: AuditEvent
   /** Set by the outbox builder: record the new row's operational history after the plan's writes. */
   readonly outboxHistory?: boolean
   readonly policyGuard?: PolicyWriteGuard
+  readonly ruleGuard?: EntityRuleGuard
   expectRows?: 1 | '>=1'
   /** Optional read-only diagnosis after rollback; never decides whether to commit. */
   diagnose?: SqlStatement

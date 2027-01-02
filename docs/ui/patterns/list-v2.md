@@ -70,6 +70,22 @@ entities; ordinary 401/session-expiry redirects do not. Storage failure must not
 block logout. See the existing [saved-view storage contract](../../../packages/plugins/console/ui/README.md)
 for verified-scope and cleanup integration.
 
+## V3 console list
+
+The V3 console (`@workbasehq/plugins/console/ui`) renders this pattern's page
+heading with its create button, search, table, sort icons and footer. The whole
+page reference is this pattern's; the sizes and tokens are written into the V3
+stylesheet. Column choice, export and bulk actions are not part of it and leave
+no placeholder. Filters and configured views appear only on a list that declares
+them and follow [V3 list filters and views](v3-list-filters.md).
+
+Interaction flow: typing commits the search after a pause and returns to page 1;
+a column header goes ascending, descending, default; a page or page size change
+keeps search and sort. These settings live in the URL, and Back from a record
+returns to the same list. Below 768 px the rows stack with captions and two
+selects replace the headers. The behavior is described in the
+[V3 UI README](../../../packages/plugins/console/ui/README.md#list-pages).
+
 ## Separate remaining work
 
 - [#165 — V3 ListView wiring](https://github.com/jakubknejzlik/workbase-sdk/issues/165)

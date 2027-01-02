@@ -1,6 +1,7 @@
 import { uniqueIndexName } from '../entity-constraints'
 import { baseFields, type InstanceConfig } from '../config'
 import { quote, physicalTable, physicalTables, constraintTriggers, renderUniqueConstraint } from '../migrations/schema'
+import { sameDDL } from '../migrations/ddl'
 
 /** Check the effective model plus columns referenced by fixed plugin SQL/routes. */
 export async function checkInstanceSchema(db: D1Database, config: Pick<InstanceConfig, 'entities'>, dependencies: Record<string, readonly string[]>) {
@@ -37,7 +38,7 @@ export async function checkEntityConstraints(db: D1Database, config: Pick<Instan
       const expected = ['organization_id', ...constraint.fields]
       const definition = constraint.where ? await db.prepare('SELECT sql FROM sqlite_schema WHERE type=? AND name=?').bind('index', index).first<{ sql: string }>() : undefined
       if (meta?.unique !== 1 || meta.partial !== Number(!!constraint.where) || meta.origin !== 'c' || keys.length !== expected.length
-        || (constraint.where && definition?.sql !== renderUniqueConstraint(table, constraint).replace(/;$/, ''))
+        || (constraint.where && !(definition && sameDDL(definition.sql, renderUniqueConstraint(table, constraint))))
         || keys.some((key, i) => key.name !== expected[i] || key.coll !== 'BINARY' || key.desc !== 0)) {
         throw new Error(`Schema drift: missing or changed unique constraint ${table}.${constraint.name}`)
       }

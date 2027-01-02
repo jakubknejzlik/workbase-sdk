@@ -26,7 +26,7 @@ export type Member = { user_id: string; email: string }
 /** `total` is absent when the server cannot count the matching records within its query limits. */
 export type ListData = { data: RecordData[]; next_cursor: string | null; total?: number }
 export type ClientRequestInit = RequestInit & { credentials?: 'same-origin' }
-export type ListBind = { search?: string; sort?: string; dir?: string }
+export type ListBind = { search?: string; sort?: string; dir?: string; page?: number; limit?: number }
 export function canonicalJSON(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonicalJSON).join(',') + ']'
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonicalJSON((value as Record<string, unknown>)[key])).join(',') + '}'
@@ -223,15 +223,22 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
       const page = await query('targets', entity, request, signal, undefined, true).catch(error => { if (!readRefused(error)) throw error; return undefined })
       return page?.data[0] ?? null
     },
+    /** The records of `entity` whose account link is the signed-in user; none when they may not be read. */
+    async linked(entity: string, signal: AbortSignal): Promise<string[]> {
+      const request = { entity, select: ['id'], where: { user: { eq: options.actorId } }, limit: 100 }
+      const page = await query('targets', entity, request, signal, undefined, true).catch(error => { if (!readRefused(error)) throw error; return undefined })
+      return page?.data.map(row => row.id) ?? []
+    },
     /** A list session owns its opaque forward cursor; search/sort changes start a new chain.
-     * `where` limits the rows; with it a refused read is the caller's answer, not a stale session.
+     * `where` limits the rows. A whole list (`whole`) counts them and sorts references by label;
+     * otherwise the total is not asked for and a refused read is the caller's answer, not a stale session.
      */
-    list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = [], where?: Record<string, { eq: string }>) {
+    list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = [], where?: Record<string, unknown>, whole = !where) {
       // `fit` is the number of labels the server last accepted on the list query itself.
       // `counted` keeps one chain's pages on the same query shape, which its cursor is bound to.
       let bind: ListBind = {}, cursor: string | null = null, generation = 0, counted = true, fit = Math.min(labels.length, LABEL_LIMIT)
       async function page(input: ListBind, signal: AbortSignal, more: boolean): Promise<ListData> {
-        if (Object.keys(input).some(key => !['search', 'sort', 'dir'].includes(key)) || input.dir && !['asc', 'desc'].includes(input.dir) || input.sort && !readable && !(input.sort === 'id' || Object.hasOwn(meta.fields, input.sort))) throw new ApiFailure(0, 'manifest_error')
+        if (Object.keys(input).some(key => !['search', 'sort', 'dir', 'page', 'limit'].includes(key)) || [input.page, input.limit].some(value => value !== undefined && !(Number.isSafeInteger(value) && value >= 1)) || input.dir && !['asc', 'desc'].includes(input.dir) || input.sort && !readable && !(input.sort === 'id' || Object.hasOwn(meta.fields, input.sort))) throw new ApiFailure(0, 'manifest_error')
         const changed = canonicalJSON(input) !== canonicalJSON(bind)
         if (changed || !more) { cursor = null; generation++ }
         bind = { ...input }
@@ -239,21 +246,27 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         const allowed = readable ? new Set(readable) : undefined
         const selected = [...new Set(['id', 'version', ...Object.keys(meta.fields)])].filter(field => !allowed || allowed.has(field))
         const sort = input.sort && (!allowed || allowed.has(input.sort)) ? input.sort : !allowed || allowed.has(meta.displayField) ? meta.displayField : 'id'
-        const request = { entity, select: selected, limit: 25, ...(where ? { where } : {}),
-          orderBy: [{ field: sort, dir: input.dir || 'asc' }],
+        const limit = input.limit ?? 25
+        // A chosen reference column sorts by what it shows, never by the stored identifier.
+        const byLabel = whole && sort === input.sort && meta.fields[sort]?.type === 'ref' && !!meta.fields[sort].refDisplay
+        // A numbered page is read by offset; the first page keeps the query and the cursor it had.
+        const offset = !more && (input.page ?? 1) > 1 ? (input.page! - 1) * limit : undefined
+        const request = { entity, select: selected, limit, ...(where ? { where } : {}),
+          orderBy: [{ field: sort, dir: input.dir || 'asc', ...(byLabel ? { label: true } : {}) }],
           ...(input.search && (!allowed || allowed.has(meta.displayField)) && meta.displayField !== 'id' ? { search: { text: input.search, fields: [meta.displayField] } } : {}), ...(more && cursor ? { cursor } : {}),
         }
         const first = !request.cursor, offered = fit
         // A related card shows no total, so its query does not ask for one.
-        let result: ListData, count = !where && (first || counted)
+        let result: ListData, count = whole && (first || counted), skip = offset
         for (;;) {
-          try { result = await query('list', entity, { ...request, ...(count ? { includeTotal: true } : {}), ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal, undefined, !!where); break }
+          try { result = await query('list', entity, { ...request, ...(skip ? { offset: skip } : {}), ...(count ? { includeTotal: true } : {}), ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal, undefined, !whole); break }
           catch (error) {
             if (!tooExpensive(error)) throw error
             if (fit) { fit >>= 1; continue }
             // Still refused with no labels, so the total does not fit: list without it, labels restored.
             if (!first || !count) throw error
-            count = false; fit = offered
+            // Without a total there are no numbered pages: start at the first page and follow the cursor.
+            count = false; fit = offered; skip = undefined
           }
         }
         const data = await labelled(entity, meta, result.data, labels.slice(fit), signal)

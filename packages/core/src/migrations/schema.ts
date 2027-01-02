@@ -1,4 +1,4 @@
-import { uniqueIndexName, refEqualityToken, refImmutableToken, type EntityConstraint, type UniqueConstraint, type RefEqualityConstraint, type RefImmutableConstraint } from '../entity-constraints'
+import { uniqueIndexName, refEqualityBroken, refEqualityToken, refImmutableToken, type EntityConstraint, type UniqueConstraint, type RefEqualityConstraint, type RefImmutableConstraint } from '../entity-constraints'
 import { systemSchema } from './system-schema'
 export { systemSchema } from './system-schema'
 import { workflowSchema } from '../workflow-schema'
@@ -7,9 +7,9 @@ import { betterAuthSchema } from './better-auth-schema'
 import { emailDeliverySchema } from './email-delivery-schema'
 import { CORE_VERSION, type Field, type InstanceConfig } from '../config'
 import { usesSdkBaseline } from './reset-era'
+import { checkName, columnSQL, createIndexSQL, createTableSQL, dropIndexSQL } from './ddl'
 export function quote(name: string) {
-  if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`Invalid SQL identifier: ${name}`)
-  return `"${name}"`
+  return `"${checkName(name)}"`
 }
 export function literal(value: unknown): string {
   if (value === null) return 'NULL'
@@ -41,7 +41,7 @@ function physicalColumn(name: string, f: Field): ColumnSpec {
   }
 }
 export function renderColumn(c: ColumnSpec) {
-  return `${c.implicit ? c.name : quote(c.name)} ${c.sqlType}${c.primaryKey ? ' PRIMARY KEY' : ''}${c.notNull ? ' NOT NULL' : ''}${c.defaultSql !== null ? ` DEFAULT ${c.defaultSql}` : ''}${c.references ? ` REFERENCES ${c.references.table}(${c.references.column})` : ''}${c.checks.map(check => ` CHECK (${check})`).join('')}`
+  return columnSQL(c)
 }
 // Legacy adapters project before rendering; the renderer knows only SQL specs.
 export function column(name: string, field: Field) { return renderColumn(physicalColumn(name, field)) }
@@ -62,17 +62,15 @@ export function physicalTable(name: string, entity: InstanceConfig['entities'][s
   }
 }
 export function renderUniqueConstraint(table: string, constraint: UniqueConstraint) {
-  return `CREATE UNIQUE INDEX ${quote(uniqueIndexName(table, constraint.name))} ON ${quote(table)}(${['organization_id', ...constraint.fields].map(quote).join(', ')})${constraint.where ? ` WHERE ${quote(constraint.where.field)} = ${literal(constraint.where.value)}` : ''};`
+  const where = constraint.where && { field: constraint.where.field, value: typeof constraint.where.value === 'boolean' ? Number(constraint.where.value) : constraint.where.value }
+  return createIndexSQL(uniqueIndexName(table, constraint.name), table, ['organization_id', ...constraint.fields], { unique: true, where })
 }
 export function renderTable(table: TableSpec) {
-  const q = (name: string) => table.columns.find(c => c.name === name)?.implicit ? name : quote(name)
-  const columns = [
-    ...table.columns.map(renderColumn), ...table.unique.map(keys => `UNIQUE (${keys.map(q).join(', ')})`),
-    ...table.foreignKeys.map(f => `FOREIGN KEY (${f.columns.map(q).join(', ')}) REFERENCES ${quote(f.table)}(${f.targetColumns.join(', ')})`),
-    ...table.checks.map(check => `CHECK (${check})`),
-  ]
-  const indexes = table.indexes.map(index => `CREATE INDEX ${quote(index.name)} ON ${quote(table.name)}(${index.columns.map(q).join(', ')});`)
-  return `CREATE TABLE ${quote(table.name)} (\n  ${columns.join(',\n  ')}\n);\n${indexes[0]}\n${indexes.slice(1).join('\n')}${table.constraints?.some(c => c.kind === 'unique') ? '\n' + table.constraints.filter(c => c.kind === 'unique').map(c => renderUniqueConstraint(table.name, c)).join('\n') : ''}`
+  return withIndexes(table, createTableSQL(table))
+}
+function withIndexes(table: TableSpec, create: string) {
+  const indexes = table.indexes.map(index => createIndexSQL(index.name, table.name, index.columns))
+  return `${create}\n${indexes[0]}\n${indexes.slice(1).join('\n')}${table.constraints?.some(c => c.kind === 'unique') ? '\n' + table.constraints.filter(c => c.kind === 'unique').map(c => renderUniqueConstraint(table.name, c)).join('\n') : ''}`
 }
 export function createEntity(name: string, entity: InstanceConfig['entities'][string]) { return renderTable(physicalTable(name, entity)) }
 
@@ -108,13 +106,24 @@ export function initialSchema(config: InstanceConfig) {
 function configuredSystemSchema(config: InstanceConfig) {
   let sql = systemSchema.replace(/ CHECK ?\(role IN \('owner','dispatcher','viewer'\)\)/g, '')
   if (config.account?.entity === 'users') {
-    const domain = createEntity('users', config.entities.users)
-      .replace('id TEXT PRIMARY KEY,', "id TEXT PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT NOT NULL DEFAULT '', salt TEXT NOT NULL DEFAULT '',")
-    sql = sql.replace(/CREATE TABLE users \([^;]+;/, domain)
+    const domain = accountTable(config.entities.users)
+    sql = sql.replace(/CREATE TABLE users \([^;]+;/, () => domain)
       .replace("INSERT INTO identities (user_id,provider,issuer,subject,created_at) SELECT id,'local','local',id,created_at FROM users;", '')
       .replace('CREATE TABLE identities (\n  user_id TEXT NOT NULL REFERENCES users(id)', 'CREATE TABLE identities (\n  user_id TEXT NOT NULL REFERENCES "user"(id)')
   }
   return sql
+}
+
+/** The users table of an account entity also holds the local credentials. */
+function accountTable(entity: InstanceConfig['entities'][string]) {
+  const table = physicalTable('users', entity)
+  const credential = (name: string, notNull: boolean, defaultSql: string | null): ColumnSpec =>
+    ({ name, sqlType: 'TEXT', notNull, defaultSql, checks: [], implicit: true })
+  const added = [credential('email', false, null), credential('password_hash', true, "''"), credential('salt', true, "''")]
+  table.columns.splice(1, 0, ...added)
+  // The released schema declares the e-mail key on the column, not on the table.
+  const columns = table.columns.map(c => c === added[0] ? `${columnSQL(c)} UNIQUE` : columnSQL(c))
+  return withIndexes(table, createTableSQL(table, columns))
 }
 
 /** Null equals null. A null hop projects null; a non-null hop must resolve in the
@@ -125,7 +134,7 @@ export function refEqualityDefinition(table: TableSpec, constraint: RefEqualityC
   const token = refEqualityToken(table.name, constraint.name)
   const source = quote(table.name), parent = quote(target)
   const field = quote(constraint.field), hop = quote(constraint.through), targetField = quote(constraint.targetField)
-  const mismatch = (row: string) => `(${row}.${hop} IS NULL AND ${row}.${field} IS NOT NULL) OR (${row}.${hop} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${parent} AS target WHERE target."organization_id" = ${row}."organization_id" AND target."id" = ${row}.${hop} AND target.${targetField} IS ${row}.${field}))`
+  const mismatch = (row: string) => refEqualityBroken(row, parent, field, hop, targetField, 'target')
   const reverseMismatch = (row: string) => `EXISTS (SELECT 1 FROM ${source} AS source WHERE source."organization_id" = ${row}."organization_id" AND source.${hop} = ${row}."id" AND source.${field} IS NOT NEW.${targetField})`
   const abort = `SELECT RAISE(ABORT, ${literal(token)});`
   // A replacement has no OLD row in AFTER INSERT. Consult its captured state
@@ -185,6 +194,6 @@ export function renderConstraintTriggers(tables: readonly TableSpec[]) {
   return sql.length ? '\n' + sql.join('\n') : ''
 }
 export function dropConstraint(table: TableSpec, constraint: EntityConstraint) {
-  return constraint.kind === 'unique' ? `DROP INDEX ${quote(uniqueIndexName(table.name, constraint.name))};`
+  return constraint.kind === 'unique' ? dropIndexSQL(uniqueIndexName(table.name, constraint.name))
     : [...constraintTriggers(table, constraint).triggers.map(t => `DROP TRIGGER ${quote(t.name)};`), ...constraintTriggers(table, constraint).setup?.map(t => `DROP TABLE ${quote(t.name)};`) ?? []].join('\n')
 }

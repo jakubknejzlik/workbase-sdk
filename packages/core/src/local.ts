@@ -1,6 +1,7 @@
 /** Local development only: database preparation, sample data, mailbox and first owner.
  * Used by Instance scripts against a local D1. Never import this from the application Worker. */
 import { accountProvisioning } from './account-provisioning'
+import { entityAssertions } from './entity-rules'
 import { validateRole } from './organization-permissions'
 import { organizationRule } from './organization-rules'
 import { membershipExecutor } from './organizations'
@@ -55,6 +56,9 @@ export function seedStatements(config: InstanceConfig, seed: InstanceSeed): stri
       const fields = Object.keys(record.values)
       return `INSERT INTO ${quote(record.entity)} (${['id', 'organization_id', 'created_at', 'updated_at', ...fields.map(quote)].join(',')}) SELECT ${[literal(record.id), literal(id), now, now, ...fields.map(field => literal(record.values[field]))].join(',')} WHERE NOT EXISTS (SELECT 1 FROM ${quote(record.entity)} WHERE id=${literal(record.id)})`
     }),
+    // Last, so one broken record refuses the whole batch.
+    ...seed.records.flatMap(record => entityAssertions(config, record.entity)
+      .map(assertion => `${assertion.before}${quote(record.entity)}."id"=${literal(record.id)}${assertion.after}`)),
   ]
 }
 

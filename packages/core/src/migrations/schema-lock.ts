@@ -1,5 +1,6 @@
 import type { InstanceConfig } from '../config'
-import { physicalTables, renderTable, renderColumn, renderUniqueConstraint, constraintTriggers, dropConstraint, quote, type TableSpec } from './schema'
+import { physicalTables, renderTable, renderUniqueConstraint, constraintTriggers, dropConstraint, quote, type TableSpec } from './schema'
+import { addColumnSQL } from './ddl'
 import type { SourceMap } from '../schema/source-location'
 import { initialEntityId, initialFieldId, transitionId, validateLock, type EntityLineage, type RenameTransition, type SchemaLock } from '../schema/lock-format'
 export type { SchemaLock, EntityLineage, FieldLineage, RenameTransition } from '../schema/lock-format'
@@ -26,7 +27,7 @@ export function diffSpecs(baseTables: readonly TableSpec[], tables: readonly Tab
     for (const column of table!.columns.filter(c => !base.columns.some(old => old.name === c.name))) {
       if (column.references || table!.foreignKeys.some(f => f.columns.includes(column.name))) reject(base.name, column.name, 'adding a reference to an existing table is unsupported')
       if (column.notNull && (column.defaultSql === null || column.defaultSql === 'NULL')) reject(base.name, column.name, 'NOT NULL additions require a non-null default')
-      sql.push(`ALTER TABLE ${quote(base.name)} ADD COLUMN ${renderColumn(column)};`)
+      sql.push(addColumnSQL(base.name, column))
     }
     for (const old of base.constraints ?? []) {
       const current = table!.constraints?.find(c => c.name === old.name)

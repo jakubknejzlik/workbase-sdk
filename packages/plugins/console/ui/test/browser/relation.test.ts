@@ -1,5 +1,7 @@
-declare const document: { documentElement: { scrollWidth: number } }
+type Measured = { textContent: string | null; children: ArrayLike<Measured>; clientWidth: number; getBoundingClientRect(): { x: number; width: number; height: number } }
+declare const document: { documentElement: { scrollWidth: number }; querySelector(selector: string): Measured | null; querySelectorAll(selector: string): ArrayLike<Measured> }
 declare const window: { innerWidth: number }
+declare function getComputedStyle(element: Measured): Record<string, string>
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
@@ -323,4 +325,151 @@ test('a role without read permission on contacts sees the company and no card', 
     expect(refused.status()).toBe(403)
   } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
   finally { await session.close() }
+}, 60000)
+
+/* The list against the List v2 pattern: the values the prebuilt console renders. */
+const style = (page: Page, selector: string, properties: string[]) => page.evaluate(([selector, properties]) => {
+  const computed = getComputedStyle(document.querySelector(selector as string)!)
+  return Object.fromEntries((properties as string[]).map(name => [name, computed[name]]))
+}, [selector, properties] as const)
+/** The left edge and width of every cell, one list for each table row. */
+const geometry = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll('.wb-table tr'), row => Array.from(row.children, cell => { const box = cell.getBoundingClientRect(); return [Math.round(box.x), Math.round(box.width)] })))
+const height = (page: Page, selector: string) => page.evaluate(selector => document.querySelector(selector)!.getBoundingClientRect().height, selector)
+const query = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams)
+const sortState = (page: Page, name: string) => page.getByRole('columnheader', { name, exact: true }).getAttribute('aria-sort')
+
+test.each([
+  { language: 'en', title: 'Title', seats: 'Seats', search: 'Search', perPage: 'Rows per page', sortBy: 'Sort', direction: 'Direction' },
+  { language: 'cs', title: 'Název', seats: 'Místa', search: 'Hledat', perPage: 'Řádků na stránku', sortBy: 'Řazení', direction: 'Směr' },
+])('the list is a table with aligned columns on wide screens and stacked rows on narrow ones ($language)', async words => {
+  const page = await open()
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/bookings?lang=' + words.language)
+    await page.getByRole('button', { name: 'Plain booking', exact: true }).waitFor()
+    const rows = await geometry(page)
+    expect(rows.length).toBeGreaterThan(3)
+    for (const row of rows) expect(row).toEqual(rows[0])
+    expect(await page.getByText(words.seats, { exact: true }).count()).toBe(1)
+    expect(await page.getByRole('columnheader').count()).toBe(5)
+    expect(await style(page, '.wb-table th[data-align="right"]', ['textAlign'])).toEqual({ textAlign: 'right' })
+    for (const width of [1440, 900]) {
+      await page.setViewportSize({ width, height: 900 })
+      const wide = width === 1440
+      expect(await style(page, '.wb-list-page', ['borderTopLeftRadius'])).toEqual({ borderTopLeftRadius: '14px' })
+      // At 900 px the card is narrower than 750 px, where the prebuilt toolbar tightens and its search fills the row.
+      expect(await style(page, '.wb-list-toolbar', ['paddingTop', 'paddingLeft', 'minHeight'])).toEqual({ paddingTop: wide ? '16px' : '14px', paddingLeft: wide ? '22px' : '14px', minHeight: '72px' })
+      if (wide) expect(await style(page, '.wb-list-search', ['width'])).toEqual({ width: '332px' })
+      else expect(await page.evaluate(() => Math.round(document.querySelector('.wb-list-toolbar')!.clientWidth - document.querySelector('.wb-list-search')!.getBoundingClientRect().width))).toBe(28)
+      if (!wide) await page.locator('.wb-overflow-hint').waitFor()
+      if (!wide) expect(await style(page, '.wb-overflow-hint', ['backgroundColor', 'color', 'fontWeight'])).toEqual({ backgroundColor: 'rgb(244, 247, 253)', color: 'rgb(82, 100, 130)', fontWeight: '500' })
+      expect(await style(page, '.wb-table thead th', ['fontSize', 'paddingLeft', 'backgroundColor'])).toEqual({ fontSize: '12px', paddingLeft: wide ? '9px' : '11px', backgroundColor: 'rgb(246, 247, 253)' })
+      expect(Math.abs(await height(page, '.wb-table thead th') - 45)).toBeLessThanOrEqual(1)
+      expect(Math.abs(await height(page, '.wb-table tbody td') - 66)).toBeLessThanOrEqual(1)
+      expect(await style(page, '.wb-list-footer', ['fontSize', 'paddingTop'])).toEqual({ fontSize: '11px', paddingTop: wide ? '15px' : '14px' })
+      await fits(page); await capture(page, 'table-' + words.language)
+      await page.setViewportSize({ width, height: 900 })
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('list').waitFor()
+    expect(await page.getByRole('table').count()).toBe(0)
+    expect(await page.getByRole('combobox', { name: words.sortBy, exact: true }).locator('option').allInnerTexts()).toEqual(expect.arrayContaining([words.title, words.seats]))
+    await page.getByRole('combobox', { name: words.sortBy, exact: true }).selectOption('seats')
+    await page.getByRole('combobox', { name: words.direction, exact: true }).selectOption('desc')
+    await expect.poll(() => query(page)).toMatchObject({ sort: 'seats', dir: 'desc' })
+    await expect.poll(() => page.locator('.wb-list-item').first().innerText()).toContain('12')
+    await page.getByRole('searchbox', { name: words.search, exact: true }).waitFor()
+    await page.getByRole('combobox', { name: words.perPage, exact: true }).waitFor()
+    await fits(page)
+  } catch (error) { console.error('List browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
+}, 60000)
+
+test.each([
+  { language: 'en', seats: 'Seats', sort: 'Sort Seats' },
+  { language: 'cs', seats: 'Místa', sort: 'Seřadit Místa' },
+])('a column header sorts by keyboard and announces the direction ($language)', async words => {
+  const page = await open()
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/bookings?lang=' + words.language)
+    const button = page.getByRole('button', { name: words.sort, exact: true })
+    await button.focus(); await page.keyboard.press('Enter')
+    await expect.poll(() => sortState(page, words.seats)).toBe('ascending')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => sortState(page, words.seats)).toBe('descending')
+    await expect.poll(() => query(page)).toMatchObject({ sort: 'seats', dir: 'desc' })
+    await page.keyboard.press('Space')
+    await expect.poll(() => sortState(page, words.seats)).toBeNull()
+    expect(query(page)).not.toHaveProperty('sort')
+  } catch (error) { console.error('List browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
+}, 60000)
+
+test.each([
+  { language: 'en', pages: 'Rows per page' },
+  { language: 'cs', pages: 'Řádků na stránku' },
+])('the page numbers follow the prebuilt footer at each width ($language)', async words => {
+  const page = await open()
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/contacts?lang=' + words.language + '&size=10')
+    await page.getByRole('combobox', { name: words.pages, exact: true }).waitFor()
+    const numbers = () => page.locator('.wb-page-number button:visible').allInnerTexts()
+    // From the first page: two steps away down to 768 px, one step below it, only the current page in a narrow card.
+    for (const [width, two, one] of [[1440, true, true], [900, true, true], [700, false, true], [390, false, false]] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect.poll(async () => [(await numbers()).includes('3'), (await numbers()).includes('2')], { message: width + ' px' }).toEqual([two, one])
+      expect(await numbers()).toContain('1')
+      await fits(page)
+    }
+  } catch (error) { console.error('List browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
+}, 60000)
+
+test.each([
+  { language: 'en', search: 'Search', caption: 'Company', company: 'Sort Company', back: 'Back', next: 'Next page', first: '1–25 of 27', second: '26–27 of 27' },
+  { language: 'cs', search: 'Hledat', caption: 'Firma', company: 'Seřadit Firma', back: 'Zpět', next: 'Další stránka', first: '1–25 z 27', second: '26–27 z 27' },
+])('reload, a copied URL and Back restore search, sort and page, one query for each page ($language)', async words => {
+  const page = await open(), calls: string[] = []
+  page.on('request', request => { const path = new URL(request.url()).pathname; if (/^\/(api|query)(\/|$)/.test(path)) calls.push(path) })
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/contacts?lang=' + words.language)
+    await page.getByRole('searchbox', { name: words.search, exact: true }).fill('Member')
+    await page.getByText(words.first, { exact: true }).waitFor()
+    await page.getByRole('button', { name: words.company, exact: true }).click()
+    await expect.poll(() => sortState(page, words.caption)).toBe('ascending')
+    await page.getByRole('button', { name: words.company, exact: true }).click()
+    await expect.poll(() => sortState(page, words.caption)).toBe('descending')
+    await page.waitForLoadState('networkidle'); calls.length = 0
+    await page.getByRole('button', { name: words.next, exact: true }).click()
+    await page.getByText(words.second, { exact: true }).waitFor(); await page.waitForLoadState('networkidle')
+    expect(calls).toEqual(['/query'])
+    const list = query(page), url = page.url()
+    expect(list).toMatchObject({ search: 'Member', sort: 'company', dir: 'desc', page: '2' })
+    const restored = async (target: Page) => {
+      await target.getByText(words.second, { exact: true }).waitFor()
+      expect(query(target)).toEqual(list)
+      expect(await target.getByRole('searchbox', { name: words.search, exact: true }).inputValue()).toBe('Member')
+      expect(await sortState(target, words.caption)).toBe('descending')
+      expect(await target.locator('.wb-table tbody tr').count()).toBe(2)
+    }
+    calls.length = 0
+    await page.reload(); await restored(page); await page.waitForLoadState('networkidle')
+    expect(calls).toEqual(['/query'])
+    const copy = await open()
+    try { await copy.setViewportSize({ width: 1440, height: 900 }); await copy.goto(url); await restored(copy) } finally { await copy.close() }
+    const detail = () => page.locator('.wb-table tbody tr').first().getByRole('button').click()
+    await detail(); await page.locator('.wb-detail').waitFor()
+    await page.getByRole('button', { name: words.back, exact: true }).click(); await restored(page)
+    await detail(); await page.locator('.wb-detail').waitFor()
+    await page.goBack(); await restored(page)
+
+    await page.goto('/contacts?lang=' + words.language + '&sort=missing&dir=sideways&page=none&size=7')
+    await page.getByRole('button', { name: 'Contact 01', exact: true }).waitFor()
+    expect(await page.locator('.wb-table tbody tr').count()).toBe(25)
+    expect(await page.getByRole('alert').count()).toBe(0)
+  } catch (error) { console.error('List browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
 }, 60000)

@@ -88,7 +88,7 @@ describe('MCP SDK in-memory contract', () => {
     const id = await propose()
     expect(await call('validate', { proposalId: id })).toMatchObject({ ok: true, errors: [], revision: 3 })
     const preview = await call('preview_migration', { proposalId: id })
-    expect(preview.sql.replaceAll('"', '')).toContain('ALTER TABLE jobs ADD COLUMN notes TEXT')
+    expect(preview.sql.replaceAll('`', '')).toContain('ALTER TABLE jobs ADD COLUMN notes TEXT')
     expect(preview.configDiff).toContainEqual({ op: 'add', path: '/config/entities/jobs/fields/notes', value: { type: 'text', required: false } })
     expect(await deploymentHash()).toBe(before)
     expect(await call('apply_to_disposable', { proposalId: id })).toEqual({ ok: true, verified: true, diffs: [] })

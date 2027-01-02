@@ -123,7 +123,7 @@ it('removes constraints deterministically, retains v3, and rejects changing a st
   await expect(plan({ ...input, config: config([{ ...unique, fields: ['slot'] }]) })).rejects.toThrow('use a new name')
   const removed = await plan({ ...input, config: config() })
   expect(parseLock(removed.lock)).toMatchObject({ lockVersion: 3, revision: 2 })
-  expect(parseBundle(removed.bundle!.filename, removed.bundle!.sql).generated).toMatch(/^DROP INDEX "workbase_unique_/)
+  expect(parseBundle(removed.bundle!.filename, removed.bundle!.sql).generated).toMatch(/^DROP INDEX `workbase_unique_/)
 })
 it('deploys and verifies constrained schemas through the real D1 HTTP migration adapter', async () => {
   const { default: fixture } = await import('../fixtures/config-era/config')

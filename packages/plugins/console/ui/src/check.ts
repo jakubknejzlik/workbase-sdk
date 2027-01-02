@@ -5,6 +5,7 @@ export { validateInstance, requiredKeys, inspectDictionaries } from './validate'
 export type { Finding } from './validate'
 export { canonicalJSON } from './client'
 import { buildPath, type Page, type Node, type RelatedNode, type Target } from './index'
+import { filterKind, periods } from './list-filters'
 import { assertChecked, SourceError, type Sources, type Entry } from './sources'
 export { checkSources, routePath, SourceError } from './sources'
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -25,7 +26,14 @@ const node: z.ZodType<Node> = z.lazy(() => z.union([
   z.strictObject({ kind: z.literal('related'), entity: id, field: id, columns: z.array(id), title }),
   z.strictObject({ kind: z.literal('slot'), id, props: z.record(id, z.union([z.string(), z.boolean()])) }),
 ]))
+const operand = z.union([z.string(), z.number(), z.boolean()])
+const condition = z.strictObject({
+  eq: operand.optional(), in: z.array(z.string()).min(1).max(100).optional(), gte: operand.optional(), gt: operand.optional(), lte: operand.optional(), lt: operand.optional(),
+  isNull: z.boolean().optional(), me: z.literal(true).optional(), period: z.enum(periods).optional(),
+})
+const viewSchema = z.strictObject({ id, title, where: z.record(id, condition).optional(), sort: z.strictObject({ key: id, direction: z.enum(['asc', 'desc']) }).optional(), default: z.boolean().optional() })
 const pageSchema = z.strictObject({
+  filters: z.array(id).min(1).optional(), views: z.array(viewSchema).min(1).max(8).optional(),
   kind: z.enum(['page', 'customPage']), title, params, search: params, data: z.record(id, binding), layout: z.array(node), uses: z.array(z.string()), omit: z.array(id),
   entity: id.optional(), mode: z.enum(['list', 'detail', 'create', 'edit']).optional(),
 })
@@ -90,6 +98,52 @@ function strictParse<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 export const manifestHash = (manifest: Manifest): string => createHash('sha256').update(canonicalJSON(manifest)).digest('hex')
 const relatedEntities = (nodes: Node[]): string[] => nodes.flatMap(node => typeof node === 'string' ? [] : node.kind === 'related' ? [node.entity] : 'children' in node ? relatedEntities(node.children) : [])
+const datetime = z.iso.datetime()
+const sortableTypes = ['string', 'text', 'int', 'float', 'datetime', 'bool', 'enum', 'ref']
+/** Filters and views may only name what the server query accepts for each field type. */
+function checkListControls(page: z.infer<typeof pageSchema>, schema: Schema) {
+  if (page.mode !== 'list' || !page.entity) throw new Error('filters and views are only allowed on an entity list page')
+  const entity = page.entity, fields = schema[entity].fields
+  const own = (name: string) => {
+    if (!Object.hasOwn(fields, name)) throw new Error(`Unknown filter field ${entity}.${name}`)
+    return fields[name]
+  }
+  for (const name of page.filters ?? []) {
+    const field = own(name), kind = filterKind(field)
+    if (!kind || kind === 'ref' && !schema[field.entity!]?.displayField) throw new Error(`Unsupported filter field type ${entity}.${name}: ${field.userLink ? 'account link' : field.type}`)
+  }
+  if (new Set(page.filters).size !== (page.filters?.length ?? 0)) throw new Error('Duplicate filter field')
+  const views = page.views ?? []
+  if (new Set(views.map(view => view.id)).size !== views.length) throw new Error('Duplicate view id')
+  if (views.filter(view => view.default).length > 1) throw new Error('Multiple default views')
+  for (const view of views) {
+    const invalid = (name: string): never => { throw new Error(`Invalid view filter ${view.id}.${name}`) }
+    if (view.id === 'all' && Object.keys(view.where ?? {}).length) invalid('all')
+    for (const [name, value] of Object.entries(view.where ?? {})) {
+      const field = own(name), kind = filterKind(field), operators = Object.keys(value)
+      if (!kind || !operators.length) invalid(name)
+      // Both resolve into operators of their own, so they stand alone.
+      if ((value.me || value.period) && operators.length > 1) invalid(name)
+      if (value.me) {
+        const target = field.entity
+        if (kind !== 'ref' || target !== 'users' && !Object.values(schema[target!]?.fields ?? {}).some(field => field.userLink)) invalid(name)
+        continue
+      }
+      if (value.period) { if (kind !== 'datetime') invalid(name); continue }
+      const scalar = (item: unknown) => kind === 'enum' ? field.values!.includes(item as string) : kind === 'ref' ? typeof item === 'string' && !!item
+        : kind === 'bool' ? typeof item === 'boolean' : kind === 'datetime' ? datetime.safeParse(item).success
+        : field.type === 'int' ? Number.isSafeInteger(item) : typeof item === 'number'
+      const allowed = kind === 'enum' || kind === 'ref' ? ['eq', 'in', 'isNull'] : kind === 'bool' ? ['eq', 'isNull'] : ['eq', 'gte', 'gt', 'lte', 'lt', 'isNull']
+      for (const [operator, item] of Object.entries(value)) {
+        if (!allowed.includes(operator) || operator !== 'isNull' && !(operator === 'in' ? (item as string[]).every(scalar) : scalar(item))) invalid(name)
+      }
+    }
+    if (view.sort) {
+      const field = own(view.sort.key)
+      if (field.userLink || !sortableTypes.includes(field.type)) throw new Error(`Unsupported view sort field ${entity}.${view.sort.key}`)
+    }
+  }
+}
 export function normalise(sources: Sources, values: Record<string, unknown>, schema: Schema, configHash: string): Manifest {
   assertChecked(sources)
   const fail = (entry: Entry, message: string): never => { throw new SourceError(entry.location, message) }
@@ -170,6 +224,7 @@ export function normalise(sources: Sources, values: Record<string, unknown>, sch
       }
     }
     walk(page.layout)
+    if (page.filters || page.views) checkListControls(page, schema)
     return { ...page, source: entry.source, path, links: {} } as Manifest['routes'][number]
   })).sort((a, b) => compare(a.path, b.path))
   function resolveLink(target: Target): ResolvedLink {

@@ -54,7 +54,7 @@ CREATE INDEX people_name_idx ON people (organization_id, name);\n`
     expect(await call('validate', args)).toMatchObject({ ok: true, errors: [], revision: 2 })
     const preview = await call('preview_migration', args)
     expect(preview).toMatchObject({ ok: true, revision: 2 })
-    expect(preview.sql).toContain('FOREIGN KEY (organization_id, "user") REFERENCES "users"(organization_id, id)')
+    expect(preview.sql).toContain('FOREIGN KEY (`organization_id`, `user`) REFERENCES `users` (`organization_id`, `id`)')
     const verified = await call('apply_to_disposable', { ...args, keep: true })
     if (verified.directory) roots.push(verified.directory)
     expect(verified).toMatchObject({ ok: true, verified: true, diffs: [] })
@@ -110,7 +110,7 @@ it('add_user_link works for a new entity in the same proposal and refuses relati
     changeSchema.parse({ kind: 'add_user_link', entity: 'staff' }),
   ]
   const result = prepare(base(), [], changes)
-  expect(result.sql).toContain('CREATE TABLE "staff"')
+  expect(result.sql).toContain('CREATE TABLE `staff`')
   expect(result.sql).not.toContain('-- Rebuild staff')
   expect(result.target.entities.staff.fields.user).toMatchObject({ userLink: true, readOnly: true })
   const collision = base()

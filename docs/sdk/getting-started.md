@@ -159,6 +159,32 @@ Repeated init leaves matching files unchanged. Rewriting SDK dependencies or
 editing `schema/worker.ts` produces conflicts for those files with bytes intact.
 It also preserves generated artifacts and the lockfile.
 
+## List filters and views
+
+A list page can declare which fields filter it and which prepared views it offers:
+
+```ts
+import type task from '../../schema/task'
+import { entityListPage } from '@workbasehq/plugins/console/ui'
+export default entityListPage<typeof task>('task', {
+  title: 'tasks.list', layout: ['status', 'owner', 'project', 'due'],
+  filters: ['status', 'owner', 'done', 'due', 'estimate'],
+  views: [
+    { id: 'mine', title: 'tasks.views.mine', default: true,
+      where: { owner: { me: true }, done: { eq: false } }, sort: { key: 'due', direction: 'asc' } },
+    { id: 'closing', title: 'tasks.views.closing', where: { due: { period: 'this_month' } } },
+  ],
+})
+```
+
+Add each view title to every `locales/<lang>/ui.json` and run `bun run check:ui`.
+`owner: { me: true }` means the records of the referenced entity that are linked to
+the signed-in account, so that entity needs an account link field and the role must
+be able to read its own account. In `config.ts`, a policy limits that read to the
+own row: `users: { staff: { where: { id: { eq: '$actor.id' } } } }`, together with
+`read` permission on `users`. Without it the view is not offered. See
+[the console UI contract](../../packages/plugins/console/ui/README.md#filters-and-views).
+
 ## Develop and deploy
 
 `local:setup` creates private `.dev.vars` when it is missing; you can also copy

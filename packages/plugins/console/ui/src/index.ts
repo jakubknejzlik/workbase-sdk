@@ -1,3 +1,5 @@
+import { isList, listKeys } from './list-state'
+import type { Period } from './list-filters'
 /** Browser-safe data contract. No consumer code is evaluated by these helpers. */
 export type ParamSpec = { kind: 'id'; entity: string } | { kind: 'string'; default?: string } | { kind: 'int'; min?: number; default?: number }
 export const param = Object.assign((name: string) => ({ kind: 'param' as const, name }), {
@@ -22,6 +24,24 @@ export function parseParams(specs: Record<string, ParamSpec>, input: Record<stri
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || spec.min !== undefined && value < spec.min) throw new Error(`Invalid param ${key}`)
     return [key, value]
   }))
+}
+/** A list page also keeps its sort, direction and paging in the URL. Those keys are read
+ * leniently by the list itself; every declared parameter is validated as before.
+ */
+export function parseSearch(definition: Pick<Page, 'mode' | 'data' | 'search' | 'params' | 'filters' | 'views'>, input: Record<string, unknown>): Record<string, unknown> {
+  if (!isList(definition)) return parseParams(definition.search, input)
+  const names = listKeys(definition), rest = { ...input }, own: Record<string, unknown> = {}
+  for (const name of Object.values(names)) {
+    const spec = Object.hasOwn(definition.search, name) ? definition.search[name] : undefined
+    if (!spec) {
+      if (Object.hasOwn(rest, name)) { own[name] = rest[name]; delete rest[name] }
+    } else if (spec.kind === 'string' && Object.hasOwn(rest, name) && typeof rest[name] !== 'string') {
+      // A typed link such as `?q=12` reaches a bound text parameter as a number.
+      if (typeof rest[name] === 'number' || typeof rest[name] === 'boolean') rest[name] = String(rest[name])
+      else delete rest[name]
+    }
+  }
+  return { ...own, ...parseParams(definition.search, rest) }
 }
 export function buildPath(to: string, params: Record<string, string | number>): string {
   const names = to.split('/').filter(part => part.startsWith('$')).map(part => part.slice(1))
@@ -62,13 +82,22 @@ export const defineNav = <const T extends { title: string; target: Target }[]>(i
 export type Page = {
   kind: 'page' | 'customPage'; title: string; params: Record<string, ParamSpec>; search: Record<string, ParamSpec>
   data: Record<string, Binding>; layout: Node[]; entity?: string; mode?: 'list' | 'detail' | 'create' | 'edit'; uses: string[]; omit: string[]
+  /** Fields a list page can be filtered by, and its prepared views. */
+  filters?: string[]; views?: ViewDefinition[]
   component?: (...args: any[]) => any
 }
 type PageInput = Pick<Page, 'title'> & Partial<Omit<Page, 'kind' | 'title' | 'component'>>
 export const page = (input: PageInput): Page => ({ params: {}, search: {}, data: {}, layout: [], uses: [], omit: [], ...input, kind: 'page' })
 export const customPage = (input: PageInput & Required<Pick<Page, 'component' | 'uses'>>): Page => ({ ...page(input), kind: 'customPage' })
-type EntityOptions<E extends EntityShape> = Omit<PageInput, 'entity' | 'mode' | 'layout' | 'omit'> & { layout?: Node<Field<E>, ActionName<E>>[]; omit?: Field<E>[] }
-export const entityListPage = <E extends EntityShape = EntityShape>(entity: string, options: EntityOptions<E>): Page => page({ ...options, entity, mode: 'list', data: { records: list(entity), ...options.data } })
+/** One condition of a view: query operators, the signed-in person (`me`) or dates relative to today (`period`). */
+export type ViewCondition = {
+  eq?: string | number | boolean; in?: string[]; gte?: string | number; gt?: string | number; lte?: string | number; lt?: string | number; isNull?: boolean
+  me?: true; period?: Period
+}
+export type ViewDefinition<F extends string = string> = { id: string; title: string; where?: Partial<Record<F, ViewCondition>>; sort?: { key: F; direction: 'asc' | 'desc' }; default?: boolean }
+type EntityOptions<E extends EntityShape> = Omit<PageInput, 'entity' | 'mode' | 'layout' | 'omit' | 'filters' | 'views'> & { layout?: Node<Field<E>, ActionName<E>>[]; omit?: Field<E>[] }
+type ListOptions<E extends EntityShape> = EntityOptions<E> & { filters?: Field<E>[]; views?: ViewDefinition<Field<E>>[] }
+export const entityListPage = <E extends EntityShape = EntityShape>(entity: string, options: ListOptions<E>): Page => page({ ...options as EntityOptions<E>, entity, mode: 'list', data: { records: list(entity), ...options.data } })
 export const entityCreatePage = <E extends EntityShape = EntityShape>(entity: string, options: EntityOptions<E>): Page => page({ ...options, entity, mode: 'create' })
 function recordPage<E extends EntityShape>(mode: 'detail' | 'edit', entity: string, options: EntityOptions<E> & { recordParam: string }): Page {
   const { recordParam, ...input } = options
