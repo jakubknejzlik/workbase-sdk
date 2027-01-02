@@ -11,6 +11,10 @@
   closes the page.
 - `ListData` and `useList` gain `total`; `onAuthorizationFailure` receives a second
   `write` argument for refused record writes.
+- `check:access` and `access:lock` warn, with file and line, about a `create`,
+  `update` or `delete` rule that can never match because a related entity does not
+  allow the same operation for the role. Grants, lock files and exit codes are
+  unchanged.
 
 ## 0.6.2 — 2027-01-02
 
