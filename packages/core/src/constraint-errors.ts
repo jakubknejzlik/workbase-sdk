@@ -1,5 +1,6 @@
 import type { InstanceConfig } from './config'
 import { ApiError } from './errors'
+import { failedEntityRule } from './entity-rules'
 import { MAX_UNIQUE_CONSTRAINT_FIELDS, uniqueConstraintIdentity, refEqualityToken, refImmutableToken } from './entity-constraints'
 
 const d1Prefix = 'D1_ERROR: '
@@ -75,6 +76,11 @@ export function refImmutableViolation(error: unknown, config: InstanceConfig): A
   const constraintId = generatedToken(error, config, 'ref_immutable', refImmutableToken)
   if (constraintId) return new ApiError(409, 'ref_immutable', undefined, { constraintId })
 }
+/** Same status and code as a database CHECK constraint, plus the name of the rule. */
+export function entityRuleViolation(error: unknown, config: InstanceConfig): ApiError | undefined {
+  const detail = failedEntityRule(error, config)
+  if (detail) return new ApiError(409, 'constraint_conflict', undefined, detail)
+}
 export function constraintError(error: unknown, config: InstanceConfig): ApiError | undefined {
-  return refImmutableViolation(error, config) ?? refEqualityMismatch(error, config) ?? uniqueConflict(error, config)
+  return entityRuleViolation(error, config) ?? refImmutableViolation(error, config) ?? refEqualityMismatch(error, config) ?? uniqueConflict(error, config)
 }

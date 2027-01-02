@@ -9,6 +9,15 @@
   operations API are unchanged, and no migration is needed. The exported
   `outboxStatement` takes an optional fourth argument, the instance config; pass
   it so that the new audit row keeps its history once the triggers are removed.
+- Declared `enum`, `bool`, `min` and entity `checks` are now enforced by the SDK on
+  the stored rows of every SDK write (CRUD, imports, data MCP, commands, record
+  actions, workflows, local seed), in the same D1 batch as the write. A refusal is
+  `409 constraint_conflict` with `detail: { entity, rule }`. New read-only
+  `findEntityRuleViolations(db, config)` lists stored rows that break a rule.
+  Database `CHECK` constraints are unchanged. A write to an entity with such rules
+  adds one or two D1 statements. The `GuardedStatement` type has a new
+  execution-owned `ruleGuard` property; a plan that supplies it is refused. See
+  [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write).
 - V3 console: **Back** on a detail is an arrow next to the page title instead of a
   separate button above the panel. Its accessible name is unchanged.
 

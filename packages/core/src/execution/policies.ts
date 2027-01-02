@@ -5,7 +5,8 @@ import type { Predicate, PredicateRelation, TableFilter } from '../kernel/plugin
 import { actorAccountId, canManageAccountAssignments, protectedActorFields } from '../policies'
 import { quote } from '../migrations/schema'
 import type { Scope } from '../types'
-import type { AtomicPlan, GuardedStatement, PolicyWriteGuard, SqlStatement, SqlValue } from './types'
+import type { AtomicPlan, EntityRuleGuard, GuardedStatement, PolicyWriteGuard, SqlStatement, SqlValue } from './types'
+import { entityRuleAssertion } from '../entity-rules'
 import { UnsupportedAtomicOperation } from './errors'
 import { assertUnprotectedFields, userLinkWriter, userLinkPolicyFilter } from '../user-links'
 
@@ -105,9 +106,9 @@ export function enforcePlan(kernel: KernelRegistry, scope: Scope, plan: AtomicPl
       assertUnprotectedFields(definition, assigned.map(linkIdentifier))
     }
   }
-  if (scope.actor.type === 'service' && scope.role === 'SYSTEM') return plan
+  if (scope.actor.type === 'service' && scope.role === 'SYSTEM') return withEntityRules(kernel, plan)
   const protectedFields = protectedActorFields(kernel.config)
-  return { ...plan, rules: plan.rules.map(rule => ({ ...rule, statements: rule.statements.map(original => {
+  return withEntityRules(kernel, { ...plan, rules: plan.rules.map(rule => ({ ...rule, statements: rule.statements.map(original => {
     // Cascading revocation and stored invitation targets carry their own authority.
     if (userLinkWriter(original) === 'cleanup') return original
     const ts = tokens(original.sql); const top = ts.filter(t => t.depth === 0)
@@ -181,7 +182,44 @@ export function enforcePlan(kernel: KernelRegistry, scope: Scope, plan: AtomicPl
       if (protect && columns.some(field => protectedFields.has(field))) throw new ApiError(403, 'field_forbidden')
     } else throw new UnsupportedAtomicOperation('Unsupported policy mutation')
     return { ...statement, policyGuard: guard }
+  }) })) })
+}
+/** Every INSERT and UPDATE of an entity with declared rules is asserted, for every scope
+ * and writer. This grants nothing and never refuses a statement by its shape: a shape
+ * whose written rows cannot be identified asserts the whole table. */
+function withEntityRules(kernel: KernelRegistry, plan: AtomicPlan): AtomicPlan {
+  return { ...plan, rules: plan.rules.map(rule => ({ ...rule, statements: rule.statements.map(statement => {
+    const ruleGuard = entityRuleGuard(kernel, statement)
+    return ruleGuard ? { ...statement, ruleGuard } : statement
   }) })) }
+}
+function entityRuleGuard(kernel: KernelRegistry, statement: GuardedStatement): EntityRuleGuard | undefined {
+  const ts = tokens(statement.sql)
+  const operation = ts[0]?.text.toUpperCase()
+  if (operation !== 'INSERT' && operation !== 'UPDATE') return
+  let index = ts[1]?.text.toUpperCase() === 'OR' ? 3 : 1
+  if (operation === 'INSERT') index++ // INTO
+  if (ts[index + 1]?.text === '.') index += 2 // main.table
+  if (!ts[index]) return
+  const entity = identifier(ts[index]).replace(/^'|'$/g, '')
+  const assertion = entityRuleAssertion(kernel.config, entity)
+  if (!assertion) return
+  const guard = writeGuard(statement)
+  const top = ts.filter(t => t.depth === 0).map(t => ({ ...t, word: t.text.toUpperCase() }))
+  if (operation === 'INSERT') {
+    // An upsert also changes an existing row that neither its id nor its rowid names.
+    if (top.some((t, i) => t.word === 'DO' && top[i + 1]?.word === 'UPDATE')) return { entity, assertion, rows: 'table' }
+    return guard?.id !== undefined ? { entity, assertion, rows: 'id', id: guard.id } : { entity, assertion, rows: 'inserted' }
+  }
+  if (guard?.where) return { entity, assertion, rows: 'policy' }
+  const plain = index === 1 && top[2]?.word === 'SET' && !top.some(t => ['FROM', 'RETURNING', 'ORDER', 'LIMIT'].includes(t.word))
+    && !ts.some((t, i) => [':', '@', '$'].includes(t.text) || (t.text === '?' && ts[i + 1]?.start === t.end && /^\d/.test(ts[i + 1].text)))
+  if (!plain) return { entity, assertion, rows: 'table' }
+  const where = top.find(t => t.word === 'WHERE')
+  const bindings = statement.bindings ?? []
+  return { entity, assertion, rows: 'updated',
+    mutation: { sql: where ? statement.sql.slice(0, where.start) : statement.sql, bindings: where ? bindings.slice(0, where.binding) : bindings },
+    where: { sql: where ? statement.sql.slice(where.end) : '1=1', bindings: where ? bindings.slice(where.binding) : [] } }
 }
 function rowKey(guard: WriteGuard): string {
   const table = quote(guard.entity)
