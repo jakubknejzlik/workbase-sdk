@@ -3,7 +3,7 @@ import { postCommitFor } from './post-commit'
 import { needsPolicyReceipt, receiptIdentity, receiptExpression, authorizeReplay } from './policy-receipts'
 import { kernelFor } from '../kernel/registry'
 import { loadActorProjection } from '../policies'
-import { enforcePlan } from './policies'
+import { enforcePlan, attachEntityRules } from './policies'
 import { z } from 'zod'
 import { ApiError } from '../errors'
 import { makeEvent } from '../audit-event'
@@ -55,7 +55,7 @@ export async function executeAtomic<S extends z.ZodType>(operation: AtomicOperat
     prepared = await operation.prepare?.(Object.freeze({ __proto__: null, ...context, reader: Object.freeze({ __proto__: null, first: <T>(query: Parameters<typeof reader.first>[0]) => reader.first<T>(query) }) }), body)
     const rawPlan = operation.plan(Object.freeze({ __proto__: null, ...context, prepared, now: new Date().toISOString(), newId: crypto.randomUUID() }), body)
     validatePlan(rawPlan)
-    const plan = enforcePlan(kernelFor(config), scope, rawPlan, memberMode)
+    const plan = attachEntityRules(kernelFor(config), enforcePlan(kernelFor(config), scope, rawPlan, memberMode))
     conflict = plan.conflict
     const event = makeEvent(config, scope, plan.event.operation, plan.event.entity, plan.event.entityId, plan.event.before, plan.event.after, plan.event.details)
     const response = policyIdentity ? receiptExpression(config, plan.rules, runId, plan.result, policyIdentity) : { sql: '?', bindings: [JSON.stringify(plan.result)] }

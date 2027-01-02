@@ -394,6 +394,54 @@ independently granted access. `client.actWith(entity, id, name, body, signal)`
 returns `{record, result}` after the same cache refresh as `act()`; credentials
 stay in the result and are never cached as record data.
 
+### Field rules and checks on every write
+
+The declared `enum` values, `bool`, `min` and entity `checks` (`left <= right` or
+`left >= right`) are enforced by the SDK on the stored rows, not only by the
+database `CHECK` constraints, which remain in place. The SDK asserts the rules in
+the same D1 batch as the write, on the rows as they are after the whole plan. A
+partial update is compared with the stored value of the other field, a parallel
+write cannot get in between, and a refusal rolls back the domain rows, the audit
+event and the idempotency record. As in SQL `CHECK`, a comparison with a null
+value passes.
+
+Checked writes:
+
+- CRUD create and update, including console imports and the data MCP, which use
+  the same HTTP API;
+- every `INSERT` and `UPDATE` of an atomic plan: commands, record actions,
+  workflow steps and compensations, account provisioning and account links;
+- the records of a local seed (`seedStatements`, `prepareLocalInstance`).
+
+Not checked: SQL outside the SDK, such as migrations, scripts, `wrangler d1
+execute` and a plugin or application that calls the D1 binding directly. System
+tables are not checked either.
+
+A refusal is `409 constraint_conflict` with `detail: { entity, rule }`, where
+`rule` is the field name or, for an entity check, `"left <= right"`. While the
+database constraint exists, it refuses first and the response has no `detail`.
+CRUD input validation still answers `400 validation_error` for a single invalid
+value.
+
+The whole stored row must satisfy the rules, so once a table has no `CHECK`, a row
+that already breaks one refuses any update, including one of an unrelated field or
+removal of an account link. After a migration or script, list such rows:
+
+```ts
+import { findEntityRuleViolations } from '@workbasehq/core'
+
+const violations = await findEntityRuleViolations(env.DB, config)
+// [{ entity, id, organizationId, rules: ['status', 'low <= high'] }]
+```
+
+It only reads, covers all organizations and scans every entity that declares a
+rule. The SDK offers no write helper for scripts.
+
+An upsert (`ON CONFLICT ... DO UPDATE`, available only to plans that skip row
+policies) and an `UPDATE` of such a plan in a form other than
+`UPDATE table SET ... [WHERE ...]` cannot name their rows, so they assert the
+whole table.
+
 ### Named entity constraints
 
 Author stored-field uniqueness next to an entity's fields:

@@ -4,6 +4,15 @@
 
 ### Changed
 
+- Declared `enum`, `bool`, `min` and entity `checks` are now enforced by the SDK on
+  the stored rows of every SDK write (CRUD, imports, data MCP, commands, record
+  actions, workflows, local seed), in the same D1 batch as the write. A refusal is
+  `409 constraint_conflict` with `detail: { entity, rule }`. New read-only
+  `findEntityRuleViolations(db, config)` lists stored rows that break a rule.
+  Database `CHECK` constraints are unchanged. A write to an entity with such rules
+  adds one or two D1 statements. The `GuardedStatement` type has a new
+  execution-owned `ruleGuard` property; a plan that supplies it is refused. See
+  [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write). (PR #510)
 - Entity tables, columns and indexes are generated with
   ts-query 0.21.0 (was 0.16.1). The public API does not change,
   and neither do `schema.lock.json`, released migrations or triggers. Generated

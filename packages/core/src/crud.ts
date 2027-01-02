@@ -4,7 +4,7 @@ import { accountAccessState, canReadAccountAccess } from './worker-access'
 import { recordActionRoutes } from './record-action-routes'
 import { recordActions } from './record-actions'
 import { assertActorFields } from './policies'
-import { enforcePlan, writeFilter } from './execution/policies'
+import { enforcePlan, attachEntityRules, writeFilter } from './execution/policies'
 import { compile } from './execution/compiler'
 import type { GuardedStatement } from './execution/types'
 import { z } from 'zod'
@@ -52,7 +52,7 @@ export function crudRoutes(app: App, config: InstanceConfig, env: RuntimeEnv) {
     return result
   }
   async function mutate(name: string, scope: Scope, statement: GuardedStatement, event: AuditEvent, tail: D1PreparedStatement[] = []) {
-    const plan = enforcePlan(kernel, scope, { rules: [{ name: 'crud_write', statements: [{ ...statement, expectRows: 1 }] }], event: { entity: name, entityId: '', operation: 'crud' }, result: { status: 200, body: {} } })
+    const plan = attachEntityRules(kernel, enforcePlan(kernel, scope, { rules: [{ name: 'crud_write', statements: [{ ...statement, expectRows: 1 }] }], event: { entity: name, entityId: '', operation: 'crud' }, result: { status: 200, body: {} } }))
     const sql = compile({ runId: crypto.randomUUID(), rules: plan.rules })
     const cleanup = sql.pop()!
     const settle = hasAuditHistory(config) ? [settlePendingHistory('audit_outbox', event.event_id)] : []
