@@ -39,6 +39,13 @@ it('still rejects an invalid rule that follows valid ones', () => {
   config.policies.parents.guest = { where: { title: { eq: '$actor.missing' } } }
   expect(() => validatePolicies(config)).toThrow('Unknown $actor field: missing')
 })
+it.each([[[]], [5], [true], ['']])('rejects %j as a condition but accepts an empty object', where => {
+  const config = instance(roles)
+  config.policies.parents.guest = { where: {} }
+  expect(() => validatePolicies(config)).not.toThrow()
+  config.policies.parents.guest = { where: where as never }
+  expect(() => validatePolicies(config)).toThrow()
+})
 it('builds the query grammar once per registry and keeps entities apart', () => {
   const kernel = new KernelRegistry(instance([]), { authorization: 'trust' })
   const scope: Scope = { organizationId: 'org-a', actor: { type: 'user', id: 'startup' }, role: 'owner', correlationId: 'startup' }
