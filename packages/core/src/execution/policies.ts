@@ -5,7 +5,9 @@ import type { Predicate, PredicateRelation, TableFilter } from '../kernel/plugin
 import { actorAccountId, canManageAccountAssignments, protectedActorFields } from '../policies'
 import { quote } from '../migrations/schema'
 import type { Scope } from '../types'
-import type { AtomicPlan, GuardedStatement, PolicyWriteGuard, SqlStatement, SqlValue } from './types'
+import type { AtomicPlan, EntityRuleGuard, GuardedStatement, PolicyWriteGuard, SqlStatement, SqlValue } from './types'
+import { entityAssertions } from '../entity-rules'
+import { immutableChecks } from '../relation-rules'
 import { UnsupportedAtomicOperation } from './errors'
 import { assertUnprotectedFields, userLinkWriter, userLinkPolicyFilter } from '../user-links'
 
@@ -182,6 +184,49 @@ export function enforcePlan(kernel: KernelRegistry, scope: Scope, plan: AtomicPl
     } else throw new UnsupportedAtomicOperation('Unsupported policy mutation')
     return { ...statement, policyGuard: guard }
   }) })) }
+}
+/** Every INSERT and UPDATE of an entity with declared rules or relation constraints is asserted, for every scope
+ * and writer. Apply after enforcePlan, whose write guards name the updated rows. This is
+ * data integrity, not authorization: it grants nothing and never refuses a statement by
+ * its shape. A shape whose written rows cannot be identified asserts the whole table. */
+export function attachEntityRules(kernel: KernelRegistry, plan: AtomicPlan): AtomicPlan {
+  return { ...plan, rules: plan.rules.map(rule => ({ ...rule, statements: rule.statements.map(statement => {
+    const ruleGuard = entityRuleGuard(kernel, statement)
+    return ruleGuard ? { ...statement, ruleGuard } : statement
+  }) })) }
+}
+function entityRuleGuard(kernel: KernelRegistry, statement: GuardedStatement): EntityRuleGuard | undefined {
+  const ts = tokens(statement.sql)
+  const operation = ts[0]?.text.toUpperCase()
+  if (operation !== 'INSERT' && operation !== 'UPDATE') return
+  let index = ts[1]?.text.toUpperCase() === 'OR' ? 3 : 1
+  if (operation === 'INSERT') index++ // INTO
+  if (ts[index + 1]?.text === '.') index += 2 // main.table
+  if (!ts[index]) return
+  const entity = identifier(ts[index]).replace(/^'|'$/g, '')
+  const assertions = entityAssertions(kernel.config, entity)
+  const guard = writeGuard(statement)
+  const top = ts.filter(t => t.depth === 0).map(t => ({ ...t, word: t.text.toUpperCase() }))
+  // An upsert also changes an existing row that neither its id nor its rowid names.
+  const upsert = operation === 'INSERT' && top.some((t, i) => t.word === 'DO' && top[i + 1]?.word === 'UPDATE')
+  // A plain INSERT leaves stored values alone; only an UPDATE, upsert or replacement changes them.
+  const changes = operation === 'UPDATE' || upsert || (ts[1]?.text.toUpperCase() === 'OR' && ts[2]?.text.toUpperCase() === 'REPLACE')
+  const immutable = changes ? immutableChecks(kernel.config, entity) : []
+  if (!assertions.length && !immutable.length) return
+  const base = { entity, assertions, ...(immutable.length ? { immutable } : {}) }
+  if (operation === 'INSERT') {
+    if (upsert) return { ...base, rows: 'table' }
+    return guard?.id !== undefined ? { ...base, rows: 'id', id: guard.id } : { ...base, rows: 'inserted' }
+  }
+  if (guard?.where) return { ...base, rows: 'policy' }
+  const plain = index === 1 && top[2]?.word === 'SET' && !top.some(t => ['FROM', 'RETURNING', 'ORDER', 'LIMIT'].includes(t.word))
+    && !ts.some((t, i) => [':', '@', '$'].includes(t.text) || (t.text === '?' && ts[i + 1]?.start === t.end && /^\d/.test(ts[i + 1].text)))
+  if (!plain) return { ...base, rows: 'table' }
+  const where = top.find(t => t.word === 'WHERE')
+  const bindings = statement.bindings ?? []
+  return { ...base, rows: 'updated',
+    mutation: { sql: where ? statement.sql.slice(0, where.start) : statement.sql, bindings: where ? bindings.slice(0, where.binding) : bindings },
+    where: { sql: where ? statement.sql.slice(where.end) : '1=1', bindings: where ? bindings.slice(where.binding) : [] } }
 }
 function rowKey(guard: WriteGuard): string {
   const table = quote(guard.entity)

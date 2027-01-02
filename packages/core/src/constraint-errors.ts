@@ -1,5 +1,7 @@
 import type { InstanceConfig } from './config'
 import { ApiError } from './errors'
+import { failedEntityRule } from './entity-rules'
+import { failedRelationRule } from './relation-rules'
 import { MAX_UNIQUE_CONSTRAINT_FIELDS, uniqueConstraintIdentity, refEqualityToken, refImmutableToken } from './entity-constraints'
 
 const d1Prefix = 'D1_ERROR: '
@@ -66,15 +68,25 @@ function generatedToken(error: unknown, config: InstanceConfig, kind: 'ref_equal
   }
   if (matches.size === 1) return [...matches][0]
 }
+/** The constraint refused by a database trigger or by the SDK's own assertion. */
+function refusedConstraint(error: unknown, config: InstanceConfig, kind: 'ref_equality' | 'ref_immutable', tokenFor: (table: string, name: string) => string): string | undefined {
+  const asserted = failedRelationRule(error, config)
+  return generatedToken(error, config, kind, tokenFor) ?? (asserted?.kind === kind ? asserted.constraintId : undefined)
+}
 export function refEqualityMismatch(error: unknown, config: InstanceConfig): ApiError | undefined {
-  const constraintId = generatedToken(error, config, 'ref_equality', refEqualityToken)
+  const constraintId = refusedConstraint(error, config, 'ref_equality', refEqualityToken)
   if (constraintId) return new ApiError(422, 'ref_equality_mismatch', undefined, { constraintId })
 }
 /** 409: the write is well-formed but conflicts with current state (the row is referenced). */
 export function refImmutableViolation(error: unknown, config: InstanceConfig): ApiError | undefined {
-  const constraintId = generatedToken(error, config, 'ref_immutable', refImmutableToken)
+  const constraintId = refusedConstraint(error, config, 'ref_immutable', refImmutableToken)
   if (constraintId) return new ApiError(409, 'ref_immutable', undefined, { constraintId })
 }
+/** Same status and code as a database CHECK constraint, plus the name of the rule. */
+export function entityRuleViolation(error: unknown, config: InstanceConfig): ApiError | undefined {
+  const detail = failedEntityRule(error, config)
+  if (detail) return new ApiError(409, 'constraint_conflict', undefined, detail)
+}
 export function constraintError(error: unknown, config: InstanceConfig): ApiError | undefined {
-  return refImmutableViolation(error, config) ?? refEqualityMismatch(error, config) ?? uniqueConflict(error, config)
+  return entityRuleViolation(error, config) ?? refImmutableViolation(error, config) ?? refEqualityMismatch(error, config) ?? uniqueConflict(error, config)
 }

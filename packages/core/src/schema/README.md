@@ -394,6 +394,78 @@ independently granted access. `client.actWith(entity, id, name, body, signal)`
 returns `{record, result}` after the same cache refresh as `act()`; credentials
 stay in the result and are never cached as record data.
 
+### Field rules and checks on every write
+
+The declared `enum` values, `bool`, `min` and entity `checks` (`left <= right` or
+`left >= right`) are enforced by the SDK on the stored rows, not only by the
+database `CHECK` constraints, which remain in place. The SDK asserts the rules in
+the same D1 batch as the write, on the rows as they are after the whole plan. A
+partial update is compared with the stored value of the other field, a parallel
+write cannot get in between, and a refusal rolls back the domain rows, the audit
+event and the idempotency record. As in SQL `CHECK`, a comparison with a null
+value passes.
+
+Checked writes:
+
+- CRUD create and update, including console imports and the data MCP, which use
+  the same HTTP API;
+- every `INSERT` and `UPDATE` of an atomic plan: commands, record actions,
+  workflow steps and compensations, account provisioning and account links;
+- the records of a local seed (`seedStatements`, `prepareLocalInstance`).
+
+Not checked: SQL outside the SDK, such as migrations, scripts, `wrangler d1
+execute` and a plugin or application that calls the D1 binding directly. System
+tables are not checked either.
+
+A refusal is `409 constraint_conflict` with `detail: { entity, rule }`, where
+`rule` is the field name or, for an entity check, `"left <= right"`. While the
+database constraint exists, it refuses first and the response has no `detail`.
+CRUD input validation still answers `400 validation_error` for a single invalid
+value.
+
+The whole stored row must satisfy the rules, so once a table has no `CHECK`, a row
+that already breaks one refuses any update, including one of an unrelated field or
+removal of an account link. After a migration or script, list such rows:
+
+```ts
+import { findEntityRuleViolations } from '@workbasehq/core'
+
+const violations = await findEntityRuleViolations(env.DB, config)
+// [{ entity, id, organizationId, rules: ['status', 'low <= high'] }]
+```
+
+It only reads, covers all organizations and scans every entity that declares a
+rule or a `ref_equality` constraint; a broken equality is listed as
+`ref_equality:<constraint-name>`. `ref_immutable` is not listed: it describes a
+change, which stored rows cannot show, so it cannot be verified from stored data.
+The SDK offers no write helper for scripts.
+
+An upsert (`ON CONFLICT ... DO UPDATE`, available only to plans that skip row
+policies) and an `UPDATE` of such a plan in a form other than
+`UPDATE table SET ... [WHERE ...]` cannot name their rows, so they assert the
+whole table.
+
+### Relation constraints on every write
+
+`ref_equality` and `ref_immutable` (below) are enforced twice: by database triggers,
+which refuse first while they exist, and by the SDK in the same D1 batch as the
+write. The SDK covers the write paths listed above, and only entities that take
+part in one of these constraints get added statements. A refusal has the same
+status, code and `detail.constraintId` either way and rolls back the whole batch.
+
+- `ref_equality` is asserted after the whole plan, on the written rows of the
+  constrained entity and on the rows that refer to written rows of the referenced
+  entity. Without the triggers, a plan may pass through a mismatch that it repairs
+  before it ends. A stored mismatch refuses later updates of either row, including
+  updates of unrelated fields.
+- `ref_immutable` remembers the referenced rows that a write may touch and compares
+  them directly after that write, so it wins over `ref_equality` when one write
+  breaks both. An `UPDATE` checks the rows it selects; an upsert, a replacing
+  insert or an `UPDATE` in a form the SDK cannot split checks every referenced row.
+  A plain insert and a delete add nothing.
+
+SQL outside the SDK is covered by the triggers only.
+
 ### Named entity constraints
 
 Author stored-field uniqueness next to an entity's fields:

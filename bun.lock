@@ -38,7 +38,7 @@
     },
     "packages/core": {
       "name": "@workbasehq/core",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "bin": {
         "workbase-migrate": "src/infra/bin.mjs"
       },
@@ -46,7 +46,7 @@
         "hono": "4.13.13",
         "typescript": "^6.0.0",
         "zod": "4.6.7",
-        "@jakub.knejzlik/ts-query": "0.16.1"
+        "@jakub.knejzlik/ts-query": "0.21.0"
       },
       "devDependencies": {
         "jose": "6.2.13",
@@ -99,7 +99,7 @@
     },
     "packages/mcp": {
       "name": "@workbasehq/mcp",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "bin": {
         "workbase-mcp": "src/bin.ts",
         "workbase": "src/bin.ts"
@@ -116,7 +116,7 @@
     },
     "packages/plugins": {
       "name": "@workbasehq/plugins",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "dependencies": {
         "better-auth": "1.7.1",
         "zod": "4.6.7"
@@ -141,7 +141,7 @@
         "@tanstack/react-query": "^5.90.21",
         "@tanstack/react-router": "^1.170.41",
         "@tanstack/router-generator": "^1.146.2",
-        "@workbasehq/core": "0.7.0",
+        "@workbasehq/core": "0.8.0",
         "es-module-lexer": "^2.3.2",
         "react": "^19.2.8",
         "typescript": ">=5.7.2 <7",
@@ -1855,7 +1855,7 @@
       "sha512-SQ7Kzhh9+D+ZW9MA0zkYv3VXhIDNx+LzM6EJ+/65I3QY+enU6Itte7E5XX7EWrqLW2FN4n06GWzBnPoC3th2aQ=="
     ],
     "@jakub.knejzlik/ts-query": [
-      "@jakub.knejzlik/ts-query@0.16.1",
+      "@jakub.knejzlik/ts-query@0.21.0",
       "",
       {
         "dependencies": {
@@ -1863,7 +1863,7 @@
           "pako": "^2.1.0"
         }
       },
-      "sha512-ZPVVAqSuh96hL6R84ZGe5fiDuungq+CqNbWyBNj3joH8lxxNvZUZxXOFh2+AvLFwqetuIToMBrn09o8Qo2KsmA=="
+      "sha512-u/tHl4wwPVXr1xbe1Yn1qDMaqVdHLmVV6opSUt4qoFWt8FWmf2b7SBQVvSDixFi2wfmN17ad+1FBoY54Xm+kBg=="
     ],
     "@jridgewell/gen-mapping": [
       "@jridgewell/gen-mapping@0.3.13",

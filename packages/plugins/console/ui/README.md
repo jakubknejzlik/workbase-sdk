@@ -187,10 +187,11 @@ filter is a chip that can be removed, and **Clear filters** removes all of them,
 also from the empty state. View conditions are part of the view and have no chip.
 
 The server authorizes every query as before. A filter on a field the user may not
-read, or on a reference the user may not search, is absent, and so is a view that
-filters by such a field. A `me` view also needs `read` on `users`, which a policy
-can limit to the own row (`{ id: { eq: '$actor.id' } }`), and on the account link
-of the referenced entity. Filters and views change no query limit.
+read, or on a reference the user may not search, is absent. A view is absent when
+it filters by a field the user may not read. Only a `me` view also checks the
+referenced entity: it needs `read` on `users`, which a policy can limit to the own
+row (`{ id: { eq: '$actor.id' } }`), and on the account link of the referenced
+entity. Filters and views change no query limit.
 
 The URL keeps `view` and `filters` next to the other list settings, so reload, a
 copied link and **Back** restore them. Unknown or invalid values are ignored.

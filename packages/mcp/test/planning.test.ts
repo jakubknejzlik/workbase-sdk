@@ -10,10 +10,10 @@ import { createEntity, initialSchema } from '@workbasehq/core/migrations/schema'
 const bundle = { config: sample, indexes: [], fingerprint: '', guards: {}, migrations: migrations(sample) }
 
 it.each([
-  ['generated column', 'columns', (sql: string) => sql.replace('"name" TEXT', '"name" TEXT, derived TEXT GENERATED ALWAYS AS (upper(name)) VIRTUAL')],
+  ['generated column', 'columns', (sql: string) => sql.replace('`name` TEXT', '`name` TEXT, derived TEXT GENERATED ALWAYS AS (upper(name)) VIRTUAL')],
   ['WITHOUT ROWID', 'rowid', (sql: string) => sql.replace(');\nCREATE INDEX', ') WITHOUT ROWID;\nCREATE INDEX')],
-  ['partial UNIQUE known index', 'indexes', (sql: string) => sql.replace('CREATE INDEX "people_org_idx" ON "people"(organization_id, id)', 'CREATE UNIQUE INDEX "people_org_idx" ON "people"(organization_id, name) WHERE name IS NOT NULL')],
-  ['inline UNIQUE', 'indexes', (sql: string) => sql.replace('"name" TEXT', '"name" TEXT UNIQUE')],
+  ['partial UNIQUE known index', 'indexes', (sql: string) => sql.replace('CREATE INDEX `people_org_idx` ON `people` (`organization_id`, `id`)', 'CREATE UNIQUE INDEX `people_org_idx` ON `people` (`organization_id`, `name`) WHERE name IS NOT NULL')],
+  ['inline UNIQUE', 'indexes', (sql: string) => sql.replace('`name` TEXT', '`name` TEXT UNIQUE')],
 ] as const)('rejects physical drift with closed diagnostics in replay and real disposable D1: %s', async (_label, difference, modify) => {
   const config = defineInstance({ id: 'physical_guard', revision: 1, roles: ['owner'], entities: { people: { fields: { name: { type: 'string' } } } } })
   const original = createEntity('people', config.entities.people)
@@ -44,7 +44,7 @@ describe('safe planning', () => {
   })
   it('uses the core planner and validates the resulting schema', async () => {
     const p = prepare(sample, [], [{ kind: 'add_field', entity: 'jobs', field: 'notes', definition: { type: 'text' } }])
-    expect(p.sql.replaceAll('"', '')).toContain('ALTER TABLE jobs ADD COLUMN notes TEXT')
+    expect(p.sql.replaceAll('`', '')).toContain('ALTER TABLE jobs ADD COLUMN notes TEXT')
     expect(p.target.revision).toBe(sample.revision + 1)
     expect((await expectedSnapshot(bundle, p)).some(t => t.name === 'jobs')).toBe(true)
     expect((await instanceMeta(bundle)).revision).toBe(sample.revision)

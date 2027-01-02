@@ -45,7 +45,7 @@ it.each([
 ] as const)('refuses numeric exponent %s replaced by an identifier expression', async (minimum, defaultValue, expression, probe) => {
   const { from, to } = fixture(minimum, defaultValue)
   const original = createEntity('people', from.entities.people)
-  const changed = original.replace(`CHECK ("n" >= ${minimum})`, `CHECK ("n" >= ${expression})`)
+  const changed = original.replace(`CHECK (\`n\` >= ${minimum})`, `CHECK (\`n\` >= ${expression})`)
   expect(changed).not.toBe(original)
   await apply(initialSchema(from).replace(original, changed)); await seed()
   // Both schemas accept the populated row, but only the drifted CHECK accepts this value.
@@ -134,7 +134,7 @@ it.each([
   ['numeric spelling', 'DEFAULT -1', 'DEFAULT -1.0', 'columns'],
   ['string contents', `DEFAULT ${literal(nameDefault)}`, `DEFAULT ${literal("Keep,(a 'quoted' value)")}`, 'columns'],
   ['string case', `DEFAULT ${literal(nameDefault)}`, `DEFAULT ${literal(nameDefault.toLowerCase())}`, 'columns'],
-  ['no default versus NULL', '"parent" TEXT', '"parent" TEXT DEFAULT NULL', 'columns'],
+  ['no default versus NULL', '`parent` TEXT', '`parent` TEXT DEFAULT NULL', 'columns'],
 ] as const)('refuses DEFAULT drift with unchanged schema, data and revision: %s', async (_label, search, replacement, difference) => {
   const { from, to } = fixture()
   const original = createEntity('people', from.entities.people)
@@ -151,11 +151,11 @@ it.each(['column', 'index', 'foreign key', 'table', 'all identifiers'] as const)
   const { from, to } = fixture()
   const original = createEntity('people', from.entities.people)
   let changed = original
-  if (variant === 'column') changed = changed.replaceAll('"name"', '"NAME"')
-  if (variant === 'index') changed = changed.replaceAll('"people_org_idx"', '"PEOPLE_ORG_IDX"')
-  if (variant === 'foreign key') changed = changed.replaceAll('REFERENCES "people"(organization_id, id)', 'REFERENCES "PEOPLE"(ORGANIZATION_ID, ID)')
-  if (variant === 'table') changed = changed.replaceAll('"people"', '"PEOPLE"')
-  if (variant === 'all identifiers') changed = changed.replaceAll(/"[a-z_]+"/g, identifier => identifier.toUpperCase())
+  if (variant === 'column') changed = changed.replaceAll('`name`', '`NAME`')
+  if (variant === 'index') changed = changed.replaceAll('`people_org_idx`', '`PEOPLE_ORG_IDX`')
+  if (variant === 'foreign key') changed = changed.replaceAll('REFERENCES `people` (`organization_id`, `id`)', 'REFERENCES `PEOPLE` (`ORGANIZATION_ID`, `ID`)')
+  if (variant === 'table') changed = changed.replaceAll('`people`', '`PEOPLE`')
+  if (variant === 'all identifiers') changed = changed.replaceAll(/`[a-z_]+`/g, identifier => identifier.toUpperCase())
   expect(changed).not.toBe(original)
   await apply(initialSchema(from).replace(original, changed)); await seed()
   const index = variant === 'index' || variant === 'all identifiers' ? 'PEOPLE_NAME_IDX' : 'people_name_idx'

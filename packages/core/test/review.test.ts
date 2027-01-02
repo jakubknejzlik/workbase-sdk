@@ -17,7 +17,7 @@ it('A1 drops populated child tables before their parents', async () => {
   const target = defineInstance({ ...service, revision: 2, ui: undefined, policies: { clients: service.policies.clients }, entities: { clients: { ...service.entities.clients, relations: {} } }, permissions: { owner: { clients: ['read'] } } })
   const migration = plan(service, target, { allowDestructive: true })
   expect(migration.blocked).toEqual([])
-  expect(migration.sql.indexOf('DROP TABLE "notes"')).toBeLessThan(migration.sql.indexOf('DROP TABLE "tasks"'))
+  expect(migration.sql.indexOf('DROP TABLE `notes`')).toBeLessThan(migration.sql.indexOf('DROP TABLE `tasks`'))
   await env.DB.exec(migration.sql.split('\n').filter(l => !l.startsWith('--')).join(' '))
   expect(await env.DB.prepare('SELECT count(*) AS n FROM clients').first('n')).toBe(1)
 })

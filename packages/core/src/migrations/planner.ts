@@ -1,6 +1,7 @@
 import { uniqueIndexName } from '../entity-constraints'
 import { defineInstance, inspectInstance, type InstanceConfig } from '../config'
-import { renderUniqueConstraint, physicalTables, column, createEntity, initialSchema, literal, quote, revisionSQL } from './schema'
+import { renderUniqueConstraint, physicalTable, physicalTables, createEntity, initialSchema, literal, quote, revisionSQL } from './schema'
+import { addColumnSQL, createIndexSQL, dropColumnSQL, dropIndexSQL, dropTableSQL, renameColumnSQL } from './ddl'
 import { rebuildWithNullableRefs, type SupplementalIndex } from './rebuild'
 import { diffSpecs, schemaLock } from './schema-lock'
 import { assertNoRenameSQL } from './schema-plan'
@@ -45,7 +46,7 @@ export function plan(fromConfig: InstanceConfig | null, toConfig: InstanceConfig
     visiting.delete(name); visited.add(name); parentsFirst.push(name)
   }
   for (const name of removed) visit(name)
-  if (options.allowDestructive) for (const name of parentsFirst.reverse()) sql.push(`DROP TABLE ${quote(name)};`)
+  if (options.allowDestructive) for (const name of parentsFirst.reverse()) sql.push(dropTableSQL(name))
   for (const [name, previous] of Object.entries(from.entities)) {
     if (!to.entities[name]) {
       destructive.push(`DROP TABLE ${name}`)
@@ -59,7 +60,7 @@ export function plan(fromConfig: InstanceConfig | null, toConfig: InstanceConfig
       if (old.kind !== 'unique') continue
       const current = next.constraints?.find(c => c.name === old.name)
       if (current && JSON.stringify(current.kind === 'unique' ? current.fields : undefined) !== JSON.stringify(old.fields)) blocked.push(`Changing constraint ${name}.${old.name} requires a new name`)
-      if (!current || JSON.stringify(current) !== JSON.stringify(old)) sql.push(`DROP INDEX ${quote(uniqueIndexName(name, old.name))};`)
+      if (!current || JSON.stringify(current) !== JSON.stringify(old)) sql.push(dropIndexSQL(uniqueIndexName(name, old.name)))
     }
     const constraintSQL = (next.constraints ?? []).filter(c => c.kind === 'unique' && !previous.constraints?.some(old => JSON.stringify(old) === JSON.stringify(c))).flatMap(c => c.kind === 'unique' ? [renderUniqueConstraint(name, c)] : [])
     const renamed = new Set<string>()
@@ -75,10 +76,10 @@ export function plan(fromConfig: InstanceConfig | null, toConfig: InstanceConfig
       if (oldKey !== key) {
         if (!old || next.fields[oldKey] || renamed.has(oldKey)) { blocked.push(`Ambiguous rename: ${name}.${oldKey} -> ${key}`); continue }
         renamed.add(oldKey)
-        sql.push(`ALTER TABLE ${quote(name)} RENAME COLUMN ${quote(oldKey)} TO ${quote(key)};`)
+        sql.push(renameColumnSQL(name, oldKey, key))
         if (old.type === 'ref') {
-          sql.push(`DROP INDEX ${quote(`${name}_${oldKey}_idx`)};`)
-          sql.push(`CREATE INDEX ${quote(`${name}_${key}_idx`)} ON ${quote(name)}(organization_id, ${quote(key)});`)
+          sql.push(dropIndexSQL(`${name}_${oldKey}_idx`))
+          sql.push(createIndexSQL(`${name}_${key}_idx`, name, ['organization_id', key]))
         }
       }
       if (old) {
@@ -102,7 +103,7 @@ export function plan(fromConfig: InstanceConfig | null, toConfig: InstanceConfig
           continue
         }
         if (field.required && (field.default === undefined || field.default === null)) { blocked.push(`Required added field needs a non-null backfill default: ${name}.${key}`); continue }
-        sql.push(`ALTER TABLE ${quote(name)} ADD COLUMN ${column(key, field)};`)
+        sql.push(addColumnSQL(name, physicalTable(name, { ...next, fields: { [key]: field } }).columns.at(-1)!))
         if (field.backfillFrom) {
           const ref = next.fields[field.backfillFrom.refField]
           const source = `(SELECT source.${quote(field.backfillFrom.valueField)} FROM ${quote(ref.entity!)} source WHERE source.organization_id = ${quote(name)}.organization_id AND source.id = ${quote(name)}.${quote(field.backfillFrom.refField)})`
@@ -115,7 +116,7 @@ export function plan(fromConfig: InstanceConfig | null, toConfig: InstanceConfig
       if (field.computed || next.fields[key] || renamed.has(key)) continue
       destructive.push(`DROP COLUMN ${name}.${key}`)
       if (field.type === 'ref' || previous.checks.some(c => c.left === key || c.right === key)) blocked.push(`Constraint-bearing column removal requires a manually reviewed migration: ${name}.${key}`)
-      else if (options.allowDestructive) sql.push(`ALTER TABLE ${quote(name)} DROP COLUMN ${quote(key)};`)
+      else if (options.allowDestructive) sql.push(dropColumnSQL(name, key))
     }
     if (constrained && rebuilds.has(name)) blocked.push(`Rebuilding a constrained table requires a manually reviewed migration: ${name}`)
     sql.push(...constraintSQL)

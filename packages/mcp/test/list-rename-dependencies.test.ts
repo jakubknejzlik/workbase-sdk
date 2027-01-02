@@ -128,7 +128,7 @@ describe('list rename dependencies', () => {
       views: [{ id: 'unused', label: 'unused', where: { name: { eq: 'unused' } } }, { id: 'access', label: 'unused', rowAccess: 'expired' }] }, true)
     const before = JSON.stringify(plugin.contributes)
     const result = prepare(config, [], [{ kind: 'rename_field', entity: 'records', from: 'unused', to: 'title' }])
-    expect(result.sql).toContain('RENAME COLUMN "unused" TO "title"')
+    expect(result.sql).toContain('RENAME COLUMN `unused` TO `title`')
     expect(result.target.plugins).toContain(plugin)
     new KernelRegistry(result.target, { authorization: 'trust' })
     expect(JSON.stringify(plugin.contributes)).toBe(before)

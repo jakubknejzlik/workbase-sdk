@@ -9,7 +9,7 @@ it('SR-85 proposes enum + filter with default or explicit values, and validates 
   const prepared = prepareConfigProposal(config, patch)
   expect(prepared.target.ui!.entities.interviews.list!.filter).toEqual({ status: { kind: 'enum', placement: 'panel', operators: ['in'] } })
   expect(prepared.target.ui!.entities.interviews.list!.columns).toEqual([{ field: 'title' }, { field: 'status' }])
-  expect(prepared.plan.sql).toContain('ADD COLUMN "status"')
+  expect(prepared.plan.sql).toContain('ADD COLUMN `status`')
   expect(prepared.changes).toContainEqual(expect.objectContaining({ kind: 'field', path: 'entities.interviews.fields.status', change: 'added' }))
   expect(await proposer.propose('add stage field with filter to interviews values: new, hired', config)).toEqual([{ kind: 'add_enum_filter', entity: 'interviews', field: 'stage', values: ['new', 'hired'] }])
   expect(config.entities.interviews.fields.status).toBeUndefined()
