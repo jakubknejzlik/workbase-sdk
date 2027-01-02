@@ -416,7 +416,9 @@ test('a list page has no link to itself, while a list bound on another path keep
   cleanup()
   const definition = { ...route('list', []), path: '/items/recent' }
   render(h(ConsoleProvider, { caps: grants({ probe: meta }), identity: { actorId: 'a', orgId: 'one' }, t, fetch: empty }, h(PageView, { definition, route: definition, entities: { probe: meta }, params: {}, search: {}, navigate })))
-  const back = screen.getByRole('button', { name: 'sdk:back' }); expect(back.nextElementSibling?.tagName).toBe('H1'); expect(back.textContent).toBe(''); fireEvent.click(back); expect(navigate).toHaveBeenCalledWith('/items')
+  const back = screen.getByRole('button', { name: 'sdk:back' }), shown = back as unknown as { textContent: string; nextElementSibling: { tagName: string } | null }
+  expect(shown.nextElementSibling?.tagName).toBe('H1'); expect(shown.textContent).toBe('')
+  fireEvent.click(back); expect(navigate).toHaveBeenCalledWith('/items')
 })
 test('a total that does not fit is dropped without giving up the labels on the list query', async () => {
   const requests: { labels?: string[]; includeTotal?: boolean }[] = []
