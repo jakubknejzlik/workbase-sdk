@@ -44,7 +44,7 @@ for (const locale of ['en', 'cs'] as const) for (const width of [1440, 1280, 900
           })
           writeFileSync(join(output, `b-compact-${locale}-${width}.json`), JSON.stringify({ head, buildSourceCommit: build.sourceCommit, compact }, null, 2))
           // #477: outlined like the reference detail header, replacing the earlier unframed 32px fill.
-          expect(compact.height).toBe('40px'); expect(compact.background).toBe('oklch(1 0 0)'); expect(compact.radius).toBe('9px')
+          expect(compact.height).toBe('40px'); expect(compact.background).toBe('oklch(1 0 0)'); expect(compact.radius).toBe('8px')
           await edit.click()
         }
         const dialog = page.getByRole('dialog')

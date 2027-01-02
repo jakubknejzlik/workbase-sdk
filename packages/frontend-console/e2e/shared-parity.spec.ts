@@ -328,7 +328,7 @@ for (const language of ['en', 'cs'] as const) for (const width of widths) {
       })
       await evidence(info, `controls-${language}-${width}`, measured)
       const desktop = width >= 768
-      expect(measured.actions, 'Import and Add').toEqual(Array(2).fill({ fontSize: desktop ? '12px' : '14px', borderRadius: '9px' }))
+      expect(measured.actions, 'Import and Add').toEqual(Array(2).fill({ fontSize: width >= 1280 ? '12px' : '11px', borderRadius: '9px' }))
       expect(measured.inputs.length, 'search and quick filter').toBeGreaterThanOrEqual(1)
       for (const input of measured.inputs) expect.soft(input, 'toolbar input').toEqual({ fontSize: desktop ? '12px' : '16px', borderRadius: '9px' })
       expect(measured.buttons.length, 'toolbar buttons').toBeGreaterThanOrEqual(3)
@@ -576,6 +576,29 @@ for (const language of ['en', 'cs'] as const) for (const width of [1280, 390] as
       expect.soft(more).toMatchObject({ borderTopWidth: '1px', backgroundColor: edit.backgroundColor, height: 40 })
       expect.soft(invite).toMatchObject({ ...navy, height: 40 })
       expect.soft(save).toMatchObject({ ...navy, height: 40 })
+    })
+  })
+}
+
+// #480: page header actions. List pages use 11px below 1024px; the dashboard keeps 12px at every width, as in the reference.
+for (const language of ['en', 'cs'] as const) for (const width of [1280, 900, 390] as const) {
+  test(`${language} ${width}: #480 page header actions`, async ({ browser }, info) => {
+    await withPage(browser, language, width, async page => {
+      await open(page, 'list')
+      const actions = page.locator('[data-resource-actions]').getByRole('button')
+      await expect(actions).toHaveCount(2)
+      const measured = await Promise.all((await actions.all()).map(look))
+      await evidence(info, `480-actions-${language}-${width}`, measured)
+      for (const action of measured) {
+        expect.soft(action).toMatchObject({ fontSize: width === 1280 ? '12px' : '11px', height: 40 })
+        if (width !== 1280) expect.soft(action.lineHeight).toBeCloseTo(16.28, 1)
+      }
+      for (const action of await actions.all()) {
+        await expect(action).toBeInViewport({ ratio: 1 })
+        await action.click({ trial: true })
+      }
+      await noPageOverflow(page, 'list header')
+      await screenshot(page, info, `480-header-${language}-${width}`)
     })
   })
 }
