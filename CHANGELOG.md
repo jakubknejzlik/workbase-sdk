@@ -42,16 +42,25 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
     hand-written SQL) makes the migration fail without changing data;
   - code or tests that match the generated SQL as text must expect the new
     quoting and spacing. (PR #512)
-- The ts-query update also changes the exported `Fn.dateDiff(unit, start, end)` on
-  SQLite/D1 (PR #512):
-  - for `year`, `hour`, `minute` and `second`, 0.8.0 returned the start year minus
-    the end year. The result is now end minus start in the requested unit;
-  - `week` and `quarter` gave the same wrong result and now throw
+- The ts-query update also changes the result of these exported `Fn` helpers on
+  SQLite/D1, including in `computed` fields and queries (PR #512). Check every use
+  before upgrading:
+  - `Fn.divide` no longer truncates integers: `7 / 2` is `3.5`, it was `3`;
+  - `Fn.year` and `Fn.month` return integers, not text, in SQL that an application
+    renders itself: March is `3`, it was `'03'`. `computed` fields already returned
+    integers. Both helpers read the stored UTC value and no longer convert it to the
+    time zone of the process, which makes no difference on D1, because it runs in UTC.
+    For local time elsewhere, wrap the field: `Q.expr('FN(["DATETIME","start","!!!\\"localtime\\""])')`;
+  - `Fn.dateAdd` by months or years stops at the end of a shorter month: 31 January
+    plus one month is 28 February, it was 3 March;
+  - `Fn.dateDiff(unit, start, end)` with `year`, `hour`, `minute` or `second` returned
+    the start year minus the end year. It is now end minus start in the requested
+    unit. `week` and `quarter` gave the same wrong result and now throw
     `Invalid DATEDIFF unit`;
-  - a `computed` field built with any of these units was accepted by 0.8.0 and is now
-    refused when the configuration loads. `day` and `month` were already refused. To
-    keep the previous result of such a field, write the year subtraction explicitly:
-    `Fn.subtract(Fn.year('start'), Fn.year('end'))`.
+  - a `computed` field built with any of these six `Fn.dateDiff` units was accepted
+    and is now refused when the configuration loads. `day` and `month` were already
+    refused. On D1, `Fn.subtract(Fn.year('start'), Fn.year('end'))` gives the previous
+    result, and swapping the two operands gives the number of calendar years.
 - `renderColumn` and `renderTable` from `@workbasehq/core/migrations/schema` accept
   only the SQL that entity fields produce: types `TEXT`, `INTEGER` and `REAL`, literal
   defaults, and `IN`, minimum and (tables only) two-column `CHECK` conditions. Other
