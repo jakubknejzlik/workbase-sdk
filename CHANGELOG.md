@@ -13,6 +13,17 @@
   adds one or two D1 statements. The `GuardedStatement` type has a new
   execution-owned `ruleGuard` property; a plan that supplies it is refused. See
   [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write). (PR #510)
+- Entity tables, columns and indexes are generated with
+  ts-query 0.21.0 (was 0.16.1). The public API does not change,
+  and neither do `schema.lock.json`, released migrations or triggers. Generated
+  SQL differs in three ways:
+  - names are quoted with backticks;
+  - `id` of an entity table is `NOT NULL`. Existing tables keep their nullable
+    `id`: they are not reported as drifted and need no rebuild. When a table is
+    rebuilt for another reason, a row with a `NULL` `id` (possible only through
+    hand-written SQL) makes the migration fail without changing data;
+  - code or tests that match the generated SQL as text must expect the new
+    quoting and spacing. (PR #512)
 
 ## 0.8.0 — 2027-01-02
 

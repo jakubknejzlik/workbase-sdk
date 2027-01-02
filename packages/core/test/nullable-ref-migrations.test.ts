@@ -26,8 +26,8 @@ it('plans a nullable ref and relation on an existing entity without blocking', (
   const migration = plan(baseline, withRef())
   expect(migration.blocked).toEqual([])
   expect(migration.destructive).toEqual([])
-  expect(migration.sql).toContain('FOREIGN KEY (organization_id, "user") REFERENCES "accounts"(organization_id, id)')
-  expect(migration.sql).toContain('CREATE INDEX "people_user_idx" ON "people"(organization_id, "user")')
+  expect(migration.sql).toContain('FOREIGN KEY (`organization_id`, `user`) REFERENCES `accounts` (`organization_id`, `id`)')
+  expect(migration.sql).toContain('CREATE INDEX `people_user_idx` ON `people` (`organization_id`, `user`)')
 })
 
 it('keeps a required ref on an existing entity blocked with a backfill reason', () => {
@@ -66,7 +66,7 @@ it('accepts real planner CREATE then ADD COLUMN history before a nullable ref re
   } })
   const addition = plan(baseline, evolved)
   expect(addition.blocked).toEqual([])
-  expect(addition.sql).toContain('ALTER TABLE "people" ADD COLUMN "note"')
+  expect(addition.sql).toContain('ALTER TABLE `people` ADD COLUMN `note`')
   await apply(env.DB, addition.sql)
   await env.DB.prepare("UPDATE people SET note='Existing note' WHERE id='p1'").run()
   const before = await people(env.DB)
@@ -297,30 +297,30 @@ it.each([
 })
 
 it.each([
-  ['generated column', 'columns', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" TEXT NOT NULL, derived TEXT GENERATED ALWAYS AS (upper(name)) VIRTUAL')],
-  ['WITHOUT ROWID', 'rowid', (sql: string) => sql.replace(');\nCREATE INDEX "people_org_idx"', ') WITHOUT ROWID;\nCREATE INDEX "people_org_idx"')],
-  ['partial UNIQUE index with a known name', 'indexes', (sql: string) => sql.replace('CREATE INDEX "people_org_idx" ON "people"(organization_id, id)', 'CREATE UNIQUE INDEX "people_org_idx" ON "people"(organization_id, name) WHERE score >= 0')],
-  ['inline UNIQUE', 'indexes', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" TEXT NOT NULL UNIQUE')],
-  ['stored generated column', 'columns', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" TEXT NOT NULL, derived TEXT GENERATED ALWAYS AS (upper(name)) STORED')],
-  ['declared type', 'columns', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" BLOB NOT NULL')],
-  ['NOT NULL', 'columns', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" TEXT')],
+  ['generated column', 'columns', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` TEXT NOT NULL, derived TEXT GENERATED ALWAYS AS (upper(name)) VIRTUAL')],
+  ['WITHOUT ROWID', 'rowid', (sql: string) => sql.replace(');\nCREATE INDEX `people_org_idx`', ') WITHOUT ROWID;\nCREATE INDEX `people_org_idx`')],
+  ['partial UNIQUE index with a known name', 'indexes', (sql: string) => sql.replace('CREATE INDEX `people_org_idx` ON `people` (`organization_id`, `id`)', 'CREATE UNIQUE INDEX `people_org_idx` ON `people` (`organization_id`, `name`) WHERE score >= 0')],
+  ['inline UNIQUE', 'indexes', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` TEXT NOT NULL UNIQUE')],
+  ['stored generated column', 'columns', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` TEXT NOT NULL, derived TEXT GENERATED ALWAYS AS (upper(name)) STORED')],
+  ['declared type', 'columns', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` BLOB NOT NULL')],
+  ['NOT NULL', 'columns', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` TEXT')],
   ['default', 'columns', (sql: string) => sql.replace('DEFAULT 0', 'DEFAULT 9')],
-  ['primary key', 'columns', (sql: string) => sql.replace('id TEXT PRIMARY KEY', 'id TEXT NOT NULL UNIQUE')],
-  ['known index columns', 'indexes', (sql: string) => sql.replace('ON "people"(organization_id, id)', 'ON "people"(organization_id, name)')],
-  ['known index uniqueness', 'indexes', (sql: string) => sql.replace('CREATE INDEX "people_org_idx"', 'CREATE UNIQUE INDEX "people_org_idx"')],
-  ['known index partial flag', 'indexes', (sql: string) => sql.replace('ON "people"(organization_id, id)', 'ON "people"(organization_id, id) WHERE score > 0')],
-  ['known index direction', 'indexes', (sql: string) => sql.replace('ON "people"(organization_id, id)', 'ON "people"(organization_id, id DESC)')],
-  ['known index collation', 'indexes', (sql: string) => sql.replace('ON "people"(organization_id, id)', 'ON "people"(organization_id, id COLLATE NOCASE)')],
-  ['missing index', 'indexes', (sql: string) => sql.replace('CREATE INDEX "people_org_idx" ON "people"(organization_id, id);', '')],
-  ['inline CHECK', 'inline_constraints', (sql: string) => sql.replace('CHECK ("score" >= 0)', 'CHECK ("score" >= -1)')],
-  ['hand-added column CHECK', 'inline_constraints', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" TEXT NOT NULL CHECK (name NOT IN (\'Blocked, (value)\', \'One Two\'))')],
-  ['inline collation', 'inline_constraints', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" TEXT NOT NULL COLLATE NOCASE')],
-  ['inline conflict clause', 'inline_constraints', (sql: string) => sql.replace('UNIQUE (organization_id, id)', 'UNIQUE (organization_id, id) ON CONFLICT REPLACE')],
-  ['foreign key action', 'foreign_keys', (sql: string) => sql.replace('REFERENCES organizations(id)', 'REFERENCES organizations(id) ON UPDATE CASCADE')],
-  ['missing foreign key', 'foreign_keys', (sql: string) => sql.replace(',\n  FOREIGN KEY (organization_id, "manager") REFERENCES "people"(organization_id, id)', '')],
-  ['extra foreign key', 'foreign_keys', (sql: string) => sql.replace('UNIQUE (organization_id, id)', 'UNIQUE (organization_id, id), FOREIGN KEY (organization_id) REFERENCES organizations(id)')],
-  ['foreign key deferrability', 'inline_constraints', (sql: string) => sql.replace('REFERENCES organizations(id)', 'REFERENCES organizations(id) DEFERRABLE INITIALLY DEFERRED')],
-  ['unfamiliar DDL comment', 'inline_constraints', (sql: string) => sql.replace('"name" TEXT NOT NULL', '"name" TEXT /* unknown clause */ NOT NULL')],
+  ['primary key', 'columns', (sql: string) => sql.replace('`id` TEXT NOT NULL PRIMARY KEY', '`id` TEXT NOT NULL UNIQUE')],
+  ['known index columns', 'indexes', (sql: string) => sql.replace('ON `people` (`organization_id`, `id`)', 'ON `people` (`organization_id`, `name`)')],
+  ['known index uniqueness', 'indexes', (sql: string) => sql.replace('CREATE INDEX `people_org_idx`', 'CREATE UNIQUE INDEX `people_org_idx`')],
+  ['known index partial flag', 'indexes', (sql: string) => sql.replace('ON `people` (`organization_id`, `id`)', 'ON `people` (`organization_id`, `id`) WHERE score > 0')],
+  ['known index direction', 'indexes', (sql: string) => sql.replace('ON `people` (`organization_id`, `id`)', 'ON `people` (`organization_id`, `id` DESC)')],
+  ['known index collation', 'indexes', (sql: string) => sql.replace('ON `people` (`organization_id`, `id`)', 'ON `people` (`organization_id`, `id` COLLATE NOCASE)')],
+  ['missing index', 'indexes', (sql: string) => sql.replace('CREATE INDEX `people_org_idx` ON `people` (`organization_id`, `id`);', '')],
+  ['inline CHECK', 'inline_constraints', (sql: string) => sql.replace('CHECK (`score` >= 0)', 'CHECK (`score` >= -1)')],
+  ['hand-added column CHECK', 'inline_constraints', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` TEXT NOT NULL CHECK (name NOT IN (\'Blocked, (value)\', \'One Two\'))')],
+  ['inline collation', 'inline_constraints', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` TEXT NOT NULL COLLATE NOCASE')],
+  ['inline conflict clause', 'inline_constraints', (sql: string) => sql.replace('UNIQUE (`organization_id`, `id`)', 'UNIQUE (`organization_id`, `id`) ON CONFLICT REPLACE')],
+  ['foreign key action', 'foreign_keys', (sql: string) => sql.replace('REFERENCES `organizations` (`id`)', 'REFERENCES `organizations` (`id`) ON UPDATE CASCADE')],
+  ['missing foreign key', 'foreign_keys', (sql: string) => sql.replace(',\n  FOREIGN KEY (`organization_id`, `manager`) REFERENCES `people` (`organization_id`, `id`)', '')],
+  ['extra foreign key', 'foreign_keys', (sql: string) => sql.replace('UNIQUE (`organization_id`, `id`)', 'UNIQUE (`organization_id`, `id`), FOREIGN KEY (organization_id) REFERENCES organizations(id)')],
+  ['foreign key deferrability', 'inline_constraints', (sql: string) => sql.replace('REFERENCES `organizations` (`id`)', 'REFERENCES `organizations` (`id`) DEFERRABLE INITIALLY DEFERRED')],
+  ['unfamiliar DDL comment', 'inline_constraints', (sql: string) => sql.replace('`name` TEXT NOT NULL', '`name` TEXT /* unknown clause */ NOT NULL')],
 ] as const)('refuses physical drift: %s', async (_label, difference, modify) => {
   const original = createEntity('people', baseline.entities.people)
   await apply(env.DB, initialSchema(baseline).replace(original, modify(original)))

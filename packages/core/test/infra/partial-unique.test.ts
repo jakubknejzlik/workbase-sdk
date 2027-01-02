@@ -53,7 +53,7 @@ it('plans predicate-only changes, hashes their identity, and produces determinis
   expect(next).toEqual(repeated)
   const generated = parseBundle(next.bundle!.filename, next.bundle!.sql).generated
   expect(generated).toMatch(/^DROP INDEX/)
-  expect(generated).toContain('WHERE "status" = \'confirmed\'')
+  expect(generated).toContain('WHERE `status` = \'confirmed\'')
   expect(generated).not.toMatch(/CREATE TABLE|DROP TABLE/)
   const db = new DatabaseSync(':memory:')
   try {
@@ -104,7 +104,7 @@ it('quotes predicate literals, rejects malformed locks, and safely rejects const
     expect(() => parseLock(JSON.stringify({ ...lock, tables: [{ ...lock.tables[0], constraints: [{ ...partial, where }] }] }))).toThrow('Invalid schema.lock.json')
   }
   const quoted = defineInstance({ ...selected, entities: { ...selected.entities, booking: { ...selected.entities.booking, fields: { slot: { type: 'text' }, status: { type: 'text' } }, constraints: [{ ...partial, where: { ...where, value: "confirmed'; DROP TABLE booking; --" } }] } } })
-  expect(initialSchema(quoted)).toContain("WHERE \"status\" = 'confirmed''; DROP TABLE booking; --'")
+  expect(initialSchema(quoted)).toContain("WHERE `status` = 'confirmed''; DROP TABLE booking; --'")
   const rebuilt = defineInstance({ ...selected, revision: 2, entities: { ...selected.entities, booking: { ...selected.entities.booking, fields: { ...selected.entities.booking.fields, extra: { type: 'ref', entity: 'booking' } } } } })
   expect(legacyPlan(selected, rebuilt).blocked.join(' ')).toContain('Rebuilding a constrained table')
   const renamed = defineInstance({ ...selected, entities: { ...selected.entities, booking: { ...selected.entities.booking, fields: { slot: fields.slot, state: { ...fields.status, renameFrom: 'status' } }, constraints: [{ ...partial, where: { ...where, field: 'state' } }] } } })

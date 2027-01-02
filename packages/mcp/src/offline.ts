@@ -9,7 +9,7 @@ import { initialSchema, revisionSQL } from '@workbasehq/core/migrations/schema'
 import { fail, WorkflowError } from './schemas.ts'
 import { indexSQL, rebuildBlock, rebuildBlockMessage } from './planning.ts'
 import { tokenizeSQL, tokenFingerprint, sqlFingerprint, foldIdentifier, isPunct, SqlTokenizationError } from './sql-tokens.ts'
-import { tableSemantics, ddlFingerprint, SqlSchemaError } from './sql-schema.ts'
+import { tableSemantics, ddlFingerprint, hasSdkId, SqlSchemaError } from './sql-schema.ts'
 
 // Only server-generated SQL and checked-in instance migrations enter this offline database.
 export function replay<T>(migrations: Migration[], fn: (db: DatabaseSync) => T, entities: readonly string[] = []): T {
@@ -117,8 +117,9 @@ function schemaSnapshot(db: DatabaseSync, domainLedger: boolean) {
       const group = foreignKeys.get(id) ?? []
       group.push(fk); foreignKeys.set(id, group)
     }
+    const sdkId = hasSdkId(columns, db.prepare(`PRAGMA foreign_key_list(${q(String(row.name))})`).all())
     return { ...base, checks, generated, withoutRowid: table.wr, strict: table.strict,
-      columns: sorted(columns.map(({ cid: _cid, ...c }) => ({ ...c, type: canonicalType(String(c.type)),
+      columns: sorted(columns.map(({ cid: _cid, ...c }) => ({ ...c, ...(sdkId && c.name === 'id' ? { notnull: 0 } : {}), type: canonicalType(String(c.type)),
         // A quoted DEFAULT is a literal even when it spells CURRENT_TIME.
         dflt_value: c.dflt_value === null ? null : sqlFingerprint(String(c.dflt_value)) }))),
       indexes: sorted(indexes), foreignKeys: sorted([...foreignKeys.values()]),

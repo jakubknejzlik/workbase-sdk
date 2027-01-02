@@ -85,8 +85,12 @@ async function dropChecks() {
   const objects = (await env.DB.prepare("SELECT type,sql FROM sqlite_schema WHERE tbl_name='item' AND sql IS NOT NULL ORDER BY type DESC").all<{ type: string; sql: string }>()).results
   await env.DB.prepare('DROP TABLE item').run()
   for (const object of objects) {
-    let sql = object.sql
-    for (const rule of entityRules(config, 'item')) sql = sql.split(`,\n  CHECK (${rule.sql})`).join('').split(` CHECK (${rule.sql})`).join('')
+    // Generated DDL differs from the rule text only in name quoting and the space in lists.
+    let sql = object.sql.replaceAll('`', '"')
+    for (const rule of entityRules(config, 'item')) {
+      const check = `CHECK (${rule.sql.replace('(0,1)', '(0, 1)')})`
+      sql = sql.split(`,\n  ${check}`).join('').split(` ${check}`).join('')
+    }
     expect(sql).not.toContain('CHECK')
     await env.DB.prepare(sql).run()
   }

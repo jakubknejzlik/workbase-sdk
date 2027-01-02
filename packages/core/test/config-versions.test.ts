@@ -14,7 +14,7 @@ it('rollback is a new forward version, expands safely and preserves populated ro
   expect(versionData(result.target)).toEqual(versionData(base))
   expect(result.plan.blocked).toEqual([])
   expect(result.plan.destructive).toEqual([])
-  expect(result.plan.sql).toContain('ADD COLUMN "notes" TEXT')
+  expect(result.plan.sql).toContain('ADD COLUMN `notes` TEXT')
   await env.DB.exec(result.plan.sql.split('\n').filter(line => !line.startsWith('--')).join(' '))
   expect(await env.DB.prepare('SELECT title, notes FROM items').first()).toEqual({ title: 'Keep me', notes: null })
   expect(await env.DB.prepare('SELECT max(revision) FROM instance_meta').first('max(revision)')).toBe(3)
@@ -27,7 +27,7 @@ it('refuses a populated column drop before returning executable SQL; an explicit
   expect(result.plan.sql).not.toMatch(/ALTER TABLE|INSERT INTO|DROP TABLE/)
   expect(result.plan.warnings.join(' ')).toContain('No live data was inspected')
   expect(await env.DB.prepare('SELECT notes FROM items').first('notes')).toBe('Valuable data')
-  expect(planRollback({ ...base, revision: 3 }, current, { allowDestructive: true }).plan.sql).toContain('DROP COLUMN "notes"')
+  expect(planRollback({ ...base, revision: 3 }, current, { allowDestructive: true }).plan.sql).toContain('DROP COLUMN `notes`')
 })
 it('refuses a table removal and keeps manual-review constraints blocked even with the override', () => {
   const larger = defineInstance({ ...base, revision: 3, entities: { ...base.entities, extras: { fields: { value: { type: 'text' } } } } })
