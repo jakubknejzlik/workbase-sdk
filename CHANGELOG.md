@@ -30,6 +30,10 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
   as `Client` must add it or delegate to `createClient().choice`. (PR #491)
 - `ListData` and `useList` gain `total`; `onAuthorizationFailure` receives a second
   `write` argument for refused record writes. (PR #487)
+- The value returned by `useList` also has a required `refused: boolean`, true when the
+  user may not read the list. Code that only reads the result needs no change; a
+  hand-written mock typed as the return value of `useList` must add `total` and
+  `refused`. (PR #487, PR #491)
 - `check:access` and `access:lock` warn, with file and line, about a `create`,
   `update` or `delete` rule that can never match because a related entity does not
   allow the same operation for the role. Grants, lock files and exit codes are
