@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.9.0 — 2027-01-02
+
+Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`. It adds features on top of 0.8.0, so it is not a patch.
+
 ### Changed
 
 - `ref_equality` and `ref_immutable` are now also enforced by the SDK, in the same
@@ -12,12 +17,15 @@
   mismatches; `ref_immutable` describes a change and cannot be verified from stored
   data. Only writes to entities with these constraints add D1 statements. See
   [relation constraints](packages/core/src/schema/README.md#relation-constraints-on-every-write).
+  (PR #516)
 - Declared `enum`, `bool`, `min` and entity `checks` are now enforced by the SDK on
   the stored rows of every SDK write (CRUD, imports, data MCP, commands, record
   actions, workflows, local seed), in the same D1 batch as the write. A refusal is
   `409 constraint_conflict` with `detail: { entity, rule }`. New read-only
   `findEntityRuleViolations(db, config)` lists stored rows that break a rule.
-  Database `CHECK` constraints are unchanged. A write to an entity with such rules
+  Database `CHECK` constraints are unchanged. In a table that has no such `CHECK`, a
+  stored row that already breaks a rule now refuses every SDK update until it is
+  repaired; list such rows before upgrading. A write to an entity with such rules
   adds one or two D1 statements. The `GuardedStatement` type has a new
   execution-owned `ruleGuard` property; a plan that supplies it is refused. See
   [field rules and checks](packages/core/src/schema/README.md#field-rules-and-checks-on-every-write). (PR #510)
@@ -40,11 +48,12 @@
   (including ones for the signed-in person and dates relative to today) and
   remove applied filters. View, filters, search and sort live in the URL.
   `check:ui` validates the declarations. Lists without them are unchanged and no
-  migration is needed. (#502)
+  migration is needed. (PR #515)
   - A `me` view is offered only to a role that can read its own `users` record.
   - `/console/ui` exports the types `ViewDefinition` and `ViewCondition`,
     `createClient` gains `linked`, and `client.list` and `useList` accept other
-    conditions and can count a filtered list.
+    conditions and can count a filtered list. A hand-written mock typed as the
+    exported `Client` must add `linked`.
 
 ## 0.8.0 — 2027-01-02
 
