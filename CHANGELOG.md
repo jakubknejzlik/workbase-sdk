@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- V3 console: **Back** on a detail is an arrow next to the page title instead of a
+  separate button above the panel. Its accessible name is unchanged.
+
 ## 0.7.0 — 2027-01-02
 
 Minor release of `@workbasehq/core`, `@workbasehq/plugins` and

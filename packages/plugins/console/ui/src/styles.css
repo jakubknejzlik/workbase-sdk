@@ -31,7 +31,7 @@
 :where(.wb-control[data-primary]) { background: var(--wb-primary); color: var(--wb-primary-foreground); border-color: transparent; }
 :where(.wb-control:focus-visible, .wb-shell > nav > a:focus-visible) { outline: var(--wb-focus-width) solid var(--wb-ring); outline-offset: var(--wb-focus-offset); }
 :where(.wb-page) { padding: var(--wb-page-padding); }
-:where(.wb-page > h1, .wb-auth-card > h1) {
+:where(.wb-page > h1, .wb-page-heading > h1, .wb-auth-card > h1) {
   font-size: var(--wb-heading-size);
   font-weight: var(--wb-font-weight);
   line-height: var(--wb-heading-line);
@@ -39,6 +39,10 @@
   margin: 0 0 calc(var(--wb-spacing) * 6);
   overflow-wrap: anywhere;
 }
+:where(.wb-page-heading) { display: flex; align-items: flex-start; gap: calc(var(--wb-spacing) * 2); margin: 0 0 calc(var(--wb-spacing) * 6) calc((20px - var(--wb-control-height)) / 2); }
+:where(.wb-page-heading > h1) { min-width: 0; margin: 0; padding-top: calc((var(--wb-control-height) - var(--wb-heading-size) * var(--wb-heading-line)) / 2); }
+:where(.wb-back) { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--wb-control-height); height: var(--wb-control-height); padding: 0; border-color: transparent; background: transparent; }
+:where(.wb-back:hover) { border-color: var(--wb-border); background: var(--wb-background); }
 :where(.wb-panel) { border: 1px solid var(--wb-border); border-radius: var(--wb-radius-panel); background: var(--wb-card); color: var(--wb-card-foreground); }
 :where(.wb-form, .wb-detail) { padding: calc(var(--wb-spacing) * 6); max-width: 820px; }
 :where(.wb-form > div:not(.wb-actions), .wb-detail > div:not(.wb-actions)) { margin-bottom: calc(var(--wb-spacing) * 6); }
@@ -99,7 +103,8 @@
 }
 @media (max-width: 749px) {
   :where(.wb-page) { padding: var(--wb-page-padding-mobile); }
-  :where(.wb-page > h1, .wb-auth-card > h1) { font-size: var(--wb-heading-size-mobile); }
+  :where(.wb-page > h1, .wb-page-heading > h1, .wb-auth-card > h1) { font-size: var(--wb-heading-size-mobile); }
+  :where(.wb-page-heading > h1) { padding-top: calc((var(--wb-control-height) - var(--wb-heading-size-mobile) * var(--wb-heading-line)) / 2); }
   :where(input.wb-control, select.wb-control, textarea.wb-control) { font-size: var(--wb-text-input-mobile); }
   :where(.wb-list-toolbar > .wb-control) { flex: 1 1 100%; width: 100%; margin-left: 0; }
   :where(.wb-list-toolbar) { padding: calc(var(--wb-spacing) * 3.5); }
