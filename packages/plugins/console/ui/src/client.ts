@@ -23,7 +23,8 @@ function hasAvailability(row: Record<string, unknown>): boolean {
       && (action.enabled || typeof action.reason === 'string' && action.reason.length > 0))
 }
 export type Member = { user_id: string; email: string }
-export type ListData = { data: RecordData[]; next_cursor: string | null }
+/** `total` is absent when the server cannot count the matching records within its query limits. */
+export type ListData = { data: RecordData[]; next_cursor: string | null; total?: number }
 export type ClientRequestInit = RequestInit & { credentials?: 'same-origin' }
 export type ListBind = { search?: string; sort?: string; dir?: string }
 export function canonicalJSON(value: unknown): string {
@@ -55,7 +56,7 @@ export function diff(meta: EntityMeta, layout: Node[], initial: Record<string, u
   if (issues.length) throw new ApiFailure(400, 'validation_error', issues)
   return body
 }
-export function createClient(options: { baseURL: string; orgId: string; actorId: string; fetch: (url: string, init: ClientRequestInit) => Promise<Response>; onAuthorizationFailure?: (status: 401 | 403) => void }) {
+export function createClient(options: { baseURL: string; orgId: string; actorId: string; fetch: (url: string, init: ClientRequestInit) => Promise<Response>; onAuthorizationFailure?: (status: 401 | 403, write?: boolean) => void }) {
   const transport = options.fetch
   const cache = new Map<string, unknown>(), latest = new Map<string, object>()
   let epoch = 0, revision = 0, writes = 0
@@ -68,7 +69,7 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     epoch++; cache.clear(); latest.clear()
     notify({ kind: 'invalidate', refetch })
   }
-  async function wire(path: string, signal: AbortSignal, method = 'GET', body?: unknown, extra?: Record<string, string>, mayRefuse = false) {
+  async function wire(path: string, signal: AbortSignal, method = 'GET', body?: unknown, extra?: Record<string, string>, mayRefuse = false, refused?: () => void) {
     signal.throwIfAborted()
     try {
       const response = await transport(options.baseURL.replace(/\/$/, '') + path, {
@@ -76,7 +77,9 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       signal.throwIfAborted()
-      if (response.status === 401 || response.status === 403 && !mayRefuse) options.onAuthorizationFailure?.(response.status)
+      // A refused record write may leave access unchanged: the caller keeps its draft first.
+      if (response.status === 403 && refused) { refused(); options.onAuthorizationFailure?.(403, true) }
+      else if (response.status === 401 || response.status === 403 && !mayRefuse) options.onAuthorizationFailure?.(response.status)
       const value = await response.json() as Record<string, unknown>
       signal.throwIfAborted()
       if (!response.ok) throw new ApiFailure(response.status, String(value.error ?? 'api_error'), value.issues as Issue[] | undefined, typeof value.reason === 'string' ? value.reason : undefined)
@@ -154,11 +157,11 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
   async function refreshOwner(entity: string, id: string, signal: AbortSignal) {
     return one(entity, { id }, signal, true)
   }
-  async function write(entity: string, id: string | undefined, path: string, method: string, body: unknown, headers: Record<string, string>, signal: AbortSignal) {
+  async function write(entity: string, id: string | undefined, path: string, method: string, body: unknown, headers: Record<string, string>, signal: AbortSignal, refused?: () => void) {
     signal.throwIfAborted()
     writes++; invalidate(false)
     try {
-      return await wire(path, signal, method, body, headers)
+      return await wire(path, signal, method, body, headers, false, refused)
     } catch (error) {
       // Once sent, even an aborted/network-failed write has an uncertain outcome.
       invalidate(false)
@@ -168,10 +171,10 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
       throw error
     } finally { writes-- }
   }
-  async function mutate(entity: string, id: string | undefined, path: string, method: string, body: unknown, headers: Record<string, string>, signal: AbortSignal) {
+  async function mutate(entity: string, id: string | undefined, path: string, method: string, body: unknown, headers: Record<string, string>, signal: AbortSignal, refused: () => void = () => {}) {
     let succeeded = false
     try {
-      const row = await write(entity, id, path, method, body, headers, signal) as RecordData
+      const row = await write(entity, id, path, method, body, headers, signal, refused) as RecordData
       succeeded = true
       return row
     } finally {
@@ -215,7 +218,8 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
     /** A list session owns its opaque forward cursor; search/sort changes start a new chain. */
     list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = []) {
       // `fit` is the number of labels the server last accepted on the list query itself.
-      let bind: ListBind = {}, cursor: string | null = null, generation = 0, fit = Math.min(labels.length, LABEL_LIMIT)
+      // `counted` keeps one chain's pages on the same query shape, which its cursor is bound to.
+      let bind: ListBind = {}, cursor: string | null = null, generation = 0, counted = true, fit = Math.min(labels.length, LABEL_LIMIT)
       async function page(input: ListBind, signal: AbortSignal, more: boolean): Promise<ListData> {
         if (Object.keys(input).some(key => !['search', 'sort', 'dir'].includes(key)) || input.dir && !['asc', 'desc'].includes(input.dir) || input.sort && !readable && !(input.sort === 'id' || Object.hasOwn(meta.fields, input.sort))) throw new ApiFailure(0, 'manifest_error')
         const changed = canonicalJSON(input) !== canonicalJSON(bind)
@@ -229,18 +233,23 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
           orderBy: [{ field: sort, dir: input.dir || 'asc' }],
           ...(input.search && (!allowed || allowed.has(meta.displayField)) && meta.displayField !== 'id' ? { search: { text: input.search, fields: [meta.displayField] } } : {}), ...(more && cursor ? { cursor } : {}),
         }
-        let result: ListData
+        const first = !request.cursor, offered = fit
+        let result: ListData, count = first || counted
         for (;;) {
-          try { result = await query('list', entity, { ...request, ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal); break }
+          try { result = await query('list', entity, { ...request, ...(count ? { includeTotal: true } : {}), ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal); break }
           catch (error) {
-            if (!fit || !tooExpensive(error)) throw error
-            fit >>= 1
+            if (!tooExpensive(error)) throw error
+            if (fit) { fit >>= 1; continue }
+            // Still refused with no labels, so the total does not fit: list without it, labels restored.
+            if (!first || !count) throw error
+            count = false; fit = offered
           }
         }
         const data = await labelled(entity, meta, result.data, labels.slice(fit), signal)
         signal.throwIfAborted()
         if (ticket !== generation) throw new DOMException('Superseded list', 'AbortError')
         cursor = result.next_cursor
+        counted = count
         return { ...result, data: data as RecordData[] }
       }
       return { load: (input: ListBind, signal: AbortSignal) => page(input, signal, false), more: (signal: AbortSignal) => page(bind, signal, true) }
@@ -249,10 +258,10 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
       return (await actWith(entity, id, name, {}, signal)).record
     },
     actWith,
-    create: (entity: string, body: unknown, draftKey: string, signal: AbortSignal) => mutate(entity, undefined, entityPath(entity), 'POST', body, { 'Idempotency-Key': draftKey }, signal),
-    update: (entity: string, id: string, version: number, body: unknown, signal: AbortSignal) => {
+    create: (entity: string, body: unknown, draftKey: string, signal: AbortSignal, refused?: () => void) => mutate(entity, undefined, entityPath(entity), 'POST', body, { 'Idempotency-Key': draftKey }, signal, refused),
+    update: (entity: string, id: string, version: number, body: unknown, signal: AbortSignal, refused?: () => void) => {
       if (!Number.isSafeInteger(version) || version < 1) throw new ApiFailure(400, 'version_required')
-      return mutate(entity, id, entityPath(entity) + '/' + encodeURIComponent(id), 'PATCH', body, { 'If-Match': `"${version}"` }, signal)
+      return mutate(entity, id, entityPath(entity) + '/' + encodeURIComponent(id), 'PATCH', body, { 'If-Match': `"${version}"` }, signal, refused)
     },
   }
 }

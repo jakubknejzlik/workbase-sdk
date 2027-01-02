@@ -176,7 +176,7 @@ export function normalise(sources: Sources, values: Record<string, unknown>, sch
   const navEntry = sources.entries.find(e => e.helper === 'defineNav')
   const nav = navEntry ? at(navEntry, () => {
     jsonData(values[navEntry.source])
-    return strictParse(navSchema, values[navEntry.source]).map(item => ({ title: item.title, link: resolveLink(item.target) })).sort((a, b) => compare(a.link.to, b.link.to) || compare(a.title, b.title))
+    return strictParse(navSchema, values[navEntry.source]).map(item => ({ title: item.title, link: resolveLink(item.target) }))
   }) : []
   const referenced = new Set(routes.flatMap(route => [
     ...(route.entity ? [route.entity] : []), ...Object.values(route.data).map(binding => binding.entity),

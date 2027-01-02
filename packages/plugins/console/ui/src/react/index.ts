@@ -15,6 +15,7 @@ export { AccessCard, type AccessBinding, type AccessState } from './access-card'
 import { gate, type Capabilities } from '../gate'
 export { gate, type Capabilities } from '../gate'
 import { useAuthDirty } from './auth-dirty'
+import { KeptDraftContext, type KeptDraft } from './kept-draft'
 export { useAuthDirty } from './auth-dirty'
 export { Session } from './session'
 export { AuthShell, authReturnTo, createAuthI18n, type AuthShellProps } from './auth-shell'
@@ -30,7 +31,7 @@ export function failureState(error: unknown): State<never> {
 type Runtime = { client: Client; identity: { actorId: string; orgId: string }; t: Translate; slots: Record<string, Slot>; caps?: Capabilities }
 const browser = globalThis as typeof globalThis & { confirm(message: string): boolean }
 const Context = createContext<Runtime | null>(null)
-export type ProviderProps = { caps?: Capabilities; onAuthorizationFailure?: (status: 401 | 403) => void; identity: Runtime['identity']; t: Runtime['t']; baseURL?: string; fetch?: (url: string, init: ClientRequestInit) => Promise<Response>; slots?: Record<string, Slot>; i18n?: I18n; children?: ReactNode }
+export type ProviderProps = { caps?: Capabilities; onAuthorizationFailure?: (status: 401 | 403, write?: boolean) => void; identity: Runtime['identity']; t: Runtime['t']; baseURL?: string; fetch?: (url: string, init: ClientRequestInit) => Promise<Response>; slots?: Record<string, Slot>; i18n?: I18n; children?: ReactNode }
 /** Scope replacement remounts observers and drafts, and discards both caches. */
 export function ConsoleProvider({ identity, t, baseURL = '', fetch: transport = globalThis.fetch, slots = {}, i18n, caps, onAuthorizationFailure, children }: ProviderProps) {
   const language = useSyncExternalStore(i18n?.subscribe ?? (() => () => {}), i18n?.language ?? (() => ''), i18n?.language ?? (() => ''))
@@ -75,7 +76,7 @@ export function useList(entity: string, metadata: EntityMeta, bind: Record<strin
   useEffect(() => () => queries.removeQueries({ queryKey: [queryKey], exact: true }), [queries, queryKey])
   const rows = query.data?.pages.flatMap(page => page.data) ?? []
   const state: State<RecordData[]> = query.error ? failureState(query.error) : query.isPending ? { kind: 'loading' } : rows.length ? { kind: 'ready', data: rows } : { kind: 'empty' }
-  return { state, more: () => { void query.fetchNextPage() }, hasMore: query.hasNextPage, loadingMore: query.isFetchingNextPage }
+  return { state, total: query.data?.pages.at(-1)?.total, more: () => { void query.fetchNextPage() }, hasMore: query.hasNextPage, loadingMore: query.isFetchingNextPage }
 }
 /** Reference fields placed in a layout; `userLink` stays with the access card. */
 function referenceFields(metadata: EntityMeta, nodes: Node[]): string[] {
@@ -199,10 +200,22 @@ type ViewProps = { definition: Page; route: Manifest['routes'][number]; entities
 function Form({ props, metadata, initial, reload }: { props: ViewProps; metadata: EntityMeta; initial: Record<string, unknown>; reload?: () => Promise<RecordData> }) {
   const runtime = useRuntime(), { client, t: translate } = runtime, { definition, route, navigate, onDirty } = props
   const [hadConflict, setHadConflict] = useState(false)
-  const [base, setBase] = useState(initial), [draft, setDraft] = useState(initial), [failure, setFailure] = useState<unknown>(), [saving, setSaving] = useState(false)
+  // A refused save keeps its draft even when the reloaded capabilities remount the provider.
+  const kept = useContext(KeptDraftContext), draftId = canonicalJSON([runtime.identity.actorId, runtime.identity.orgId, route.path, props.params, props.search])
+  const [restored] = useState(() => kept?.draft?.id === draftId ? kept.draft : undefined), [scope] = useState(() => kept?.scope)
+  const [refused, setRefused] = useState(!!restored)
+  const [base, setBase] = useState(restored?.base ?? initial), [draft, setDraft] = useState(restored?.draft ?? initial), [failure, setFailure] = useState<unknown>(), [saving, setSaving] = useState(false)
   const [draftKey] = useState(() => crypto.randomUUID()), controller = useRef<AbortController | null>(null)
   const dirty = canonicalJSON(base) !== canonicalJSON(draft)
-  const [picked, setPicked] = useState<Record<string, RefChoice>>({})
+  const [picked, setPicked] = useState<Record<string, RefChoice>>(restored?.picked ?? {})
+  const latest = useRef<KeptDraft>({ id: draftId, base, draft, picked })
+  latest.current = { id: draftId, base, draft, picked }
+  useEffect(() => {
+    if (!kept || !refused) return
+    kept.draft = latest.current
+    // Leaving the form discards it; a replaced provider scope does not.
+    return () => { if (kept.scope === scope) kept.draft = undefined }
+  }, [refused, base, draft, picked])
   const references = useRefLabels(definition.entity!, metadata, base, referenceFields(metadata, definition.layout))
   useAuthDirty(dirty)
   useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false) }, [dirty, onDirty])
@@ -214,13 +227,14 @@ function Form({ props, metadata, initial, reload }: { props: ViewProps; metadata
   }
   async function save() {
     if (saving || references.pending) return
-    setFailure(undefined)
+    setFailure(undefined); setRefused(false)
     try {
       const body = diff(metadata, definition.layout, base, draft, runtime.caps?.entities[definition.entity!]?.writable ?? [], new Set(Object.entries(references.labels ?? {}).filter(([, label]) => label.status === 'unavailable').map(([name]) => name)))
       if (!Object.keys(body).length) { if (definition.mode === 'edit') leave(destination(String(base.id)), false); return }
       controller.current?.abort(); controller.current = new AbortController(); const signal = controller.current.signal
       setSaving(true)
-      const row = definition.mode === 'create' ? await client.create(definition.entity!, body, draftKey, signal) : await client.update(definition.entity!, String(base.id), Number(base.version), body, signal)
+      const refuse = () => { if (signal.aborted) return; if (kept) kept.draft = latest.current; setRefused(true) }
+      const row = definition.mode === 'create' ? await client.create(definition.entity!, body, draftKey, signal, refuse) : await client.update(definition.entity!, String(base.id), Number(base.version), body, signal, refuse)
       signal.throwIfAborted(); setBase(row); setDraft(row); leave(destination(row.id), false)
     } catch (error) { if (!controller.current?.signal.aborted) { setFailure(error); if (error instanceof ApiFailure && error.status === 409 && error.code === 'version_conflict') setHadConflict(true) } }
     finally { if (!controller.current?.signal.aborted) setSaving(false) }
@@ -241,7 +255,7 @@ function Form({ props, metadata, initial, reload }: { props: ViewProps; metadata
     } }
   const singularKey = 'domain:entity.' + definition.entity + '.singular'
   return h('form', { className: 'wb-ui wb-panel wb-form', 'aria-label': translate.exists?.(singularKey) ? translate(singularKey) : undefined, noValidate: true, onSubmit: (e: { preventDefault(): void }) => { e.preventDefault(); void save() } },
-    conflict ? h('div', { role: 'alert' }, translate('sdk:conflict'), h('button', { className: 'wb-control', type: 'button', disabled: saving, onClick: () => { void reloadCopy() } }, translate('sdk:reloadServerCopy'))) : state && message(state, translate),
+    conflict ? h('div', { role: 'alert' }, translate('sdk:conflict'), h('button', { className: 'wb-control', type: 'button', disabled: saving, onClick: () => { void reloadCopy() } }, translate('sdk:reloadServerCopy'))) : refused ? h('p', { className: 'wb-state', role: 'alert' }, translate('sdk:saveRefused')) : state && message(state, translate),
     references.error && message(failureState(references.error), translate),
     ...definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, ctx))),
     h('div', { className: 'wb-actions' }, h('button', { className: 'wb-control', 'data-primary': true, type: 'submit', disabled: saving || references.pending }, translate('sdk:save')),
@@ -271,13 +285,15 @@ function ListView({ props, metadata }: { props: ViewProps; metadata: EntityMeta 
   // Labels travel with the rows, so a page of references costs no request per row.
   const titleReference = metadata.fields[metadata.displayField]?.type === 'ref'
   const labels = referenceFields(metadata, [...(titleReference ? [metadata.displayField] : []), ...props.definition.layout])
-  const [bind, setBind] = useState(resolved), { state, more, hasMore, loadingMore } = useList(props.definition.entity!, metadata, bind, labels)
+  const [bind, setBind] = useState(resolved), { state, total, more, hasMore, loadingMore } = useList(props.definition.entity!, metadata, bind, labels)
   const create = props.routes?.filter(route => route.entity === props.definition.entity && route.mode === 'create' && gate(runtime.caps, { entities: props.entities }).allows(route))
   const createPath = create?.length === 1 && !Object.keys(create[0].params).length ? buildPath(create[0].path, {}) : undefined
   const objectKey = 'domain:entity.' + props.definition.entity + '.object'
   useEffect(() => setBind(resolved), [canonicalJSON(resolved)])
+  const caption = translate('domain:entity.' + props.definition.entity, { count: state.kind === 'ready' ? total ?? state.data.length : 0 })
   return h('div', { className: 'wb-ui' },
-    h('p', { className: 'wb-list-count' }, translate('domain:entity.' + props.definition.entity, { count: state.kind === 'ready' ? state.data.length : 0 })),
+    // Without a server total the loaded rows are only a lower bound while more pages remain.
+    h('p', { className: 'wb-list-count' }, state.kind === 'ready' && total === undefined && hasMore ? translate('sdk:atLeast', { caption }) : caption),
     h('div', { className: 'wb-panel' }, h('div', { className: 'wb-list-toolbar' },
     metadata.displayField !== 'id' && h('input', { className: 'wb-control', 'aria-label': translate('sdk:search'), placeholder: translate('sdk:search'), value: bind.search ?? '', onChange: (e: { target: { value: string } }) => setBind(current => ({ ...current, search: e.target.value })) }),
     h('select', { className: 'wb-control', 'aria-label': translate('sdk:sort'), value: bind.sort || metadata.displayField, onChange: (e: { target: { value: string } }) => setBind(current => ({ ...current, sort: e.target.value })) }, ...[...new Set(['id', ...Object.keys(metadata.fields)])].map(field => h('option', { key: field, value: field }, field === 'id' ? translate('sdk:identifier') : translate('domain:field.' + props.definition.entity + '.' + field)))),
@@ -290,17 +306,21 @@ function ListView({ props, metadata }: { props: ViewProps; metadata: EntityMeta 
 }
 /** Standalone view also permits a host to inject its own navigation. */
 export function PageView(input: ViewProps) {
-  const runtime = useRuntime(), { t: translate } = runtime, primary = Object.values(input.definition.data)[0]
+  const runtime = useRuntime(), { t: translate } = runtime, primary = Object.values(input.definition.data)[0], kept = useContext(KeptDraftContext)
   const definition = { ...input.definition, entity: input.definition.entity ?? primary?.entity, mode: input.definition.mode ?? (primary?.kind === 'list' ? 'list' : primary ? 'detail' : undefined) }
   const props = { ...input, definition }, { route } = props
   const permission = gate(runtime.caps, { entities: props.entities })
-  if (!permission.allows(definition)) return message({ kind: 'forbidden' }, translate)
+  if (!permission.allows(definition)) {
+    // A form that can no longer be opened must not bring its draft back later.
+    if (kept) kept.draft = undefined
+    return message({ kind: 'forbidden' }, translate)
+  }
   const metadata = definition.entity && props.entities[definition.entity] && permission.metadata(definition.entity)
   const binding = Object.values(definition.data).find(binding => binding.kind === 'one')
   const id = binding?.bind.id && String(props.params[binding.bind.id.name] ?? props.search[binding.bind.id.name] ?? '')
   const back = path(route.links.list)
   const content = definition.kind === 'customPage' ? h(definition.component!) : !metadata ? h('div', null, ...definition.layout.map((node, i) => h('div', { key: i }, renderNode(node, { ...runtime, slots: props.slots ?? runtime.slots, metadata: { displayField: '', fields: {} }, entity: '', record: {} })))) : definition.mode === 'list' ? h(ListView, { props, metadata }) : definition.mode === 'create' ? h(Form, { props, metadata, initial: {} }) : id ? h(RecordView, { key: definition.entity + ':' + id, props, metadata, id }) : h('p', { role: 'alert' }, translate('sdk:notFound'))
-  return h('main', { className: 'wb-ui wb-page' }, h('h1', null, translate('ui:' + definition.title)), back && !['create', 'edit'].includes(definition.mode ?? '') && h('button', { className: 'wb-control', onClick: () => props.navigate(back) }, translate('sdk:back')), content)
+  return h('main', { className: 'wb-ui wb-page' }, h('h1', null, translate('ui:' + definition.title)), back && back !== route.path && !['create', 'edit'].includes(definition.mode ?? '') && h('button', { className: 'wb-control', onClick: () => props.navigate(back) }, translate('sdk:back')), content)
 }
 /** Generated wrappers run inside TanStack Router; browser back also guards drafts. */
 export function RouteView(props: Omit<ViewProps, 'navigate' | 'onDirty'>) {

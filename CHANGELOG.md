@@ -2,12 +2,23 @@
 
 ## Unreleased
 
-### Added
-
+- V3 console: the list shows the total number of matching records (`includeTotal`),
+  or "At least N" when the server cannot count them within its query limits.
+- V3 console: navigation keeps the order of `ui/nav.ts` instead of sorting by path.
+- V3 console: a list page no longer shows **Back** to itself.
+- V3 console: a create or update refused with 403 keeps the draft and says that the
+  change is not allowed; capabilities are still reloaded and lost access still
+  closes the page.
+- `ListData` and `useList` gain `total`; `onAuthorizationFailure` receives a second
+  `write` argument for refused record writes.
 - `check:access` and `access:lock` warn, with file and line, about a `create`,
   `update` or `delete` rule that can never match because a related entity does not
   allow the same operation for the role. Grants, lock files and exit codes are
   unchanged.
+
+## 0.6.2 — 2027-01-02
+
+- Page header buttons are larger than the reference on mobile (PR #486)
 
 ## 0.6.1 — 2027-01-02
 
