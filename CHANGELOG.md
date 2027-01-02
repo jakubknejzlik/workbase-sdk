@@ -15,6 +15,9 @@
   `update` or `delete` rule that can never match because a related entity does not
   allow the same operation for the role. Grants, lock files and exit codes are
   unchanged.
+- `local:mail` adds an `accept_url` to a pending invitation message, so a second
+  person can be invited and tried locally. An existing Instance gets it by passing
+  its configuration in `scripts/local.ts`: `readLocalMail(env, email, config)`.
 
 ## 0.6.2 — 2027-01-02
 
