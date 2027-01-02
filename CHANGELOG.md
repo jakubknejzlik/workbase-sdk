@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.6.1 — 2027-01-02
+
+- Final parity differences: checkbox border, filter panel, mobile toolbar text, list error state (PR #478)
+
 ## 0.6.0 — 2027-01-01
 
 Minor release of `@workbasehq/core`, `@workbasehq/plugins` and

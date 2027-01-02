@@ -14,9 +14,9 @@ Patch releases use this automated path. Minor and major releases are prepared an
 tagged by hand. Prepare keeps the following block current.
 
 <!-- release-version:start -->
-Latest prepared version: **0.6.0** for `@workbasehq/core`, `@workbasehq/plugins` and
-`@workbasehq/mcp`, release tag `sdk-v0.6.0`, publisher check
-`--expect-version 0.6.0`. See the [changelog](../../CHANGELOG.md).
+Latest prepared version: **0.6.1** for `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`, release tag `sdk-v0.6.1`, publisher check
+`--expect-version 0.6.1`. See the [changelog](../../CHANGELOG.md).
 <!-- release-version:end -->
 
 `release.yml` stays the only workflow that publishes. Two workflows feed it.
