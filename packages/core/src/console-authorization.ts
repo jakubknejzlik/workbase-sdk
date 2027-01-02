@@ -24,22 +24,34 @@ export function consoleAuthorization(kernel: KernelRegistry, scope: Scope, caps:
     const spec = config.entities[entity].fields[field]
     return spec?.type !== 'ref' || !!spec.entity && canRead(spec.entity)
   }
-  function read(entity: string, field: string): boolean {
+  // Kernel and scope are fixed for this authority, so each decision is computed once per instance.
+  function once(decide: (entity: string, field: string) => boolean) {
+    const decisions = new Map<string, boolean>()
+    return (entity: string, field: string): boolean => {
+      const key = `${entity}.${field}`
+      const known = decisions.get(key)
+      if (known !== undefined) return known
+      const decision = decide(entity, field)
+      decisions.set(key, decision)
+      return decision
+    }
+  }
+  const read = once((entity, field) => {
     if (!readableField(entity, field) || !readableComputed(kernel, scope, entity, field)) return false
     const spec = config.entities[entity]
     return field !== spec.displayField || !spec.label || labelDependencies(config, entity).every(dependency => readableField(dependency.entity, dependency.field))
-  }
+  })
   const write = (entity: string, field: string, action: 'create' | 'update') => !!config.entities[entity]?.fields[field]
     && !config.entities[entity].fields[field].readOnly && operation(entity, action)
     && caps.entities[entity].writable.includes(field)
   // Read access can include sensitive data; configured literals must never disclose
   // those values, including values derived from sensitive display-label operands.
-  function literals(entity: string, field: string): boolean {
+  const literals = once((entity, field) => {
     if (!read(entity, field) || config.entities[entity]?.fields[field]?.sensitive) return false
     const spec = config.entities[entity]
     return field !== spec.displayField || !spec.label || labelDependencies(config, entity)
       .every(dependency => !config.entities[dependency.entity].fields[dependency.field]?.sensitive)
-  }
+  })
   const defaults = (entity: string, field: string) => literals(entity, field) && (write(entity, field, 'create') || write(entity, field, 'update'))
   function relation(entity: string, key: string) {
     const r = config.entities[entity]?.relations[key]

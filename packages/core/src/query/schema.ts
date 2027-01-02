@@ -14,6 +14,16 @@ import { expressionInfo, fieldExpression, readableComputed } from './expressions
 export { fieldsFor, fieldType, operatorsFor, filterSchema, querySchema } from './input-schema'
 export type { Scalar, Filter, Order, Selection, RowAccessState, QueryInput } from './input-schema'
 import { fieldsFor, operandKind, operatorsFor, querySchema, type Filter, type Selection, type QueryInput } from './input-schema'
+/** A registry's config is final once constructed; building the grammar costs far more than parsing with it. */
+const grammars = new WeakMap<KernelRegistry, Map<string, ReturnType<typeof querySchema>>>()
+function queryGrammar(kernel: KernelRegistry, entity: string, rest: boolean) {
+  let known = grammars.get(kernel)
+  if (!known) grammars.set(kernel, known = new Map())
+  const key = `${entity}:${rest}:${L.maxOffset}` // the offset bound is read while building
+  let grammar = known.get(key)
+  if (!grammar) known.set(key, grammar = querySchema(kernel.config, entity, rest))
+  return grammar
+}
 /** Bound recursion before Zod, including malformed/unrecognized inputs. */
 function preflight(input: unknown) {
   let nodes = 0
@@ -53,7 +63,7 @@ function validateListQuery(kernel: KernelRegistry, scope: Scope, input: unknown,
     }
   }
   relationDepth(entity, input, 0, [])
-  const parsed = querySchema(kernel.config, entity, isRestQuery(input)).safeParse(input)
+  const parsed = queryGrammar(kernel, entity, isRestQuery(input)).safeParse(input)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
     // Unknown client keys/values never become error text or paths.
