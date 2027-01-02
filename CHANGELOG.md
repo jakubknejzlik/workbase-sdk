@@ -8,6 +8,16 @@
   builders. `writeMigration` creates a module with fixed SQL text, so a later
   ts-query upgrade cannot change the checksum of a released migration. See
   [plugin migrations](docs/sdk/plugin-migrations.md).
+- V3 console: `entityListPage` accepts `filters` and `views`. Users filter a list
+  by `enum`, `ref`, `bool`, `datetime` and number fields, switch configured views
+  (including ones for the signed-in person and dates relative to today) and
+  remove applied filters. View, filters, search and sort live in the URL.
+  `check:ui` validates the declarations. Lists without them are unchanged and no
+  migration is needed. (#502)
+  - A `me` view is offered only to a role that can read its own `users` record.
+  - `/console/ui` exports the types `ViewDefinition` and `ViewCondition`,
+    `createClient` gains `linked`, and `client.list` and `useList` accept other
+    conditions and can count a filtered list.
 
 ### Changed
 

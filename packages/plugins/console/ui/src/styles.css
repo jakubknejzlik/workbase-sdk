@@ -109,6 +109,24 @@
 :where(.wb-sort > span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :where(.wb-sort:hover, .wb-page-button:hover:not(:disabled), .wb-list-search-clear:hover) { background: var(--wb-accent); }
 :where(.wb-sort:focus-visible, .wb-page-button:focus-visible, .wb-list-search-clear:focus-visible, .wb-list-footer select:focus-visible) { outline: 3px solid color-mix(in oklab, var(--wb-ring) 50%, transparent); outline-offset: 0; }
+:where(.wb-list-views) { display: flex; flex-wrap: wrap; gap: var(--wb-spacing); padding: 10px 22px 0; border-bottom: 1px solid var(--wb-border); }
+:where(.wb-list-view-button) { box-sizing: border-box; min-width: 0; min-height: var(--wb-control-height); padding: 0 12px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--wb-muted-foreground); font: inherit; font-size: var(--wb-text-list); overflow-wrap: anywhere; cursor: pointer; }
+:where(.wb-list-view-button[aria-pressed='true']) { border-bottom-color: var(--wb-primary); color: var(--wb-foreground); }
+:where(.wb-list-view-button:focus-visible, .wb-filter-chip > button:focus-visible) { outline: var(--wb-focus-width) solid var(--wb-ring); outline-offset: 0; }
+:where(.wb-list-toolbar > .wb-filter-button) { border-radius: var(--wb-radius-control); font-size: var(--wb-text-list); }
+:where(.wb-filter-panel) { display: flex; flex-direction: column; gap: calc(var(--wb-spacing) * 4); padding: 16px 22px; border-bottom: 1px solid var(--wb-border); font-size: var(--wb-text-list); }
+:where(.wb-filter-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); align-items: start; gap: calc(var(--wb-spacing) * 4); }
+:where(.wb-filter) { display: flex; flex-direction: column; gap: var(--wb-spacing); min-width: 0; margin: 0; padding: 0; border: 0; }
+:where(.wb-filter > legend) { padding: 0; margin-bottom: var(--wb-spacing); }
+:where(.wb-filter-option) { display: flex; align-items: center; gap: calc(var(--wb-spacing) * 2); min-height: 28px; overflow-wrap: anywhere; }
+:where(.wb-filter-range) { display: flex; flex-wrap: wrap; gap: calc(var(--wb-spacing) * 2); }
+:where(.wb-filter-bound) { display: flex; flex: 1 1 7rem; flex-direction: column; gap: var(--wb-spacing); min-width: 0; }
+:where(.wb-filter-bound > input) { width: 100%; }
+:where(.wb-filter-chips) { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--wb-spacing) * 2); padding: 10px 22px; border-bottom: 1px solid var(--wb-border); font-size: var(--wb-text-list); }
+:where(.wb-filter-chip) { display: inline-flex; align-items: center; gap: var(--wb-spacing); min-width: 0; max-width: 100%; padding: 2px 4px 2px 10px; border: 1px solid var(--wb-border); border-radius: var(--wb-radius-control); overflow-wrap: anywhere; }
+:where(.wb-filter-chip > span) { min-width: 0; }
+:where(.wb-filter-chip > button) { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--wb-radius-small); background: transparent; color: var(--wb-muted-foreground); cursor: pointer; }
+:where(.wb-filter-empty) { display: flex; justify-content: flex-start; padding: 0 22px 16px; }
 :where(.wb-list-footer) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: calc(var(--wb-spacing) * 3); padding: 15px 20px; border-top: 1px solid var(--wb-border); font-size: 11px; line-height: 1.48; container: wb-list-footer / inline-size; }
 :where(.wb-list-count) { margin: 0; color: var(--wb-muted-foreground); font-variant-numeric: tabular-nums; }
 :where(.wb-list-pages) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: calc(var(--wb-spacing) * 2) calc(var(--wb-spacing) * 3); margin-left: auto; min-width: 0; }
@@ -175,6 +193,9 @@
   :where(.wb-page-number[data-distance='2']) { display: none; }
 }
 @container wb-list-page (max-width: 750px) {
+  :where(.wb-list-views, .wb-filter-panel, .wb-filter-chips) { padding-inline: 14px; }
+  :where(.wb-filter-panel input.wb-control, .wb-filter-panel select.wb-control) { font-size: var(--wb-text-input-mobile); }
+  :where(.wb-filter-empty) { padding-inline: 14px; }
   :where(.wb-list-toolbar) { padding: 14px; }
   :where(.wb-list-search) { flex-basis: 100%; max-width: 100%; }
 }

@@ -223,10 +223,17 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
       const page = await query('targets', entity, request, signal, undefined, true).catch(error => { if (!readRefused(error)) throw error; return undefined })
       return page?.data[0] ?? null
     },
+    /** The records of `entity` whose account link is the signed-in user; none when they may not be read. */
+    async linked(entity: string, signal: AbortSignal): Promise<string[]> {
+      const request = { entity, select: ['id'], where: { user: { eq: options.actorId } }, limit: 100 }
+      const page = await query('targets', entity, request, signal, undefined, true).catch(error => { if (!readRefused(error)) throw error; return undefined })
+      return page?.data.map(row => row.id) ?? []
+    },
     /** A list session owns its opaque forward cursor; search/sort changes start a new chain.
-     * `where` limits the rows; with it a refused read is the caller's answer, not a stale session.
+     * `where` limits the rows. A whole list (`whole`) counts them and sorts references by label;
+     * otherwise the total is not asked for and a refused read is the caller's answer, not a stale session.
      */
-    list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = [], where?: Record<string, { eq: string }>) {
+    list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = [], where?: Record<string, unknown>, whole = !where) {
       // `fit` is the number of labels the server last accepted on the list query itself.
       // `counted` keeps one chain's pages on the same query shape, which its cursor is bound to.
       let bind: ListBind = {}, cursor: string | null = null, generation = 0, counted = true, fit = Math.min(labels.length, LABEL_LIMIT)
@@ -241,7 +248,7 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         const sort = input.sort && (!allowed || allowed.has(input.sort)) ? input.sort : !allowed || allowed.has(meta.displayField) ? meta.displayField : 'id'
         const limit = input.limit ?? 25
         // A chosen reference column sorts by what it shows, never by the stored identifier.
-        const byLabel = !where && sort === input.sort && meta.fields[sort]?.type === 'ref' && !!meta.fields[sort].refDisplay
+        const byLabel = whole && sort === input.sort && meta.fields[sort]?.type === 'ref' && !!meta.fields[sort].refDisplay
         // A numbered page is read by offset; the first page keeps the query and the cursor it had.
         const offset = !more && (input.page ?? 1) > 1 ? (input.page! - 1) * limit : undefined
         const request = { entity, select: selected, limit, ...(where ? { where } : {}),
@@ -250,9 +257,9 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         }
         const first = !request.cursor, offered = fit
         // A related card shows no total, so its query does not ask for one.
-        let result: ListData, count = !where && (first || counted), skip = offset
+        let result: ListData, count = whole && (first || counted), skip = offset
         for (;;) {
-          try { result = await query('list', entity, { ...request, ...(skip ? { offset: skip } : {}), ...(count ? { includeTotal: true } : {}), ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal, undefined, !!where); break }
+          try { result = await query('list', entity, { ...request, ...(skip ? { offset: skip } : {}), ...(count ? { includeTotal: true } : {}), ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal, undefined, !whole); break }
           catch (error) {
             if (!tooExpensive(error)) throw error
             if (fit) { fit >>= 1; continue }

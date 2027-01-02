@@ -117,5 +117,17 @@
   "nextPage": "Next page",
   "listRange": "{{start}}–{{end}} of {{total}}",
   "listScrollRegion": "Scrollable list columns",
-  "listScrollHint": "Scroll horizontally for more columns."
+  "listScrollHint": "Scroll horizontally for more columns.",
+  "listFilters": "Filters",
+  "listFilterApply": "Apply",
+  "listClearFilters": "Clear filters",
+  "listActiveFilters": "Active filters",
+  "listRemoveFilter": "Remove filter: {{field}}",
+  "listFrom": "From",
+  "listTo": "To",
+  "listMin": "Minimum",
+  "listMax": "Maximum",
+  "listAny": "Any",
+  "listViews": "Views",
+  "listAllRecords": "All"
 }

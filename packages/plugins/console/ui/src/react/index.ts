@@ -2,10 +2,10 @@
 import './auth-entry'
 import '../styles.css'
 import { createContext, createElement as h, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { keepPreviousData, QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, QueryClientProvider, useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate, useRouterState } from '@tanstack/react-router'
 import { ApiFailure, cacheKey, canonicalJSON, createClient, diff, readRefused, type Client, type ClientRequestInit, type ListBind, type EntityMeta, type FieldMeta, type Issue, type RecordData, type RefLabel, type RefLabels } from '../client'
-import { buildPath, type Node, type Page, type RelatedNode, type Slot } from '../index'
+import { buildPath, type Node, type Page, type RelatedNode, type Slot, type ViewCondition, type ViewDefinition } from '../index'
 import type { Manifest, ResolvedLink } from '../check'
 import type { I18n, Translate } from '../i18n'
 import { TranslationContext } from '../i18n-context'
@@ -14,6 +14,8 @@ import { RefPicker, type RefChoice } from './ref-picker'
 import { BooleanControl, DateTimeControl, type ControlProps } from './controls'
 import { formatScalar } from './values'
 import { isList, listKeys, listState, type ListSetting } from '../list-state'
+import { combineWhere, filterKind, filterWhere, parseFilters, viewWhere, type FilterValues } from '../list-filters'
+import { FilterChips, FilterPanel, ListViews, type FilterContext } from './list-filters'
 import { DataRows, icon, ListFooter, ListSearch, useNarrow, type DataColumn } from './data-list'
 export { AccessCard, type AccessBinding, type AccessState } from './access-card'
 import { gate, type Capabilities } from '../gate'
@@ -68,15 +70,16 @@ export function useRecord(entity: string, id: string) {
   const state: State<RecordData> = data ? { kind: 'ready', data } : query.isPending ? { kind: 'loading' } : failureState(query.error)
   return { state, availabilityFresh, reload: async () => { client.invalidate(); const result = await query.refetch(); if (result.error) throw result.error; return result.data! } }
 }
-export function useList(entity: string, metadata: EntityMeta, bind: ListBind, labels: string[] = [], where?: Record<string, { eq: string }>) {
+export function useList(entity: string, metadata: EntityMeta, bind: ListBind, labels: string[] = [], where?: Record<string, unknown>, { whole = !where, enabled = true }: { whole?: boolean; enabled?: boolean } = {}) {
   const { client, caps } = useRuntime(), queries = useQueryClient(), key = canonicalJSON(bind), metaKey = canonicalJSON(metadata), labelKey = canonicalJSON(labels), whereKey = canonicalJSON(where ?? null)
-  const session = useMemo(() => client.list(entity, metadata, caps?.entities[entity]?.readable ?? [], labels, where), [client, entity, metaKey, labelKey, key, whereKey])
-  const queryKey = cacheKey('list', entity, { bind, metadata, labels, ...(where ? { where } : {}) })
-  const query = useInfiniteQuery({ queryKey: [queryKey], initialPageParam: false,
+  const session = useMemo(() => client.list(entity, metadata, caps?.entities[entity]?.readable ?? [], labels, where, whole), [client, entity, metaKey, labelKey, key, whereKey, whole])
+  // A list still waiting for its conditions must not show the cached rows of an unfiltered one.
+  const queryKey = cacheKey('list', entity, { bind, metadata, labels, ...(where ? { where } : {}), ...(enabled ? {} : { waiting: true }) })
+  const query = useInfiniteQuery({ queryKey: [queryKey], enabled, initialPageParam: false,
     queryFn: ({ signal, pageParam }) => pageParam ? session.more(signal) : session.load(bind, signal),
     getNextPageParam: page => page.next_cursor ? true : undefined,
     // Paging keeps the rows and the footer in place until the next page answers.
-    ...(where ? {} : { placeholderData: keepPreviousData }),
+    ...(whole && enabled ? { placeholderData: keepPreviousData } : {}),
   })
   // Cursor chains belong to one mounted binding; revisiting a search starts at page one.
   useEffect(() => () => queries.removeQueries({ queryKey: [queryKey], exact: true }), [queries, queryKey])
@@ -423,8 +426,61 @@ function ListView({ props, metadata, heading }: { props: ViewProps; metadata: En
   const base: CellContext = { ...runtime, slots: props.slots ?? runtime.slots, metadata, entity, entities: props.entities }
   const columns = listColumns(props.definition.layout, base).map(column => ({ ...column, sortable: !!column.label && sortableField(base, column.key) }))
   const sortable = [...(sortableField(base, metadata.displayField) ? [metadata.displayField] : []), ...columns.filter(column => column.sortable).map(column => column.key)]
-  const view = listState(raw, sortable)
-  const { state, stale, total, more, hasMore, loadingMore } = useList(entity, metadata, { search: view.search, sort: view.sort ?? '', dir: view.dir, page: view.page, limit: view.size }, labels)
+  const setting = listState(raw, sortable)
+  const permission = gate(runtime.caps, { entities: props.entities })
+  const listable = (target: string, field: string) => !!runtime.caps?.entities[target]?.operations?.includes('read') && permission.readable(target, 'id') && permission.readable(target, field)
+  // A filter on a field the user may not read, or on a reference that cannot be searched, is absent.
+  const filterable = (name: string) => {
+    const field = Object.hasOwn(metadata.fields, name) ? metadata.fields[name] : undefined, kind = field && filterKind(field)
+    return !!kind && (kind !== 'ref' || !!field!.ref && !!field!.refDisplay && listable(field!.ref, field!.refDisplay))
+  }
+  const names = (props.definition.filters ?? []).filter(filterable)
+  // A view is offered only when every field it filters by can be read, and for `me` the account link too.
+  const offered = (props.definition.views ?? []).filter(view => Object.entries(view.where ?? {}).every(([name, condition]) => {
+    const field = Object.hasOwn(metadata.fields, name) ? metadata.fields[name] : undefined
+    if (!field) return false
+    if (!condition!.me) return true
+    return listable('users', 'id') && (field.ref === 'users' || listable(field.ref!, 'user'))
+  }))
+  const views = !offered.length ? [] : [
+    ...(offered.some(view => view.id === 'all') ? [] : [{ id: 'all', text: translate('sdk:listAllRecords') }]),
+    ...offered.map(view => ({ ...view, text: translate('ui:' + view.title) })),
+  ] as (Partial<ViewDefinition> & { id: string; text: string })[]
+  const defaultView = views.find(view => view.default) ?? views[0]
+  const view = views.find(view => view.id === raw.view) ?? defaultView
+  const mine = Object.entries(view?.where ?? {}).filter(([, condition]) => condition!.me).map(([name]) => [name, metadata.fields[name].ref!] as const)
+  const linked = useQuery({ queryKey: [cacheKey('targets', entity, { linked: mine })], enabled: mine.length > 0,
+    queryFn: async ({ signal }) => Object.fromEntries(await Promise.all(mine.map(async ([name, target]) =>
+      [name, target === 'users' ? [runtime.identity.actorId] : await runtime.client.linked(target, signal)] as const))) })
+  const values = parseFilters(raw.filters, metadata.fields, names)
+  const ready = !mine.length || !!linked.data
+  const where = ready ? combineWhere(viewWhere(view?.where as Record<string, ViewCondition> | undefined, linked.data ?? {}, new Date()), filterWhere(values, metadata.fields)) : undefined
+  // The view's sort is the default of the list while it is chosen, also by a field without a column.
+  const viewSort = view?.sort && sortableField(base, view.sort.key) ? view.sort : undefined
+  const chosen = raw.dir === 'asc' || raw.dir === 'desc'
+  const dir = chosen || setting.sort ? setting.dir : viewSort?.direction ?? 'asc'
+  const result = useList(entity, metadata, { search: setting.search, sort: setting.sort ?? viewSort?.key ?? '', dir, page: setting.page, limit: setting.size }, labels, where, { whole: true, enabled: ready })
+  const { stale, total, more, hasMore, loadingMore } = result
+  const state: State<RecordData[]> = linked.error ? failureState(linked.error) : result.state
+
+  // The chosen references of the chips, by the label their own entity shows.
+  const chosenReferences = names.filter(name => filterKind(metadata.fields[name]) === 'ref' && values[name] !== undefined)
+  const describe = (name: string, row: RecordData) => {
+    const { ref, refDisplay } = metadata.fields[name]
+    return row[refDisplay!] == null || row[refDisplay!] === '' ? translate('sdk:unavailable') : displayText(row[refDisplay!], props.entities[ref!]?.fields[refDisplay!]?.type, ref!, refDisplay!, translate, runtime.language)
+  }
+  const references = useQueries({ queries: chosenReferences.map(name => {
+    const { ref, refDisplay } = metadata.fields[name], id = values[name] as string
+    return { queryKey: [cacheKey('targets', ref!, { id, display: refDisplay })], queryFn: ({ signal }: { signal: AbortSignal }) => runtime.client.choice(ref!, refDisplay!, id, signal) }
+  }) })
+  const filterContext: FilterContext = { client: runtime.client, translate, entity, metadata, language: runtime.language, describe,
+    references: Object.fromEntries(chosenReferences.flatMap((name, index) => {
+      const row = references[index].data
+      return row === undefined ? [] : [[name, row ? describe(name, row) : translate('sdk:unavailable')]]
+    })) }
+  const [filtering, setFiltering] = useState(false), filterButton = useRef<{ focus(): void } | null>(null), panelId = useId()
+  function closeFilters() { setFiltering(false); filterButton.current?.focus() }
+  const applyFilters = (next: FilterValues) => change({ filters: Object.keys(next).length ? JSON.stringify(next) : '', page: undefined })
   function change(changes: Partial<Record<ListSetting, string | number | undefined>>, replace = false) {
     location.update(Object.fromEntries(Object.entries(changes).map(([setting, value]) => {
       const name = keys[setting as ListSetting]
@@ -433,12 +489,15 @@ function ListView({ props, metadata, heading }: { props: ViewProps; metadata: En
     })), replace)
   }
   // A page past the end of the result, such as an old link, reads as the first one.
-  const past = !stale && total !== undefined && view.page > 1 && state.kind === 'empty'
+  const past = !stale && total !== undefined && setting.page > 1 && state.kind === 'empty'
   useEffect(() => { if (past) change({ page: undefined }, true) }, [past])
   // A reference title is stored as an identifier, so its default order is not one a user can read.
-  const sorted = view.sort ?? (titleReference ? undefined : metadata.displayField)
+  const defaultSorted = viewSort?.key ?? (titleReference ? undefined : metadata.displayField)
+  const sorted = setting.sort ?? defaultSorted
   const sort = (field: string) => {
-    const next = field !== sorted ? { sort: field, dir: undefined } : view.dir === 'asc' ? { sort: field, dir: 'desc' } : { sort: undefined, dir: undefined }
+    const next = field !== sorted ? { sort: field, dir: undefined } : dir === 'asc' ? { sort: field, dir: 'desc' }
+      // A descending default is left by naming the column, which reads as ascending.
+      : field === defaultSorted && viewSort?.direction === 'desc' ? { sort: field, dir: undefined } : { sort: undefined, dir: undefined }
     change({ ...next, page: undefined })
   }
   const create = createRoute(props, runtime.caps, entity)
@@ -455,18 +514,28 @@ function ListView({ props, metadata, heading }: { props: ViewProps; metadata: En
     h('div', { className: 'wb-list-header' }, heading,
       createPath && h('button', { className: 'wb-control wb-list-create', type: 'button', 'data-primary': true, onClick: () => props.navigate(createPath) }, icon('add'), createText(entity, translate))),
     h('div', { className: 'wb-panel wb-list-page' },
-      (metadata.displayField !== 'id' || narrow && sortable.length > 0) && h('div', { className: 'wb-list-toolbar' },
-        metadata.displayField !== 'id' && h(ListSearch, { translate, value: view.search, onChange: search => change({ search, page: undefined }, true) }),
+      views.length > 0 && h(ListViews, { translate, views, active: view!.id, onChange: id => {
+        setFiltering(false)
+        change({ view: id === defaultView!.id ? undefined : id, sort: undefined, dir: undefined, page: undefined })
+      } }),
+      (metadata.displayField !== 'id' || names.length > 0 || narrow && sortable.length > 0) && h('div', { className: 'wb-list-toolbar' },
+        metadata.displayField !== 'id' && h(ListSearch, { translate, value: setting.search, onChange: search => change({ search, page: undefined }, true) }),
+        names.length > 0 && h('button', { ref: filterButton as never, className: 'wb-control wb-filter-button', type: 'button', 'aria-expanded': filtering, 'aria-controls': filtering ? panelId : undefined, onClick: () => setFiltering(open => !open) },
+          translate('sdk:listFilters') + (Object.keys(values).length ? ` (${Object.keys(values).length})` : '')),
         narrow && sortable.length > 0 && h('select', { className: 'wb-control', 'aria-label': translate('sdk:sort'), value: sorted ?? '', onChange: (e: { target: { value: string } }) => change({ sort: e.target.value, page: undefined }) },
-          !sorted && h('option', { value: '' }, ''), ...sortable.map(field => h('option', { key: field, value: field }, caption(entity, field, translate)))),
-        narrow && sortable.length > 0 && h('select', { className: 'wb-control', 'aria-label': translate('sdk:direction'), value: view.dir, onChange: (e: { target: { value: string } }) => change({ dir: e.target.value === 'desc' ? 'desc' : undefined, page: undefined }) },
-          ...['asc', 'desc'].map(dir => h('option', { key: dir, value: dir }, translate('sdk:' + dir))))),
+          !sorted && h('option', { value: '' }, ''), ...[...new Set([...sortable, ...(viewSort ? [viewSort.key] : [])])].map(field => h('option', { key: field, value: field }, caption(entity, field, translate)))),
+        narrow && sortable.length > 0 && h('select', { className: 'wb-control', 'aria-label': translate('sdk:direction'), value: dir, onChange: (e: { target: { value: string } }) => change({ dir: e.target.value === 'desc' ? 'desc' : !setting.sort && viewSort?.direction === 'desc' ? 'asc' : undefined, page: undefined }) },
+          ...['asc', 'desc'].map(value => h('option', { key: value, value }, translate('sdk:' + value))))),
+      filtering && names.length > 0 && h(FilterPanel, { ...filterContext, key: canonicalJSON(values), id: panelId, names, values, onApply: next => { applyFilters(next); closeFilters() }, onCancel: closeFilters }),
+      h(FilterChips, { ...filterContext, values, onClear: () => { applyFilters({}); filterButton.current?.focus() }, onRemove: name => { const { [name]: _removed, ...rest } = values; applyFilters(rest); filterButton.current?.focus() } }),
       h('div', { 'aria-busy': stale },
         (state.kind === 'ready' || state.kind === 'empty' || state.kind === 'loading') && h(DataRows, { narrow, translate, label: translate('ui:' + props.definition.title), title: titleColumn, columns, rows,
-          sorting: { field: sorted, dir: view.dir, onSort: sort }, onOpen: detail ? record => props.navigate(path(detail, record.id)!) : undefined }),
-        message(state, translate)),
+          sorting: { field: sorted, dir, onSort: sort }, onOpen: detail ? record => props.navigate(path(detail, record.id)!) : undefined }),
+        message(state, translate),
+        state.kind === 'empty' && Object.keys(values).length > 0 && h('div', { className: 'wb-filter-empty' },
+          h('button', { className: 'wb-control', type: 'button', onClick: () => { applyFilters({}); filterButton.current?.focus() } }, translate('sdk:listClearFilters')))),
       (state.kind === 'ready' || state.kind === 'empty') && (total !== undefined
-        ? h(ListFooter, { translate, language: runtime.language, total, page: view.page, size: view.size, busy: stale, onPage: page => change({ page: page > 1 ? page : undefined }), onSize: size => change({ size, page: undefined }) })
+        ? h(ListFooter, { translate, language: runtime.language, total, page: setting.page, size: setting.size, busy: stale, onPage: page => change({ page: page > 1 ? page : undefined }), onSize: size => change({ size, page: undefined }) })
         // Without a server total the loaded rows are only a lower bound while more pages remain.
         : h('footer', { className: 'wb-list-footer' },
           h('p', { className: 'wb-list-count', role: 'status' }, hasMore ? translate('sdk:atLeast', { caption: entityText(rows.length) }) : entityText(rows.length)),
