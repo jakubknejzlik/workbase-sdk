@@ -166,6 +166,64 @@ values per expansion. Unused predicates are also checked. Named cycles and
 operation-specific relation-policy cycles fail with their cycle path. Invalid
 filters, references, masks and expansion budgets map back to file:line diagnostics.
 
+### Relations are checked with the same operation
+
+A filter that goes through a relation also applies the related entity's policy
+for the **same operation and role**. A `create` rule sees only related records
+the role may `create`, an `update` rule only those it may `update`, and `delete`
+likewise. If the related entity has `deny` or `none` for that operation, the
+relation never matches: lists and details work, but every write answers 403 or 404.
+
+To let a person change only their own records, where the owner is a record linked
+to their account, grant the same operations on the owner entity, limited to the
+person's own record:
+
+```ts
+// access.ts, predicates
+own_account: { user: { eq: '$actor.id' } },
+owned: { owner_record: { user: { eq: '$actor.id' } } },
+```
+
+```ts
+// schema/worker.ts: the linked owner
+fields: { name: { type: 'text', required: true }, user: accountLink() },
+access: {
+  admin: { read: 'allow', create: 'allow', update: 'allow', delete: 'allow' },
+  staff: {
+    read: { where: { use: 'own_account' } },
+    create: { where: { use: 'own_account' } },
+    update: { where: { use: 'own_account' } },
+    delete: 'deny',
+  },
+},
+```
+
+```ts
+// schema/report.ts: the owned records
+fields: { title: { type: 'text', required: true }, owner: { type: 'ref', entity: 'worker', required: true } },
+relations: { owner_record: { entity: 'worker', field: 'owner' } },
+access: {
+  admin: { read: 'allow', create: 'allow', update: 'allow', delete: 'allow' },
+  staff: {
+    read: 'allow',
+    create: { where: { use: 'owned' } },
+    update: { where: { use: 'owned' } },
+    delete: 'deny',
+  },
+},
+```
+
+Here `staff` reads every report and creates or updates only their own. Giving a
+report to another owner is refused. The grants on `worker` are real grants:
+`staff` can update the writable fields of their own worker record. Its `create`
+grant cannot produce a record through generic CRUD, which cannot set the
+protected `user` link. Review both effects before adding them.
+
+`check:access` prints a warning with file and line for a `create`, `update` or
+`delete` rule that can never match for this reason. It names the entity, role,
+operation and related entity, takes negations and `or` branches into account,
+and changes neither the exit code nor any grant.
+
 `config.effectiveAccess` is the exported `EffectiveAccessPolicy`, available from
 `@workbasehq/core/schema`. It contains canonically ordered entity/role/operation
 rules with expanded filters, masks, named references, relation dependencies,

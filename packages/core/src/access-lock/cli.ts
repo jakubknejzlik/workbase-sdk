@@ -1,8 +1,9 @@
-import { resolve } from 'node:path'
+import { relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { KernelRegistry } from '../kernel/registry'
 import { isSchemaConfig } from '../schema'
 import { configSources } from '../schema/load'
+import { accessDiagnostics } from '../access'
 import { syncAccessLock } from '../access-lock'
 
 /** Trusted config modules may register plugins and commands; compose before auditing. */
@@ -24,7 +25,16 @@ export async function runAccessCli(args: readonly string[]): Promise<number> {
     console.log('check:access: skip legacy defineInstance config (no access lock)')
     return 0
   }
-  const result = await syncAccessLock({ ...options, root, kernel: new KernelRegistry(config), sources: configSources(file) })
+  const kernel = new KernelRegistry(config)
+  const sources = configSources(file)
+  // Advisory: existing instances keep building, so warnings never change the exit code.
+  for (const diagnostic of accessDiagnostics(kernel.config)) {
+    let key = diagnostic.source
+    while (key && !sources[key]) key = key.split('.').slice(0, -1).join('.')
+    const location = sources[key]
+    console.warn(`${relative(root, location.file)}:${location.line}:${location.column}: warning: ${diagnostic.message}`)
+  }
+  const result = await syncAccessLock({ ...options, root, kernel, sources })
   console.log(result.message)
   return result.ok ? 0 : 1
 }

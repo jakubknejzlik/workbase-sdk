@@ -49,6 +49,8 @@ Config modules are trusted executable application code. The CLI composes their
 registered plugin and SDK commands and static plugin workflows through
 `KernelRegistry` before serialization.
 Legacy `defineInstance` configs skip with a message and exit 0, even with `--write`.
+The CLI also warns, without changing the exit code, about write rules that can never
+match because a [related entity does not allow the same operation](../../packages/core/src/schema/README.md#relations-are-checked-with-the-same-operation).
 
 For a runtime with separately supplied command/workflow registries or environment
 workflow factories, call `syncAccessLock`

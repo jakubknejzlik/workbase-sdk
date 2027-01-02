@@ -70,6 +70,60 @@ export interface EffectiveAccessPolicy {
   opaqueHooks: string[]
   system: { role: string; action: string; decision: 'allow' | 'none' | 'deny'; target: { entity: string; operation: Operation }; source: string }[]
 }
+export interface AccessDiagnostic {
+  entity: string
+  role: string
+  operation: Exclude<Operation, 'read'>
+  /** The related entity that does not allow the operation for the role. */
+  related: string
+  /** Source-map key of the rule that can never match. */
+  source: string
+  message: string
+}
+/** A filter's value when only denied relation targets are known; rows stay unknown. */
+interface Verdict { value?: boolean; denied: string[] }
+const unknown: Verdict = { denied: [] }
+/** Write rules that can never match because a relation is checked with the same
+ * operation and its target does not allow it for the same role. Advisory only:
+ * it never changes a grant. Negations and alternative branches are evaluated, so
+ * a rule that can still match is not reported.
+ */
+export function accessDiagnostics(config: InstanceConfig): AccessDiagnostic[] {
+  const rules = config.effectiveAccess?.entities ?? []
+  const find = (entity: string, role: string, operation: Operation) => rules.find(rule => rule.entity === entity && rule.role === role && rule.operation === operation)!
+  /** `all` is decided by any false child, `any` by any true child. */
+  function combine(values: Verdict[], decisive: boolean): Verdict {
+    const deciding = values.filter(verdict => verdict.value === decisive)
+    if (!deciding.length && values.some(verdict => verdict.value === undefined)) return unknown
+    return { value: deciding.length ? decisive : !decisive, denied: (deciding.length ? deciding : values).flatMap(verdict => verdict.denied) }
+  }
+  function evaluate(entity: string, filter: Filter, role: string, operation: Operation): Verdict {
+    return combine(Object.entries(filter).map(([key, value]): Verdict => {
+      if (key === 'and' || key === 'or') return combine((value as Filter[]).map(child => evaluate(entity, child, role, operation)), key === 'or')
+      if (key === 'not') {
+        const child = evaluate(entity, value as Filter, role, operation)
+        return child.value === undefined ? unknown : { value: !child.value, denied: child.denied }
+      }
+      // actorLinkedIn reads only link presence, never the target's policy.
+      const relation = key === 'actorLinkedIn' ? undefined : config.entities[entity].relations[key]
+      if (!relation) return unknown
+      const none = !!relation.many && Object.hasOwn(value as object, 'none')
+      const child = (relation.many ? (value as Record<string, Filter>)[none ? 'none' : 'some'] : value) as Filter
+      const target = find(relation.entity, role, operation)
+      // Relation policy cycles are rejected at compile time, so this terminates.
+      const policy = target.decision === 'allow' ? evaluate(relation.entity, target.where, role, operation) : { value: false, denied: [relation.entity] }
+      const matches = policy.value === false ? policy : evaluate(relation.entity, child, role, operation)
+      return matches.value === false ? { value: none, denied: matches.denied } : unknown
+    }), false)
+  }
+  return rules.flatMap(({ entity, role, operation, decision, where, source }) => {
+    if (operation === 'read' || decision !== 'allow') return []
+    const verdict = evaluate(entity, where, role, operation)
+    if (verdict.value !== false) return []
+    return [...new Set(verdict.denied)].sort().map(related => ({ entity, role, operation, related, source,
+      message: `Access rule can never match: ${operation} on ${entity} for role ${role} goes through related entity ${related}, which does not allow ${operation} for role ${role}. A relation is checked with the same operation.` }))
+  })
+}
 const sorted = (values: Iterable<string>) => [...new Set(values)].sort()
 function canonical(value: unknown): any {
   return Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
