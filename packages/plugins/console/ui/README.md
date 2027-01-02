@@ -96,6 +96,43 @@ not read that entity or its display field at all, the references show
 their one record the same way. In detail the label links to the referenced entity's
 single detail page when the user may open it; otherwise it is plain text.
 
+### Related records on a detail page
+
+A `ref` field shows the record a page points to. `related` lists the records that
+point back to it:
+
+```ts
+import type company from '../../schema/company'
+import type contact from '../../schema/contact'
+import { entityDetailPage, layout, related } from '@workbasehq/plugins/console/ui'
+export default entityDetailPage<typeof company>('company', {
+  title: 'companies.detail', recordParam: 'companyId',
+  layout: layout<typeof company>(['name',
+    related<typeof contact>('contact', 'company', ['position', 'email'], 'companies.contacts')]),
+})
+```
+
+The arguments are the other entity, its `ref` field that points to the current
+entity, the fields to show, and the `ui:` key of the card heading. The node is
+allowed only on an entity detail page. `check:ui` rejects an unknown entity, a
+field that is not a `ref` to the current entity, an unknown, repeated or
+account-link column and a missing heading translation.
+
+Each row shows the `displayField` of the record, which links to its single detail
+page when the user may open it, and then the chosen fields as a list shows them.
+One card asks one query for each page of 25 rows, ordered by the display field;
+**Load more** asks for the next page. Reference columns get their labels as list
+rows do. A card has no sorting or filters, and many-to-many relations are not
+supported.
+
+The card is absent when the user may not read the entity or the `ref` field. The
+server authorizes the query either way. The create button appears only when the
+user may create such a record and write the `ref` field, the entity has one create
+page without parameters, and that page's layout places the field. The form opens
+with the reference filled in and the user can change it. The value travels in
+router history state, not in the URL. A host that passes its own `navigate` to
+`PageView` gets it as the second argument and hands it back as the `prefill` prop.
+
 Create and edit use a picker with the interaction of the generated console's
 relation picker: focus or click opens it, typing searches `displayField` on the
 server, Arrow keys and Enter select, Escape or leaving closes, and **Load more**

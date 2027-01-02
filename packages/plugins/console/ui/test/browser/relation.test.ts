@@ -21,12 +21,16 @@ beforeAll(async () => {
   const seeded = await fetch(target + '/__test/seed', { headers: { ...control, 'X-Test-Origin': origin } })
   expect(seeded.status, await seeded.text()).toBe(200)
   browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : {})
-  context = await browser.newContext({ baseURL: origin, viewport: { width: 390, height: 844 } })
-  const sent = await context.request.post('/auth/sign-in/magic-link', { headers: { Origin: origin }, data: { email: 'staff@example.test', callbackURL: '/me' } })
-  expect(sent.status(), await sent.text()).toBe(200)
-  const { link } = await (await context.request.get('/__test/mail?email=staff@example.test', { headers: control })).json()
-  const signed = await context.request.get(link, { maxRedirects: 0 }); expect(signed.status(), await signed.text()).toBe(302)
+  context = await signIn('staff@example.test')
 }, 60000)
+async function signIn(email: string) {
+  const session = await browser.newContext({ baseURL: origin, viewport: { width: 390, height: 844 } })
+  const sent = await session.request.post('/auth/sign-in/magic-link', { headers: { Origin: origin }, data: { email, callbackURL: '/me' } })
+  expect(sent.status(), await sent.text()).toBe(200)
+  const { link } = await (await session.request.get('/__test/mail?email=' + email, { headers: control })).json()
+  const signed = await session.request.get(link, { maxRedirects: 0 }); expect(signed.status(), await signed.text()).toBe(302)
+  return session
+}
 afterAll(async () => { await browser?.close(); await vite?.close(); await worker?.stop(); if (scratch) rmSync(scratch, { recursive: true, force: true }) })
 const stored = async (name: string) => (await context.request.get('/__test/contact?name=' + encodeURIComponent(name), { headers: control })).json()
 async function fits(page: Page) { expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true) }
@@ -119,4 +123,93 @@ test('an unreadable reference reads as unavailable and survives an unrelated edi
     await czech.focus(); await czech.fill('zzz'); await page.getByText('Žádné výsledky', { exact: true }).waitFor(); await fits(page); await capture(page, 'czech-no-results')
   } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
   finally { await page.close() }
+}, 60000)
+
+test('a company lists its contacts with one query per page and loads more by keyboard', async () => {
+  const page = await open(), queries: { entity: string; where?: unknown }[] = []
+  page.on('request', request => { if (new URL(request.url()).pathname === '/query') queries.push(request.postDataJSON()) })
+  try {
+    await page.goto('/companies/company-b')
+    const card = page.getByRole('region', { name: 'Company contacts', exact: true })
+    await card.getByRole('button', { name: 'Member 25', exact: true }).waitFor(); await page.waitForLoadState('networkidle')
+    expect(await card.locator('.wb-list-item').count()).toBe(25)
+    expect(await card.getByText('Role 01', { exact: true }).count()).toBe(1)
+    expect(await card.getByText('member01@example.test', { exact: true }).count()).toBe(1)
+    await page.getByRole('region', { name: 'Former contacts', exact: true }).getByText('No records', { exact: true }).waitFor()
+    // One query for each of the two cards, whatever the number of rows.
+    expect(queries.map(query => query.entity)).toEqual(['contact', 'contact'])
+    await fits(page); await capture(page, 'related')
+
+    await card.getByRole('button', { name: 'Load more', exact: true }).focus(); await page.keyboard.press('Enter')
+    await card.getByRole('button', { name: 'Member 27', exact: true }).waitFor(); await page.waitForLoadState('networkidle')
+    expect(await card.locator('.wb-list-item').count()).toBe(27)
+    expect(queries).toHaveLength(3)
+    expect(await card.getByRole('button', { name: 'Load more', exact: true }).count()).toBe(0)
+
+    await card.getByRole('button', { name: 'Member 01', exact: true }).focus(); await page.keyboard.press('Enter')
+    await page.getByRole('heading', { name: 'Contact detail', exact: true }).waitFor()
+    expect(page.url()).toContain('/contacts/member-1')
+  } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
+}, 60000)
+
+test('the create form opened from a card has the reference filled in and changeable', async () => {
+  const page = await open()
+  try {
+    const create = async (name: string) => {
+      await page.goto('/companies/company-b')
+      await page.getByRole('region', { name: 'Company contacts', exact: true }).getByRole('button', { name: 'Create', exact: true }).focus()
+      await page.keyboard.press('Enter')
+      await page.getByLabel('Name', { exact: true }).fill(name)
+    }
+    const picker = page.getByRole('combobox', { name: 'Company', exact: true })
+    await create('Carded contact')
+    await expect.poll(() => picker.inputValue()).toBe('Beta Example')
+    expect(new URL(page.url()).search).toBe('')
+    await fits(page); await capture(page, 'related-create')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('heading', { name: 'Contact detail', exact: true }).waitFor()
+    expect(await stored('Carded contact')).toMatchObject({ company: 'company-b' })
+
+    await create('Moved contact')
+    await expect.poll(() => picker.inputValue()).toBe('Beta Example')
+    await picker.focus(); await page.getByRole('option', { name: 'Alpha Example', exact: true }).waitFor()
+    await picker.press('ArrowDown'); await picker.press('Enter')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('heading', { name: 'Contact detail', exact: true }).waitFor()
+    expect(await stored('Moved contact')).toMatchObject({ company: 'company-a' })
+  } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
+}, 60000)
+
+test('the card reads in Czech at 390 px', async () => {
+  const page = await open()
+  try {
+    await page.goto('/companies/company-b?lang=cs')
+    const card = page.getByRole('region', { name: 'Kontakty firmy', exact: true })
+    await card.getByRole('button', { name: 'Načíst další', exact: true }).waitFor()
+    await card.getByRole('button', { name: 'Vytvořit', exact: true }).waitFor()
+    expect(await card.getByText('Pozice', { exact: true }).count()).toBe(25)
+    await page.getByRole('region', { name: 'Bývalé kontakty', exact: true }).getByText('Žádné záznamy', { exact: true }).waitFor()
+    await fits(page); await capture(page, 'related-czech')
+  } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
+  finally { await page.close() }
+}, 60000)
+
+test('a role without read permission on contacts sees the company and no card', async () => {
+  const session = await signIn('guest@example.test'), page = await session.newPage(), queries: string[] = []
+  page.setDefaultTimeout(10000)
+  page.on('request', request => { if (new URL(request.url()).pathname === '/query') queries.push(request.postData() ?? '') })
+  try {
+    await page.goto('/companies/company-b')
+    await page.getByText('Beta Example', { exact: true }).waitFor(); await page.waitForLoadState('networkidle')
+    expect(await page.getByRole('region').count()).toBe(0)
+    expect(await visibleText(page)).not.toMatch(/Company contacts|Former contacts|Member/)
+    expect(queries).toEqual([])
+    // APIRequestContext does not send Secure cookies over HTTP loopback, so the guest's session goes explicitly.
+    const cookie = (await session.cookies()).map(entry => entry.name + '=' + entry.value).join('; ')
+    const refused = await session.request.post('/query', { headers: { Cookie: cookie, Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'X-Organization-Id': 'org-a' }, data: { entity: 'contact', select: ['id'], where: { company: { eq: 'company-b' } }, limit: 25 } })
+    expect(refused.status()).toBe(403)
+  } catch (error) { console.error('Relation browser body:', await page.locator('body').innerText()); throw error }
+  finally { await session.close() }
 }, 60000)

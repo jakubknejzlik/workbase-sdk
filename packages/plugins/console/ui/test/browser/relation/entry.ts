@@ -4,27 +4,31 @@ import { createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import { AuthShell, createAuthI18n, Shell, RouteView } from '../../../src/react'
-import { entityListPage, entityCreatePage, entityDetailPage, entityEditPage } from '../../../src/index'
+import { entityListPage, entityCreatePage, entityDetailPage, entityEditPage, related } from '../../../src/index'
 import type { Manifest } from '../../../src/check'
 const field = { required: false, readOnly: false, computed: false, userLink: false }
 const entities: Manifest['entities'] = {
   company: { displayField: 'name', fields: { name: { ...field, type: 'text', required: true } } },
-  contact: { displayField: 'name', fields: { name: { ...field, type: 'text', required: true }, company: { ...field, type: 'ref', ref: 'company', refDisplay: 'name' } } },
+  contact: { displayField: 'name', fields: { name: { ...field, type: 'text', required: true }, company: { ...field, type: 'ref', ref: 'company', refDisplay: 'name' },
+    position: { ...field, type: 'text' }, email: { ...field, type: 'text' }, former_company: { ...field, type: 'ref', ref: 'company', refDisplay: 'name' } } },
 }
 const definitions = [
   { path: '/contacts', definition: entityListPage('contact', { title: 'contacts.list', layout: ['company'] }) },
   { path: '/contacts/new', definition: entityCreatePage('contact', { title: 'contacts.new', layout: ['name', 'company'] }) },
   { path: '/contacts/$contactId', definition: entityDetailPage('contact', { title: 'contacts.detail', recordParam: 'contactId', layout: ['name', 'company'] }) },
   { path: '/contacts/$contactId/edit', definition: entityEditPage('contact', { title: 'contacts.edit', recordParam: 'contactId', layout: ['name', 'company'] }) },
-  { path: '/companies/$companyId', definition: entityDetailPage('company', { title: 'companies.detail', recordParam: 'companyId', layout: ['name'] }) },
+  { path: '/companies/$companyId', definition: entityDetailPage('company', { title: 'companies.detail', recordParam: 'companyId', layout: ['name',
+    related('contact', 'company', ['position', 'email'], 'companies.contacts'), related('contact', 'former_company', [], 'companies.formerContacts')] }) },
 ]
 const contactLinks = { list: { to: '/contacts', bind: {} }, detail: { to: '/contacts/$contactId', bind: { contactId: 'record.id' } }, edit: { to: '/contacts/$contactId/edit', bind: { contactId: 'record.id' } } }
-const routes = definitions.map(({ path, definition }) => ({ ...definition, path, source: 'ui' + path, links: definition.entity === 'contact' ? contactLinks : {} }))
+const companyLinks = { detail: { to: '/companies/$companyId', bind: { companyId: 'record.id' } } }
+const routes = definitions.map(({ path, definition }) => ({ ...definition, path, source: 'ui' + path, links: definition.entity === 'contact' ? contactLinks : companyLinks }))
 const manifest: Manifest = { version: 3, configHash: 'relation', keys: {}, slots: {}, entities, routes, nav: [{ title: 'contacts.list', link: contactLinks.list }] }
 const copy = (cs: boolean) => ({
-  ui: cs ? { 'contacts.list': 'Kontakty', 'contacts.new': 'Nový kontakt', 'contacts.detail': 'Detail kontaktu', 'contacts.edit': 'Úprava kontaktu', 'companies.detail': 'Detail firmy' }
-    : { 'contacts.list': 'Contacts', 'contacts.new': 'New contact', 'contacts.detail': 'Contact detail', 'contacts.edit': 'Edit contact', 'companies.detail': 'Company detail' },
+  ui: cs ? { 'contacts.list': 'Kontakty', 'contacts.new': 'Nový kontakt', 'contacts.detail': 'Detail kontaktu', 'contacts.edit': 'Úprava kontaktu', 'companies.detail': 'Detail firmy', 'companies.contacts': 'Kontakty firmy', 'companies.formerContacts': 'Bývalé kontakty' }
+    : { 'contacts.list': 'Contacts', 'contacts.new': 'New contact', 'contacts.detail': 'Contact detail', 'contacts.edit': 'Edit contact', 'companies.detail': 'Company detail', 'companies.contacts': 'Company contacts', 'companies.formerContacts': 'Former contacts' },
   domain: { 'field.contact.name': cs ? 'Jméno' : 'Name', 'field.contact.company': cs ? 'Firma' : 'Company', 'field.company.name': cs ? 'Název' : 'Title',
+    'field.contact.position': cs ? 'Pozice' : 'Position', 'field.contact.email': cs ? 'E-mail' : 'Email', 'field.contact.former_company': cs ? 'Předchozí firma' : 'Previous company',
     'entity.contact_one': cs ? 'kontakt' : 'contact', 'entity.contact_few': 'kontakty', 'entity.contact_many': 'kontaktu', 'entity.contact_other': cs ? 'kontaktů' : 'contacts' },
 })
 const i18n = createAuthI18n({ languages: ['en', 'cs'], catalogs: { en: copy(false), cs: copy(true) } })

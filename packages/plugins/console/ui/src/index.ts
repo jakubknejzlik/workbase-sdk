@@ -45,13 +45,16 @@ export const p = {
 }
 export type Slot = { contexts: ('record' | 'form' | 'row')[]; props: Record<string, PropSpec>; component: (...args: any[]) => any }
 export const defineSlots = <const S extends Record<string, Slot>>(slots: S): S => slots
+/** Records of `entity` whose `ref` field points to the record of the detail page. */
+export type RelatedNode = { kind: 'related'; entity: string; field: string; columns: string[]; title: string }
 export type Span = number | Partial<Record<'xs' | 'sm' | 'md' | 'lg' | 'xl', number>>
 export type ActionName<E extends EntityShape> = string extends keyof E['fields'] ? string : E extends { actions: object } ? keyof E['actions'] & string : never
-export type Node<F extends string = string, A extends string = string> = F | { kind: 'section' | 'row' | 'columns' | 'tabs' | 'tab'; title?: string; children: Node<F, A>[] } | { kind: 'slot'; id: string; props: Record<string, string | boolean> } | { kind: 'col'; children: Node<F, A>[]; span: Span } | { kind: 'action'; name: A }
+export type Node<F extends string = string, A extends string = string> = F | { kind: 'section' | 'row' | 'columns' | 'tabs' | 'tab'; title?: string; children: Node<F, A>[] } | { kind: 'slot'; id: string; props: Record<string, string | boolean> } | { kind: 'col'; children: Node<F, A>[]; span: Span } | { kind: 'action'; name: A } | RelatedNode
 export const col = <F extends string, A extends string = string>(node: Node<F, A>, span: Span): Node<F, A> => ({ kind: 'col', children: [node], span })
 export const defineKeys = <const T extends Record<string, readonly string[]>>(keys: T): T => keys
 export const slot = (id: string, props: Record<string, string | boolean> = {}): Node<never> => ({ kind: 'slot', id, props })
 export const action = <E extends EntityShape = EntityShape>(name: ActionName<E>): { kind: 'action'; name: typeof name } => ({ kind: 'action', name })
+export const related = <R extends EntityShape = EntityShape>(entity: string, field: Field<R>, columns: Field<R>[], title: string): RelatedNode => ({ kind: 'related', entity, field, columns, title })
 export const layout = <E extends EntityShape>(nodes: Node<Field<E>, ActionName<E>>[]): Node<Field<E>, ActionName<E>>[] => nodes
 export type Target = { entity: string; mode: 'list' | 'detail' | 'edit' }
 export const link = (entity: string, mode: Target['mode'] = 'detail'): Target => ({ entity, mode })

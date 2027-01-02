@@ -13,7 +13,7 @@ export type RefLabels = Record<string, RefLabel>
 const LABEL_LIMIT = 8
 const tooExpensive = (error: unknown) => error instanceof ApiFailure && error.code === 'query_too_expensive'
 /** The query's answers for an entity, field or records the user may not read. */
-const readRefused = (error: unknown) => error instanceof ApiFailure && (error.code === 'field_forbidden' || error.code === 'policy_violation')
+export const readRefused = (error: unknown) => error instanceof ApiFailure && (error.code === 'field_forbidden' || error.code === 'policy_violation')
 type CacheEvent = { kind: 'invalidate'; refetch: boolean } | { kind: 'detail'; entity: string; id: string; record: RecordData } | { kind: 'settled'; entity: string; id: string }
 /** Missing or malformed metadata is unknown, including on otherwise readable records. */
 function hasAvailability(row: Record<string, unknown>): boolean {
@@ -38,7 +38,7 @@ export function diff(meta: EntityMeta, layout: Node[], initial: Record<string, u
   const body: Record<string, unknown> = {}, issues: Issue[] = []
   function walk(nodes: Node[]) {
     for (const node of nodes) {
-      if (typeof node !== 'string') { if (node.kind !== 'slot' && node.kind !== 'action') walk(node.children); continue }
+      if (typeof node !== 'string') { if ('children' in node) walk(node.children); continue }
       const field = meta.fields[node]
       if (writable && !writable.includes(node) || !field || field.readOnly || field.computed || field.userLink) continue
       let value = draft[node]
@@ -215,8 +215,16 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         ...(search && display !== 'id' ? { search: { text: search, fields: [display] } } : {}), ...(cursor ? { cursor } : {}) }
       return read<ListData>('choices', entity, request, signal, () => wire('/query', signal, 'POST', request))
     },
-    /** A list session owns its opaque forward cursor; search/sort changes start a new chain. */
-    list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = []) {
+    /** The label row of one referenced record; absent when the user may not read it. */
+    async choice(entity: string, display: string, id: string, signal: AbortSignal): Promise<RecordData | null> {
+      const request = { entity, select: [...new Set(['id', display])], where: { id: { eq: id } }, limit: 1 }
+      const page = await query('targets', entity, request, signal, undefined, true).catch(error => { if (!readRefused(error)) throw error; return undefined })
+      return page?.data[0] ?? null
+    },
+    /** A list session owns its opaque forward cursor; search/sort changes start a new chain.
+     * `where` limits the rows; with it a refused read is the caller's answer, not a stale session.
+     */
+    list(entity: string, meta: EntityMeta, readable?: readonly string[], labels: string[] = [], where?: Record<string, { eq: string }>) {
       // `fit` is the number of labels the server last accepted on the list query itself.
       // `counted` keeps one chain's pages on the same query shape, which its cursor is bound to.
       let bind: ListBind = {}, cursor: string | null = null, generation = 0, counted = true, fit = Math.min(labels.length, LABEL_LIMIT)
@@ -229,14 +237,15 @@ export function createClient(options: { baseURL: string; orgId: string; actorId:
         const allowed = readable ? new Set(readable) : undefined
         const selected = [...new Set(['id', 'version', ...Object.keys(meta.fields)])].filter(field => !allowed || allowed.has(field))
         const sort = input.sort && (!allowed || allowed.has(input.sort)) ? input.sort : !allowed || allowed.has(meta.displayField) ? meta.displayField : 'id'
-        const request = { entity, select: selected, limit: 25,
+        const request = { entity, select: selected, limit: 25, ...(where ? { where } : {}),
           orderBy: [{ field: sort, dir: input.dir || 'asc' }],
           ...(input.search && (!allowed || allowed.has(meta.displayField)) && meta.displayField !== 'id' ? { search: { text: input.search, fields: [meta.displayField] } } : {}), ...(more && cursor ? { cursor } : {}),
         }
         const first = !request.cursor, offered = fit
-        let result: ListData, count = first || counted
+        // A related card shows no total, so its query does not ask for one.
+        let result: ListData, count = !where && (first || counted)
         for (;;) {
-          try { result = await query('list', entity, { ...request, ...(count ? { includeTotal: true } : {}), ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal); break }
+          try { result = await query('list', entity, { ...request, ...(count ? { includeTotal: true } : {}), ...(fit ? { labels: labels.slice(0, fit) } : {}) }, signal, undefined, !!where); break }
           catch (error) {
             if (!tooExpensive(error)) throw error
             if (fit) { fit >>= 1; continue }
