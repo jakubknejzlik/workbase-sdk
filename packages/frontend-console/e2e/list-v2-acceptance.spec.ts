@@ -19,7 +19,8 @@ const labels: Record<string, string> = { all: 'All workers', active: 'Active wor
 test.beforeAll(async ({ browser }) => { stop = await setup({ worker: 'list-v2-worker.ts', seed: 'list-v2-seed.ts' }); provenance(browser.version()) })
 test.afterAll(async () => { await stop?.() })
 // wrangler dev closes idle connections after 5 s, so a request can reuse a socket that is just closing
-// ("socket hang up"). maxRetries repeats this read once, and only on ECONNRESET.
+// ("socket hang up"). maxRetries repeats a read once, and only on ECONNRESET. Intercepted
+// reads (route.fetch) need it too: the handler otherwise throws and the page keeps its previous rows.
 test.beforeEach(async ({ context, page }) => { fieldLabels = (await (await context.request.get('/o/org-a/console-model', { maxRetries: 1 })).json()).model.enumLabels; observations = []; observeSDKStylesheet(page); observePreview500(context); page.on('response', response => { if (new URL(response.url()).pathname === '/query') void response.json().then(body => observations.push({ kind: 'query', request: response.request().postDataJSON(), status: response.status(), response: body })).catch(() => {}) }); await context.addInitScript(() => localStorage.setItem('console-language', 'en')) })
 test.afterEach(async ({ page, context }, info) => { observations.push({ kind: 'final', url: page.url(), ids: await ids(page).catch(() => []), footer: await footer(page).textContent({ timeout: 250 }).catch(() => null), tabs: await list(page).locator('[data-list-slot="tabs"]').textContent({ timeout: 250 }).catch(() => null) }); record('functionalEvidence', info.title, observations); try { await waitForMeHandlers(page); await assertNoPreview500(context, info); result(info) } catch (error) { result(info, error); throw error } })
 const list = (page: Page) => page.locator('[data-slot="list-page"]')
@@ -44,7 +45,7 @@ async function applyVariant(page: Page, variant: Variant, probe?: MeProbe) {
   await page.route(/\/me(\?|$)/, intercepted => {
     probe?.routed()
     const handled = (async () => {
-      const response = await intercepted.fetch(); await probe?.held(); const body = await response.json()
+      const response = await intercepted.fetch({ maxRetries: 1 }); await probe?.held(); const body = await response.json()
       await intercepted.fulfill({ response, json: { ...body, memberships: [] } })
     })()
     return probe ? handled.then(() => probe.ended(), probe.ended) : handled
@@ -584,7 +585,7 @@ for (const width of [1110, 1231, 1233, 1279, 1280]) for (const language of ['en'
   await page.route('**/query', async intercepted => {
     const query = intercepted.request().postDataJSON()
     if (query.entity !== 'worker' || !query.includeTotal) return intercepted.continue()
-    const response = await intercepted.fetch({ postData: JSON.stringify({ ...query, offset: 0 }) })
+    const response = await intercepted.fetch({ maxRetries: 1, postData: JSON.stringify({ ...query, offset: 0 }) })
     await intercepted.fulfill({ response, json: { ...await response.json(), total: 10010 } })
   })
   await gotoSDK(page, `${route}?page=${number}`)
@@ -1144,7 +1145,7 @@ for (const width of [1440, 1024, 768, 390, 360]) for (const language of ['en', '
     let expectedEntries = 0
     // Reuse review1's real console-model probe: 30 hidden fields; Worker/D1 still supplies all rows.
     await page.route('**/console-model', async intercepted => {
-      const response = await intercepted.fetch(); const body = await response.json()
+      const response = await intercepted.fetch({ maxRetries: 1 }); const body = await response.json()
       for (let index = 0; index < 30; index++) {
         const field = `probe_${index}`
         body.model.entities.worker.fields[field] = { ...body.model.entities.worker.fields.code }
@@ -1162,7 +1163,7 @@ for (const width of [1440, 1024, 768, 390, 360]) for (const language of ['en', '
     })
     await page.route('**/query', async intercepted => {
       const strip = (value: any): any => Array.isArray(value) ? value.filter(item => typeof item !== 'string' || !item.startsWith('probe_')).map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, strip(item)])) : value
-      const response = await intercepted.fetch({ postData: JSON.stringify(strip(intercepted.request().postDataJSON())) })
+      const response = await intercepted.fetch({ maxRetries: 1, postData: JSON.stringify(strip(intercepted.request().postDataJSON())) })
       await intercepted.fulfill({ response })
     })
     await gotoSDK(page, route); await settled(page)
@@ -1330,7 +1331,7 @@ for (const language of ['en', 'cs'] as const) for (const width of [320, 360, 390
   await page.route('**/query', async intercepted => {
     const query = intercepted.request().postDataJSON()
     if (query.entity !== 'worker' || !query.includeTotal) return intercepted.continue()
-    const response = await intercepted.fetch({ postData: JSON.stringify({ ...query, offset: 0 }) })
+    const response = await intercepted.fetch({ maxRetries: 1, postData: JSON.stringify({ ...query, offset: 0 }) })
     await intercepted.fulfill({ response, json: { ...await response.json(), total: 10010 } })
   })
   await gotoSDK(page, `${route}?page=1000`); await settled(page)
@@ -1587,7 +1588,7 @@ for (const language of ['en', 'cs'] as const) for (const font of [16, 32]) {
     let release!: () => void
     const held = new Promise<void>(resolve => { release = resolve })
     await page.route('**/query', async intercepted => {
-      const response = await intercepted.fetch()
+      const response = await intercepted.fetch({ maxRetries: 1 })
       await held
       await intercepted.fulfill({ response })
     })
@@ -2420,7 +2421,7 @@ for (const failure of ['over-limit', 'page-error'] as const) test(`Export: ${fai
     const query = route.request().postDataJSON()
     if (query.entity !== 'worker' || query.limit !== 100) return route.continue()
     if (failure === 'page-error') return route.fulfill({ status: 422, json: { error: { code: 'query_too_expensive' } } })
-    const response = await route.fetch()
+    const response = await route.fetch({ maxRetries: 1 })
     const body = await response.json()
     // Explicit failure injection, never a passing data path.
     return route.fulfill({ response, json: { ...body, total: 10_001 } })
