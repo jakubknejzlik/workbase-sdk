@@ -4,6 +4,7 @@ import type { WorkbasePlugin } from '@workbasehq/core/kernel/plugin'
 import type { MailOutboxPort, MailStatus } from '../../../core/src/kernel/mail-outbox-port'
 import { identityWrite } from '../../../core/src/identity-writes'
 import { RuleFailed } from '../../../core/src/execution/errors'
+import { failureHistory, pendingHistory } from '../../../core/src/operational-history'
 
 const providerTimeoutMs = 60000
 const leaseMarginMs = 5000
@@ -40,7 +41,7 @@ const deliver: MailOutboxPort['deliver'] = async (env, config, id, eligible, ren
     // An expired lease says nothing about native send completion. Any observer
     // can persist the fence, even while the original timeout write is delayed.
     await identityWrite(env, config, 'email_stale_lease', [{
-      sql: "UPDATE email_outbox SET delivery_status='failed',last_error='email_send_timeout',lease_until=NULL WHERE id=? AND delivery_status='sending' AND last_error IS NULL AND (lease_until IS NULL OR lease_until<=?)",
+      sql: `UPDATE email_outbox SET delivery_status='failed',last_error='email_send_timeout',lease_until=NULL,${failureHistory('email_outbox', 'failed', 'email_send_timeout')} WHERE id=? AND delivery_status='sending' AND last_error IS NULL AND (lease_until IS NULL OR lease_until<=?)`,
       bindings: [id, now],
     }])
     return
@@ -72,11 +73,12 @@ const deliver: MailOutboxPort['deliver'] = async (env, config, id, eligible, ren
     // Provider errors can echo credentials. Log only a fixed code and opaque ID.
     console.error(JSON.stringify({ event: 'email_send_failed', outboxId: id }))
   }
+  const errorCode = timedOut ? 'email_send_timeout' : failed ? 'email_send_failed' : null
   await identityWrite(env, config, 'email_delivery', [{
     // A stale-lease observer may already have fenced this attempt. In that case
     // completion is a no-op, preserving the unknown outcome rather than clearing it.
-    sql: "UPDATE email_outbox SET delivery_status=?,sent_at=?,last_error=?,lease_until=NULL WHERE id=? AND attempts=? AND delivery_status='sending' AND last_error IS NULL",
-    bindings: [failed ? 'failed' : 'sent', failed ? null : new Date().toISOString(), timedOut ? 'email_send_timeout' : failed ? 'email_send_failed' : null, id, attempt],
+    sql: `UPDATE email_outbox SET delivery_status=?,sent_at=?,last_error=?,lease_until=NULL${errorCode ? `,${failureHistory('email_outbox', 'failed', errorCode)}` : ''} WHERE id=? AND attempts=? AND delivery_status='sending' AND last_error IS NULL`,
+    bindings: [failed ? 'failed' : 'sent', failed ? null : new Date().toISOString(), errorCode, id, attempt],
   }])
 }
 const mailPort: MailOutboxPort = Object.freeze<MailOutboxPort>({
@@ -84,7 +86,7 @@ const mailPort: MailOutboxPort = Object.freeze<MailOutboxPort>({
     if (message.senderName !== undefined && (!message.senderName.trim() || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(message.senderName))) throw new Error('invalid_mail_sender_name')
     if (!Number.isFinite(Date.parse(message.expiresAt))) throw new Error('invalid_mail_expiry')
     return {
-      sql: `INSERT INTO email_outbox (id,organization_id,recipient,subject,body,created_at,delivery_text,delivery_html,expires_at,sender_name) SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${guard}`,
+      sql: `INSERT INTO email_outbox (id,organization_id,recipient,subject,body,created_at,delivery_text,delivery_html,expires_at,sender_name,operational_history) SELECT ?,?,?,?,?,?,?,?,?,?,${pendingHistory('email_outbox')} WHERE ${guard}`,
       bindings: [message.id, message.organizationId, message.recipient, message.subject, message.body, new Date().toISOString(), message.text, message.html, message.expiresAt, message.senderName ?? null], expectRows: 1,
     }
   }, status, deliver, retry: deliver,

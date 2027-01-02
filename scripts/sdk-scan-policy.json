@@ -883,7 +883,7 @@
       "line": "    const response = await env.WEBHOOK_SERVICE?.fetch('https://webhook.internal/health', { signal: AbortSignal.timeout(3000) })",
       "value": "webhook.internal",
       "reason": "Synthetic Service Binding destination; local runtime health probe, not a deployed host.",
-      "lineNumber": 28
+      "lineNumber": 29
     },
     {
       "path": "packages/mcp/test/ops/contract.test.ts",

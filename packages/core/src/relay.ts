@@ -3,12 +3,13 @@ import type { InstanceConfig } from './config'
 import { runWorkflows, type WorkflowRegistry } from './workflow-runtime'
 import type { RuntimeEnv } from './types'
 import type { AuditRelayOptions } from './kernel/audit-port'
+import { failureHistory } from './operational-history'
 export type WebhookFetch = (url: string, init: RequestInit) => Promise<Response>
 const backoff = [1000, 5000, 30000, 30000]
 export async function dispatchWebhooks(env: RuntimeEnv, options: { now?: number; fetcher?: WebhookFetch } = {}) {
   const now = options.now ?? Date.now(); const timestamp = new Date(now).toISOString()
   // A crash during the final claimed attempt must eventually become an inspectable failure.
-  await env.DB.prepare("UPDATE webhook_deliveries SET state='failed',last_error='delivery_interrupted',lease_until=NULL WHERE state='pending' AND attempts>=5 AND (lease_until IS NULL OR lease_until<=?)").bind(timestamp).run()
+  await env.DB.prepare(`UPDATE webhook_deliveries SET state='failed',last_error='delivery_interrupted',lease_until=NULL,${failureHistory('webhook_deliveries', 'failed', 'delivery_interrupted')} WHERE state='pending' AND attempts>=5 AND (lease_until IS NULL OR lease_until<=?)`).bind(timestamp).run()
   const rows = await env.DB.prepare("SELECT event_id,organization_id,payload FROM webhook_deliveries WHERE state='pending' AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<=?) ORDER BY next_attempt_at LIMIT 100").bind(timestamp, timestamp).all<{ event_id: string; organization_id: string; payload: string }>()
   let delivered = 0; let failed = 0
   for (const row of rows.results) {
@@ -31,7 +32,8 @@ export async function dispatchWebhooks(env: RuntimeEnv, options: { now?: number;
     } catch {
       // Never persist fetch exceptions: a URL or response could contain credentials or personal data.
       const terminal = claim.attempts >= 5
-      await env.DB.prepare('UPDATE webhook_deliveries SET state=?,last_error=?,next_attempt_at=?,lease_until=NULL WHERE event_id=? AND organization_id=? AND lease_until=?').bind(terminal ? 'failed' : 'pending', 'delivery_failed', new Date(now + backoff[Math.min(claim.attempts - 1, 3)]).toISOString(), row.event_id, row.organization_id, lease).run()
+      const state = terminal ? 'failed' : 'pending'
+      await env.DB.prepare(`UPDATE webhook_deliveries SET state=?,last_error=?,next_attempt_at=?,lease_until=NULL,${failureHistory('webhook_deliveries', state, 'delivery_failed')} WHERE event_id=? AND organization_id=? AND lease_until=?`).bind(state, 'delivery_failed', new Date(now + backoff[Math.min(claim.attempts - 1, 3)]).toISOString(), row.event_id, row.organization_id, lease).run()
       if (terminal) failed++
     }
   }
