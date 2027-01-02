@@ -106,9 +106,9 @@ export function enforcePlan(kernel: KernelRegistry, scope: Scope, plan: AtomicPl
       assertUnprotectedFields(definition, assigned.map(linkIdentifier))
     }
   }
-  if (scope.actor.type === 'service' && scope.role === 'SYSTEM') return withEntityRules(kernel, plan)
+  if (scope.actor.type === 'service' && scope.role === 'SYSTEM') return plan
   const protectedFields = protectedActorFields(kernel.config)
-  return withEntityRules(kernel, { ...plan, rules: plan.rules.map(rule => ({ ...rule, statements: rule.statements.map(original => {
+  return { ...plan, rules: plan.rules.map(rule => ({ ...rule, statements: rule.statements.map(original => {
     // Cascading revocation and stored invitation targets carry their own authority.
     if (userLinkWriter(original) === 'cleanup') return original
     const ts = tokens(original.sql); const top = ts.filter(t => t.depth === 0)
@@ -182,12 +182,13 @@ export function enforcePlan(kernel: KernelRegistry, scope: Scope, plan: AtomicPl
       if (protect && columns.some(field => protectedFields.has(field))) throw new ApiError(403, 'field_forbidden')
     } else throw new UnsupportedAtomicOperation('Unsupported policy mutation')
     return { ...statement, policyGuard: guard }
-  }) })) })
+  }) })) }
 }
 /** Every INSERT and UPDATE of an entity with declared rules is asserted, for every scope
- * and writer. This grants nothing and never refuses a statement by its shape: a shape
- * whose written rows cannot be identified asserts the whole table. */
-function withEntityRules(kernel: KernelRegistry, plan: AtomicPlan): AtomicPlan {
+ * and writer. Apply after enforcePlan, whose write guards name the updated rows. This is
+ * data integrity, not authorization: it grants nothing and never refuses a statement by
+ * its shape. A shape whose written rows cannot be identified asserts the whole table. */
+export function attachEntityRules(kernel: KernelRegistry, plan: AtomicPlan): AtomicPlan {
   return { ...plan, rules: plan.rules.map(rule => ({ ...rule, statements: rule.statements.map(statement => {
     const ruleGuard = entityRuleGuard(kernel, statement)
     return ruleGuard ? { ...statement, ruleGuard } : statement

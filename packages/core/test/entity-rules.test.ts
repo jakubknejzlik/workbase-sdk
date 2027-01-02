@@ -200,7 +200,9 @@ it.each(kinds)('refuses a bad %s through an import', async kind => {
 
 it.each(kinds)('refuses a bad %s through the data MCP', async kind => {
   const app = await setup()
-  const api = createApi({ WORKBASE_BASE_URL: 'http://localhost', WORKBASE_TOKEN: 'synthetic-admin', WORKBASE_ORG_ID: 'org-a' }, async (url, init) => app.request(String(url), init as RequestInit))
+  // workerd does not construct a request with the client's redirect: 'error'.
+  const api = createApi({ WORKBASE_BASE_URL: 'http://localhost', WORKBASE_TOKEN: 'synthetic-admin', WORKBASE_ORG_ID: 'org-a' },
+    async (url, init) => app.request(String(url), { ...init, redirect: 'manual' }))
   const { values } = bad[kind]
   const crud = kind === 'check' ? { code: 'constraint_conflict', status: 409 } : { code: 'validation_error', status: 400 }
   const before = await snapshot()
