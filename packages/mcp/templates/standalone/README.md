@@ -81,8 +81,9 @@ Continue as the owner, with `bun run dev` still running:
    newest message. It is the link the invitation e-mail would carry, and only a
    pending invitation has one.
 3. Open it in a separate Chromium-based browser profile, so the owner stays
-   signed in, and choose **Accept invitation**. Enter a first and last name when
-   asked; the second person now has the `staff` role.
+   signed in, and choose **Continue**. Enter a first and last name, choose
+   **Save**, then **Accept invitation**; the second person now has the `staff`
+   role.
 
 ## Author and generate
 
