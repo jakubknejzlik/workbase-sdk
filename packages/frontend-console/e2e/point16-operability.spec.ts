@@ -81,7 +81,7 @@ for (const language of ['cs', 'en'] as const) test(`D4 ${language} 390: pinned A
 })
 
 test('D1 measured fallback recovers full labels when space returns', async ({ page }) => {
-  await page.setViewportSize({ width: 280, height: 900 })
+  await page.setViewportSize({ width: 240, height: 900 })
   await page.addInitScript(() => localStorage.setItem('console-language', 'cs'))
   await gotoSDK(page, '/o/org-a/e/worker')
   const button = page.getByRole('button', { name: cs.importAction, exact: true })

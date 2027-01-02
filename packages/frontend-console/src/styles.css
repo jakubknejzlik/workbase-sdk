@@ -392,7 +392,10 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
   .list-v2-actions { flex-basis: 100%; }
   main:has([data-slot="list-page"]) [data-resource-header] { flex-direction: column; align-items: stretch; }
   main:has([data-slot="list-page"]) [data-resource-actions] { width: 100%; justify-content: space-between; }
-  .list-import-trigger[data-import-compact] { width: calc(var(--spacing) * 9); height: calc(var(--spacing) * 9); padding-inline: 0; gap: 0; }
+  /* The fit is measured with the full label. Size transitions would make that measurement, and the row
+     height it reacts to, drift between the two states, so only colours may animate. */
+  .list-import-trigger { transition-property: color, background-color, border-color, box-shadow; }
+  .list-import-trigger[data-import-compact] { width: max(var(--wb-control-height), calc(var(--spacing) * 9)); padding-inline: 0; gap: 0; }
   .list-import-trigger[data-import-compact] > svg { margin-right: 0; }
   .list-import-trigger[data-import-compact] > span { display: none; }
 }
@@ -425,12 +428,15 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 }
 
 /* #314: list controls at the size and colour of the canonical reference. */
-[data-resource-actions] :is(button, a) { border-radius: 9px; }
+[data-resource-actions] :is(button, a) { min-height: var(--wb-control-height); border-radius: 9px; font-size: .75rem; }
 [data-resource-actions] :is(button, a) > svg { margin-right: 0; }
 @media (min-width: 768px) {
-  /* Mobile keeps 14px buttons and 16px inputs: smaller inputs make iOS zoom the page. */
-  [data-resource-actions] :is(button, a) { font-size: .75rem; }
+  /* Mobile keeps 16px inputs: smaller inputs make iOS zoom the page. */
   [data-list-slot="toolbar"] input { font-size: .75rem; }
+}
+/* #480: list page actions shrink with narrow content; other page headers keep 12px, as in the reference. */
+@media (max-width: 1023px) {
+  main:has([data-slot="list-page"]) [data-resource-actions] :is(button, a) { font-size: 11px; line-height: 1.48; }
 }
 [data-list-slot="toolbar"] :is(input, button, .list-toolbar-select) { border-radius: 9px; }
 /* Block boxes: an inline checkbox sits on the text baseline, above the middle of the row. */
@@ -460,5 +466,5 @@ body:has([data-slot="list-page"]) [data-list-row-menu] [role="menuitem"] { min-h
 [data-slot="settings-heading"], [data-slot="settings-actions"] { --primary: #000050; --primary-foreground: #fff; }
 [data-slot="settings-heading"] button, [data-slot="settings-actions"] > button { min-height: var(--wb-control-height); font-size: .75rem; }
 /* #477: detail header actions share the height and text size of the outlined reference buttons. */
-[data-slot="detail-page"] :is(.wb-write-actions, .wb-write-actions > [data-row-actions]) > button { min-width: var(--wb-control-height); min-height: var(--wb-control-height); border-radius: 9px; font-size: .75rem; }
+[data-slot="detail-page"] :is(.wb-write-actions, .wb-write-actions > [data-row-actions]) > button { min-width: var(--wb-control-height); min-height: var(--wb-control-height); border-radius: 8px; font-size: .75rem; }
 [data-slot="detail-page"] .wb-write-actions > [data-row-actions] > button { border: 1px solid var(--border); background-color: var(--background); }
