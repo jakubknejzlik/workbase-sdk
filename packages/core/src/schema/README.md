@@ -435,12 +435,36 @@ const violations = await findEntityRuleViolations(env.DB, config)
 ```
 
 It only reads, covers all organizations and scans every entity that declares a
-rule. The SDK offers no write helper for scripts.
+rule or a `ref_equality` constraint; a broken equality is listed as
+`ref_equality:<constraint-name>`. `ref_immutable` is not listed: it describes a
+change, which stored rows cannot show, so it cannot be verified from stored data.
+The SDK offers no write helper for scripts.
 
 An upsert (`ON CONFLICT ... DO UPDATE`, available only to plans that skip row
 policies) and an `UPDATE` of such a plan in a form other than
 `UPDATE table SET ... [WHERE ...]` cannot name their rows, so they assert the
 whole table.
+
+### Relation constraints on every write
+
+`ref_equality` and `ref_immutable` (below) are enforced twice: by database triggers,
+which refuse first while they exist, and by the SDK in the same D1 batch as the
+write. The SDK covers the write paths listed above, and only entities that take
+part in one of these constraints get added statements. A refusal has the same
+status, code and `detail.constraintId` either way and rolls back the whole batch.
+
+- `ref_equality` is asserted after the whole plan, on the written rows of the
+  constrained entity and on the rows that refer to written rows of the referenced
+  entity. Without the triggers, a plan may pass through a mismatch that it repairs
+  before it ends. A stored mismatch refuses later updates of either row, including
+  updates of unrelated fields.
+- `ref_immutable` remembers the referenced rows that a write may touch and compares
+  them directly after that write, so it wins over `ref_equality` when one write
+  breaks both. An `UPDATE` checks the rows it selects; an upsert, a replacing
+  insert or an `UPDATE` in a form the SDK cannot split checks every referenced row.
+  A plain insert and a delete add nothing.
+
+SQL outside the SDK is covered by the triggers only.
 
 ### Named entity constraints
 

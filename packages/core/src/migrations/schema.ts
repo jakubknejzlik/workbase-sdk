@@ -1,4 +1,4 @@
-import { uniqueIndexName, refEqualityToken, refImmutableToken, type EntityConstraint, type UniqueConstraint, type RefEqualityConstraint, type RefImmutableConstraint } from '../entity-constraints'
+import { uniqueIndexName, refEqualityBroken, refEqualityToken, refImmutableToken, type EntityConstraint, type UniqueConstraint, type RefEqualityConstraint, type RefImmutableConstraint } from '../entity-constraints'
 import { systemSchema } from './system-schema'
 export { systemSchema } from './system-schema'
 import { workflowSchema } from '../workflow-schema'
@@ -134,7 +134,7 @@ export function refEqualityDefinition(table: TableSpec, constraint: RefEqualityC
   const token = refEqualityToken(table.name, constraint.name)
   const source = quote(table.name), parent = quote(target)
   const field = quote(constraint.field), hop = quote(constraint.through), targetField = quote(constraint.targetField)
-  const mismatch = (row: string) => `(${row}.${hop} IS NULL AND ${row}.${field} IS NOT NULL) OR (${row}.${hop} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${parent} AS target WHERE target."organization_id" = ${row}."organization_id" AND target."id" = ${row}.${hop} AND target.${targetField} IS ${row}.${field}))`
+  const mismatch = (row: string) => refEqualityBroken(row, parent, field, hop, targetField, 'target')
   const reverseMismatch = (row: string) => `EXISTS (SELECT 1 FROM ${source} AS source WHERE source."organization_id" = ${row}."organization_id" AND source.${hop} = ${row}."id" AND source.${field} IS NOT NEW.${targetField})`
   const abort = `SELECT RAISE(ABORT, ${literal(token)});`
   // A replacement has no OLD row in AFTER INSERT. Consult its captured state

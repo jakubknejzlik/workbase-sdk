@@ -33,6 +33,10 @@ type ConstraintField = { computed?: unknown; implicit?: boolean; type?: string; 
 export const refEqualityToken = (table: string, name: string) => uniqueIndexName(table, name).replace('workbase_unique_', 'workbase_ref_equality_')
 export const refImmutableToken = (table: string, name: string) => uniqueIndexName(table, name).replace('workbase_unique_', 'workbase_ref_immutable_')
 
+/** The one definition of a broken `ref_equality` on `row`, shared by the triggers and the SDK
+ * checks. All arguments are already quoted identifiers or row aliases. */
+export const refEqualityBroken = (row: string, parent: string, field: string, hop: string, targetField: string, alias: string) => `(${row}.${hop} IS NULL AND ${row}.${field} IS NOT NULL) OR (${row}.${hop} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${parent} AS ${alias} WHERE ${alias}."organization_id" = ${row}."organization_id" AND ${alias}."id" = ${row}.${hop} AND ${alias}.${targetField} IS ${row}.${field}))`
+
 /** SQLite's generated column identity includes the SDK-owned organization scope. */
 export function uniqueConstraintIdentity(entity: string, fields: readonly string[]) {
   return ['organization_id', ...fields].map(field => `${entity}.${field}`).join(', ')
