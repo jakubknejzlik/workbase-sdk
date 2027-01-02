@@ -168,7 +168,8 @@ test('390px keyboard in Europe/Prague: create, edit and clear a datetime, boolea
     // A partly typed value is refused and nothing is written.
     await starts.focus(); await page.keyboard.press('Delete')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await page.getByText('Check the form', { exact: true }).waitFor()
+    // Said twice: once for the form and once under the refused field.
+    await expect.poll(() => page.getByRole('alert').filter({ hasText: 'Check the form' }).count()).toBe(2)
     expect(await booking('Typed booking')).toMatchObject({ starts: '2026-07-01T07:00:00.000Z' })
     for (const name of ['Starts', 'Paid']) { await page.getByRole('button', { name: 'Clear value: ' + name, exact: true }).focus(); await page.keyboard.press('Enter') }
     expect(await starts.inputValue()).toBe('')
