@@ -1,11 +1,11 @@
-# SDK 0.7.0 release preparation
+# SDK 0.8.0 release preparation
 
 The minor release candidate coordinates `@workbasehq/core`, `@workbasehq/plugins` and
-`@workbasehq/mcp` at **0.7.0**, with matching `CORE_VERSION`, plugins core peer
+`@workbasehq/mcp` at **0.8.0**, with matching `CORE_VERSION`, plugins core peer
 and lockfile. Private console workspaces ship through plugins and are not
 separate published packages. The standalone MCP template keeps `{{SDK_VERSION}}`
 placeholders so its generated manifests use the selected SDK version. See the
-[0.7.0 changelog](../../CHANGELOG.md), [0.4.0 migration notes](migration-0.4.0.md)
+[0.8.0 changelog](../../CHANGELOG.md), [0.4.0 migration notes](migration-0.4.0.md)
 and [runnable Workers configuration](../../packages/core/examples/README.md).
 
 ## Automated patch releases
@@ -14,9 +14,9 @@ Patch releases use this automated path. Minor and major releases are prepared an
 tagged by hand. Prepare keeps the following block current.
 
 <!-- release-version:start -->
-Latest prepared version: **0.7.0** for `@workbasehq/core`, `@workbasehq/plugins` and
-`@workbasehq/mcp`, release tag `sdk-v0.7.0`, publisher check
-`--expect-version 0.7.0`. See the [changelog](../../CHANGELOG.md).
+Latest prepared version: **0.8.0** for `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`, release tag `sdk-v0.8.0`, publisher check
+`--expect-version 0.8.0`. See the [changelog](../../CHANGELOG.md).
 <!-- release-version:end -->
 
 `release.yml` stays the only workflow that publishes. Two workflows feed it.
@@ -119,8 +119,8 @@ owner after publication.
 
 ## Candidate scope
 
-Start at main `d48e3af4f5763e429e406b29bbc31347baabfed8`, without cherry-picks.
-The published 0.6.2 is the tag `sdk-v0.6.2`. The difference contains new features,
+Start at main `3cad7449e034d7e32ff200d7eb2065f9e01943f1`, without cherry-picks.
+The published 0.7.0 is the tag `sdk-v0.7.0`. The difference contains new features,
 so this is a minor release. It is published under
 [autonomous development](#all-releases-during-autonomous-development).
 
@@ -167,33 +167,33 @@ publication.
 
 ## Publication handoff (not performed during preparation)
 
-Preparation pushes only `release/sdk-v0.7.0` and creates no PR. JARVIS opens the
-release PR toward main with title `Release SDK 0.7.0`, all
+Preparation pushes only `release/sdk-v0.8.0` and creates no PR. JARVIS opens the
+release PR toward main with title `Release SDK 0.8.0`, all
 included PRs and SHAs, and this status:
 
-> Publication pending: tag sdk-v0.7.0 after green CI, independent review and fresh rendered evidence
+> Publication pending: tag sdk-v0.8.0 after green CI, independent review and fresh rendered evidence
 
 Record the release PR URL and hosted CI run URL/conclusion as soon as they exist.
 Every mandatory gate must be green at the concrete release SHA. After the visual
 PASS of an independent reviewer (patch release) or owner visibility of the
 combined SHA/evidence (any other release), green hosted gates and independent
 review MERGE, the authorized decision session merges and pushes **one** real tag
-`sdk-v0.7.0` on the reviewed main commit. No tag, workflow dispatch (including
+`sdk-v0.8.0` on the reviewed main commit. No tag, workflow dispatch (including
 dry run), merge, publication, deployment or consumer change occurs during
 preparation.
 
 Publication order is core → plugins → mcp. The tag workflow pins npm 11.5.1 and
 uses GitHub Actions OIDC Trusted Publisher for this repository's `release.yml`
 with no environment on all three packages. Real publication passes
-`--expect-version 0.7.0 --provenance`. The tag run performs the existing release
+`--expect-version 0.8.0 --provenance`. The tag run performs the existing release
 gates once; do not dispatch an additional dry run. See
 [release.yml](../../.github/workflows/release.yml) and
 [sdk-publish.ts](../../scripts/sdk-publish.ts).
 
 Retain exact source/tag, green CI and release
 run URLs, all package versions, registry integrity/provenance links, a clean
-0.7.0 consumer install proof, console SHA and screenshot identities. Announce
-publication only after all three npm packages show 0.7.0 as latest. If retrying,
+0.8.0 consumer install proof, console SHA and screenshot identities. Announce
+publication only after all three npm packages show 0.8.0 as latest. If retrying,
 compare the integrity of an existing version: a publisher skip is not byte
 verification. Consumer upgrades/deployments have their own scope. See
 [consumption.md](consumption.md).
