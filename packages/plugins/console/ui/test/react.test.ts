@@ -6,7 +6,7 @@ import { grants } from './grants'
 import { AccessCard, ConsoleProvider, PageView, failureState, useRuntime } from '../src/react'
 import { entityCreatePage, entityDetailPage, entityEditPage, entityListPage, type Node, page, list } from '../src/index'
 import type { Manifest } from '../src/check'
-import { ApiFailure, type Client, type ClientRequestInit } from '../src/client'
+import { ApiFailure, createClient, type Client, type ClientRequestInit } from '../src/client'
 import { createI18n } from '../src/i18n'
 const fields = Object.fromEntries(['name', 'extra', 'user', 'locked'].map(name => [name, { type: name === 'user' ? 'ref' : 'string', required: name === 'name', readOnly: name === 'locked', userLink: name === 'user', computed: false }]))
 const meta = { displayField: 'name', fields }
@@ -370,4 +370,61 @@ test('owned visual hooks preserve authored field and slot order without a host c
   expect([...dom.querySelectorAll('form input, form [data-sentinel]')].map(node => node.getAttribute('aria-label') ?? node.textContent)).toEqual(['domain:field.probe.extra', 'Authored', 'domain:field.probe.name'])
   expect(dom.querySelector('[data-sentinel]')?.classList.contains('wb-control')).toBe(false)
   expect([...dom.querySelectorAll('.wb-actions button')].map(node => node.textContent)).toEqual(['sdk:save', 'sdk:back', 'sdk:cancel'])
+})
+
+const counted = (language: 'en' | 'cs') => createI18n({ languages: [language], catalogs: { [language]: {
+  domain: Object.fromEntries(['one', 'few', 'many', 'other'].map(form => ['entity.probe_' + form, '{{count}} items'])),
+} } })
+function countView(language: 'en' | 'cs', fetch: (url: string, init: ClientRequestInit) => Promise<Response>) {
+  const i18n = counted(language), definition = route('list', [])
+  return { i18n, element: h(ConsoleProvider, { caps: grants({ probe: meta }), identity: { actorId: 'a', orgId: 'one' }, t: i18n.t, i18n, fetch }, h(PageView, { definition, route: definition, entities: { probe: meta }, params: {}, search: {}, navigate })) }
+}
+const count = () => (globalThis as unknown as { document: { querySelector(selector: string): { textContent: string } } }).document.querySelector('.wb-list-count').textContent
+
+test('list shows the total of matching records rather than the loaded rows, also after a search', async () => {
+  const fetch = vi.fn(async (_url: string, init: ClientRequestInit) => {
+    const body = JSON.parse(String(init.body)), name = body.search ? 'Found' : body.cursor ? 'Second' : 'First'
+    return json({ data: [{ ...row, id: name, name }], next_cursor: body.search || body.cursor ? null : 'opaque', ...(body.includeTotal ? { total: body.search ? 7 : 60 } : {}) })
+  })
+  const { i18n, element } = countView('en', fetch)
+  render(element)
+  await screen.findByText('First'); expect(count()).toBe('60 items')
+  fireEvent.click(screen.getByText(i18n.t('sdk:loadMore'))); await screen.findByText('Second')
+  expect(count()).toBe('60 items')
+  // The cursor is bound to the query shape, so later pages repeat the first page's.
+  expect(JSON.parse(String(fetch.mock.calls[1][1].body))).toMatchObject({ cursor: 'opaque', includeTotal: true })
+  fireEvent.change(screen.getByLabelText(i18n.t('sdk:search')), { target: { value: 'x' } })
+  await screen.findByText('Found'); expect(count()).toBe('7 items')
+})
+test.each([['en', 'At least 1 items', '2 items'], ['cs', 'Alespoň 1 items', '2 items']] as const)('an uncountable list says its number is a lower bound until every row is loaded (%s)', async (language, bound, exact) => {
+  const fetch = vi.fn(async (_url: string, init: ClientRequestInit) => {
+    const body = JSON.parse(String(init.body))
+    if (body.includeTotal) return json({ error: 'query_too_expensive' }, 400)
+    return json({ data: [{ ...row, id: body.cursor ? 'second' : 'first', name: body.cursor ? 'Second' : 'First' }], next_cursor: body.cursor ? null : 'opaque' })
+  })
+  const { i18n, element } = countView(language, fetch)
+  render(element)
+  await screen.findByText('First'); expect(count()).toBe(bound)
+  fireEvent.click(screen.getByText(i18n.t('sdk:loadMore'))); await screen.findByText('Second')
+  expect(count()).toBe(exact)
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)![1].body))).not.toHaveProperty('includeTotal')
+})
+test('a list page has no link to itself, while a list bound on another path keeps it', async () => {
+  const empty = async () => json({ data: [], next_cursor: null })
+  render(view(empty, 'list'))
+  await screen.findByText('sdk:empty'); expect(screen.queryByText('sdk:back')).toBeNull()
+  cleanup()
+  const definition = { ...route('list', []), path: '/items/recent' }
+  render(h(ConsoleProvider, { caps: grants({ probe: meta }), identity: { actorId: 'a', orgId: 'one' }, t, fetch: empty }, h(PageView, { definition, route: definition, entities: { probe: meta }, params: {}, search: {}, navigate })))
+  fireEvent.click(screen.getByText('sdk:back')); expect(navigate).toHaveBeenCalledWith('/items')
+})
+test('a total that does not fit is dropped without giving up the labels on the list query', async () => {
+  const requests: { labels?: string[]; includeTotal?: boolean }[] = []
+  const client = createClient({ baseURL: '', orgId: 'one', actorId: 'a', fetch: async (_url, init) => {
+    const body = JSON.parse(String(init.body)); requests.push(body)
+    return body.includeTotal ? json({ error: 'query_too_expensive' }, 400) : json({ data: [row], next_cursor: null })
+  } })
+  const page = await client.list('probe', meta, undefined, ['user']).load({}, new AbortController().signal)
+  expect(page.total).toBeUndefined()
+  expect(requests.at(-1)).toMatchObject({ labels: ['user'] }); expect(requests.at(-1)).not.toHaveProperty('includeTotal')
 })

@@ -256,3 +256,61 @@ test('same-role resource or revision changes replace the cache; late org-A boot 
     await waitFor(() => expect(transport).toHaveBeenCalledTimes(2)); host.unmount()
   }
 })
+
+/** A server that refuses record writes; `after` is the capability document it serves from then on. */
+function refusing(after: Capabilities = admin) {
+  const state = { refused: false, delay: 0 }
+  const fetch = vi.fn(async (url: string, init: ClientRequestInit) => {
+    if (url === '/me') return json(me)
+    if (url.includes('capabilities')) {
+      if (state.refused) await new Promise(resolve => setTimeout(resolve, state.delay))
+      return json(state.refused ? after : admin)
+    }
+    if (init.method === 'PATCH' || init.method === 'POST' && url !== '/query') { state.refused = true; return json({ error: 'policy_violation' }, 403) }
+    return json(url === '/query' ? { data: [row], next_cursor: null } : row)
+  })
+  return { fetch, state }
+}
+const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
+const capabilityReads = (fetch: ReturnType<typeof refusing>['fetch']) => fetch.mock.calls.filter(([url]) => url.includes('capabilities')).length
+const nameValue = () => (screen.getByLabelText('domain:field.probe.name') as unknown as { value: string }).value
+
+test.each([
+  ['create', 'en', 'This change is not allowed. Your input is kept; change it and try again.'],
+  ['edit', 'en', 'This change is not allowed. Your input is kept; change it and try again.'],
+  ['create', 'cs', 'Tato změna není povolena. Zadané údaje zůstaly ve formuláři; upravte je a zkuste to znovu.'],
+  ['edit', 'cs', 'Tato změna není povolena. Zadané údaje zůstaly ve formuláři; upravte je a zkuste to znovu.'],
+] as const)('a refused %s keeps the mounted draft and says why (%s)', async (mode, language, text) => {
+  const i18n = createI18n({ languages: ['en', 'cs'], profile: { language }, catalogs: {} })
+  const { fetch } = refusing()
+  render(h(Session, { orgId: 'one', t: i18n.t, i18n, fetch }, content(mode)))
+  const input = await screen.findByLabelText(i18n.t('domain:field.probe.name'))
+  fireEvent.change(input, { target: { value: 'Draft' } }); fireEvent.click(screen.getByText(i18n.t('sdk:save')))
+  await screen.findByText(text); await settle()
+  expect(capabilityReads(fetch)).toBe(2)
+  expect(screen.getByLabelText(i18n.t('domain:field.probe.name'))).toBe(input)
+  expect((input as unknown as { value: string }).value).toBe('Draft')
+  // Every refusal reloads again, so access lost between two attempts is still noticed.
+  fireEvent.click(screen.getByText(i18n.t('sdk:save'))); await settle()
+  expect(capabilityReads(fetch)).toBe(3)
+})
+test.each([['create', 0], ['edit', 0], ['edit', 10]] as const)('a refused %s keeps the draft when changed capabilities still open the form (reload delay %s)', async (mode, delay) => {
+  const { fetch, state } = refusing({ ...admin, revision: 2 }); state.delay = delay
+  const mounted = render(mount(fetch, mode))
+  const input = await screen.findByLabelText('domain:field.probe.name')
+  fireEvent.change(input, { target: { value: 'Draft' } }); fireEvent.click(screen.getByText('sdk:save'))
+  await waitFor(() => expect(screen.getByLabelText('domain:field.probe.name')).not.toBe(input))
+  await screen.findByText('sdk:saveRefused'); expect(nameValue()).toBe('Draft')
+  // Leaving the form discards the kept draft.
+  mounted.rerender(mount(fetch, 'list')); await settle()
+  mounted.rerender(mount(fetch, mode))
+  await screen.findByLabelText('domain:field.probe.name')
+  expect(nameValue()).toBe(mode === 'create' ? '' : 'Visible'); expect(screen.queryByText('sdk:saveRefused')).toBeNull()
+})
+test('a refused save still closes the page when access was lost', async () => {
+  const { fetch } = refusing(staff)
+  render(mount(fetch, 'edit'))
+  fireEvent.change(await screen.findByLabelText('domain:field.probe.name'), { target: { value: 'Draft' } }); fireEvent.click(screen.getByText('sdk:save'))
+  await screen.findByText('sdk:forbidden')
+  expect(screen.queryByLabelText('domain:field.probe.name')).toBeNull(); expect(screen.queryByText('sdk:saveRefused')).toBeNull()
+})
