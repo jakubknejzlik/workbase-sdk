@@ -45,7 +45,13 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
 - The ts-query update also changes the result of these exported `Fn` helpers on
   SQLite/D1, including in `computed` fields and queries (PR #512). Check every use
   before upgrading:
-  - `Fn.divide` no longer truncates integers: `7 / 2` is `3.5`, it was `3`;
+  - `Fn.divide` no longer truncates integers: `7 / 2` is `3.5`, it was `3`.
+    `Fn.priceCurrentAndPreviousDiffField` divides the same way: for `7` and `2` it
+    returns `2.5`, it was `2`;
+  - `Fn.substring` refuses a start of `0` and a negative length when the SQL is
+    rendered; in a `computed` field the query fails with `query_invalid`. Count the
+    start from `1`: `Fn.substring('title', 0, 3)` returned two characters, which is
+    now `Fn.substring('title', 1, 2)`;
   - `Fn.year` and `Fn.month` return integers, not text, in SQL that an application
     renders itself: March is `3`, it was `'03'`. `computed` fields already returned
     integers. Both helpers read the stored UTC value and no longer convert it to the
@@ -61,6 +67,12 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
     and is now refused when the configuration loads. `day` and `month` were already
     refused. On D1, `Fn.subtract(Fn.year('start'), Fn.year('end'))` gives the previous
     result, and swapping the two operands gives the number of calendar years.
+- `Q.insert(...).values([...])` with several rows now matches values to columns by key.
+  Before, a row with its keys in another order than the first row had its values
+  stored in the wrong columns. Rows with different sets of keys now throw when the SQL
+  is rendered: fill in the missing values, or insert such rows separately. (PR #512)
+- `Q.deserialize` with `allowRaw: false` now accepts a serialized `Q.null()`. Other raw
+  SQL is still refused. (PR #512)
 - `renderColumn` and `renderTable` from `@workbasehq/core/migrations/schema` accept
   only the SQL that entity fields produce: types `TEXT`, `INTEGER` and `REAL`, literal
   defaults, and `IN`, minimum and (tables only) two-column `CHECK` conditions. Other
@@ -70,9 +82,19 @@ Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
 
 ### Added
 
-- From ts-query 0.21.0: `Q` gains `createIndex`, `dropIndex`, `truncateTable` and
-  `show*` schema queries, and `Cond.like`, `notLike`, `ilike` and `notIlike` accept an
-  `escape` option. (PR #512)
+- From ts-query 0.21.0 (PR #512), for SQL that an application builds itself:
+  - `Q` gains `createIndex`, `dropIndex` and more `show*` schema queries;
+    `describeTable`, `showTables` and `showColumns` now work on SQLite.
+    `truncateTable` and `showSchemas` are not supported on SQLite;
+  - `Q.createTable` supports composite primary keys, unique, foreign key and check
+    constraints, automatic integer ids, collations, generated columns, bounded
+    strings (SQLite does not enforce the length) and `WITHOUT ROWID`.
+    `addColumn` accepts collations, virtual generated columns, references and checks.
+    Changing a column or a constraint of an existing table is refused on SQLite;
+  - table definitions gain `toSQLStatements` and getters for their constraints;
+  - `Cond.like`, `notLike`, `ilike` and `notIlike` accept an `escape` option;
+  - `Fn.dateDiff` with `day` and `month` works on SQLite: calendar days and whole
+    elapsed months. `computed` fields still refuse it.
 - V3 console: `entityListPage` accepts `filters` and `views`. Users filter a list
   by `enum`, `ref`, `bool`, `datetime` and number fields, switch configured views
   (including ones for the signed-in person and dates relative to today) and
