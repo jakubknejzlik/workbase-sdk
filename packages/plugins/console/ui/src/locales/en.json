@@ -109,5 +109,13 @@
   "listMessageTitle": "Title",
   "listMessageBody": "Message",
   "listReviewMessage": "Review draft",
-  "listMessagePreviewOnly": "Preview only. No message is sent."
+  "listMessagePreviewOnly": "Preview only. No message is sent.",
+  "sortColumn": "Sort {{column}}",
+  "clearSearch": "Clear search",
+  "rowsPerPage": "Rows per page",
+  "previousPage": "Previous page",
+  "nextPage": "Next page",
+  "listRange": "{{start}}–{{end}} of {{total}}",
+  "listScrollRegion": "Scrollable list columns",
+  "listScrollHint": "Scroll horizontally for more columns."
 }

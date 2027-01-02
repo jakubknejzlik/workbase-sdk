@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- V3 console: a list is a table with aligned columns following the List v2 pattern,
+  sorts by clicking a column header, and has numbered pages with the exact total.
+  Narrow screens keep stacked rows. Search, sort, direction, page and page size
+  live in the URL, and **Back** from a record returns to the same list. The
+  `related` card uses the same rows. Existing `entityListPage` definitions need no
+  change. (#501)
+  - The list offers sorting only by its own columns; a saved link that sorted by
+    another field shows the default order.
+  - `ViewProps` gains an optional `location`, `client.list(...).load` accepts
+    `page` and `limit`, and `/console/ui` exports `parseSearch`, which the
+    generated routes now use.
 - The SDK statements that write `webhook_deliveries`, `audit_outbox`,
   `email_outbox` and `_ops_relay_run` now add the `operational_history` entry
   themselves when the matching database trigger is missing. While the triggers

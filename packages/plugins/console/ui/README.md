@@ -50,8 +50,10 @@ Manifest v3 includes field type/editability metadata for entities referenced by
 pages. `/client` exports the framework-free `createClient` and pure `diff` body
 builder. Create one client per injected `{actorId, orgId}`; replace it on scope
 change. Pass an `AbortSignal` to each request. `client.list(entity, metadata)`
-creates a forward-only cursor session: `load({search, sort, dir}, signal)` resets
-it and `more(signal)` advances it. Queries always use a root limit of 25.
+creates a list session: `load({search, sort, dir, page, limit}, signal)` resets
+it and `more(signal)` follows its forward-only cursor. The root limit defaults to
+25; `page` above 1 is read by offset. When the server cannot count the matching
+records, the page is ignored and the session starts at the first page.
 Entity `/api/` validation errors include only issue paths and codes; existing
 profile error envelopes remain unchanged. Writes use same-origin cookies, JSON, per-draft idempotency keys and quoted
 versions; browsers supply Origin/Sec-Fetch-Site. Never inject Bearer credentials.
@@ -96,6 +98,42 @@ not read that entity or its display field at all, the references show
 their one record the same way. In detail the label links to the referenced entity's
 single detail page when the user may open it; otherwise it is plain text.
 
+### List pages
+
+A list page needs no authoring change. It follows the
+[List v2 pattern](../../../../docs/ui/patterns/list-v2.md) of the prebuilt console,
+with its sizes and tokens written into `styles.css`: the shared components of
+`packages/ui` are private and built with Tailwind and global element rules, while
+this package ships as source.
+
+- The page heading and the create button share a row. The card below holds the
+  search box, the rows and the footer.
+- From 768 px the rows are one table. The `displayField` comes first, then the
+  fields of the layout in order. A field appears once; sections, columns and tabs
+  of a list layout give up their structure, and slots get a column without a
+  header. Numbers are right-aligned; dates, yes/no and references are centered. A
+  table wider than its card scrolls inside it and says so. Clicking a row opens
+  the record, as its title does.
+- Below 768 px each record is a stacked row with captions, and two selects choose
+  the sort column and its direction.
+- Only columns of the list sort. A column header goes ascending, descending, then
+  back to the default (the `displayField`, ascending), and announces its
+  direction through `aria-sort`. A reference column sorts by the label it shows.
+  Account links and columns of other types do not sort. When the `displayField`
+  is itself a reference, the default order is by its stored value and no header
+  claims a direction.
+- The footer shows the exact range and total, the page size (10, 20, 25, 30, 50
+  or 100; default 25) and numbered pages. Each page is one list query. When the
+  server cannot count the records, it shows "At least N" and **Load more**.
+
+The URL keeps `search` (committed 500 ms after typing stops), `sort`, `dir`,
+`page` and `size`, so a reload, a copied link and **Back** from a record show the
+same list. A value that is not valid reads as its default. A setting the page
+binds with `bind` uses the bound parameter's name; a declared search parameter
+with one of these names for another purpose keeps it, and the list uses
+`list_<name>`. A host that embeds `PageView` without `RouteView` keeps these
+settings in memory unless it passes the `location` prop.
+
 ### Related records on a detail page
 
 A `ref` field shows the record a page points to. `related` lists the records that
@@ -119,10 +157,11 @@ field that is not a `ref` to the current entity, an unknown, repeated or
 account-link column and a missing heading translation.
 
 Each row shows the `displayField` of the record, which links to its single detail
-page when the user may open it, and then the chosen fields as a list shows them.
+page when the user may open it, and then the chosen fields as a list shows them:
+the same table or stacked rows, without sorting.
 One card asks one query for each page of 25 rows, ordered by the display field;
 **Load more** asks for the next page. Reference columns get their labels as list
-rows do. A card has no sorting or filters, and many-to-many relations are not
+rows do. A card has no sorting, search or filters, and many-to-many relations are not
 supported.
 
 The card is absent when the user may not read the entity or the `ref` field. The
@@ -149,7 +188,9 @@ optional field, including persisted values read by a fresh Worker/client.
 `test/browser/relation.test.ts` covers reference fields against the local Worker
 and D1 in Chromium; set `WORKBASE_UI_SCREENSHOTS` to an existing directory to
 capture the list, form, highlighted option, detail, unavailable edit form and
-Czech empty search at 390 and 1440 px for visual review.
+Czech empty search at 390 and 1440 px for visual review. The same file covers the
+list table, header sorting, URL state and paging, and also captures the table at
+900 and 1440 px.
 
 Manifest v3 carries `omit`, `col(node, span)` and finite `defineKeys` families from
 `ui/keys.ts`. Columns are direct row children. Responsive spans inherit through

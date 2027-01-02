@@ -1,3 +1,4 @@
+import { isList, listKeys } from './list-state'
 /** Browser-safe data contract. No consumer code is evaluated by these helpers. */
 export type ParamSpec = { kind: 'id'; entity: string } | { kind: 'string'; default?: string } | { kind: 'int'; min?: number; default?: number }
 export const param = Object.assign((name: string) => ({ kind: 'param' as const, name }), {
@@ -22,6 +23,24 @@ export function parseParams(specs: Record<string, ParamSpec>, input: Record<stri
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || spec.min !== undefined && value < spec.min) throw new Error(`Invalid param ${key}`)
     return [key, value]
   }))
+}
+/** A list page also keeps its sort, direction and paging in the URL. Those keys are read
+ * leniently by the list itself; every declared parameter is validated as before.
+ */
+export function parseSearch(definition: Pick<Page, 'mode' | 'data' | 'search' | 'params'>, input: Record<string, unknown>): Record<string, unknown> {
+  if (!isList(definition)) return parseParams(definition.search, input)
+  const names = listKeys(definition), rest = { ...input }, own: Record<string, unknown> = {}
+  for (const name of Object.values(names)) {
+    const spec = Object.hasOwn(definition.search, name) ? definition.search[name] : undefined
+    if (!spec) {
+      if (Object.hasOwn(rest, name)) { own[name] = rest[name]; delete rest[name] }
+    } else if (spec.kind === 'string' && Object.hasOwn(rest, name) && typeof rest[name] !== 'string') {
+      // A typed link such as `?q=12` reaches a bound text parameter as a number.
+      if (typeof rest[name] === 'number' || typeof rest[name] === 'boolean') rest[name] = String(rest[name])
+      else delete rest[name]
+    }
+  }
+  return { ...own, ...parseParams(definition.search, rest) }
 }
 export function buildPath(to: string, params: Record<string, string | number>): string {
   const names = to.split('/').filter(part => part.startsWith('$')).map(part => part.slice(1))
