@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The relay history in `_ops_relay_run` and in `lastRun.history` of the operations
+  status keeps the newest 288 runs, one day at the default 5 minute schedule. It grew
+  without a limit and would reach the D1 limit of 2 MB per value after about 7 weeks.
+  The first relay run after the upgrade removes older entries of existing instances;
+  export the row first to keep them. No migration is needed.
 - The SDK statements that write `webhook_deliveries`, `audit_outbox`,
   `email_outbox` and `_ops_relay_run` now add the `operational_history` entry
   themselves when the matching database trigger is missing. While the triggers

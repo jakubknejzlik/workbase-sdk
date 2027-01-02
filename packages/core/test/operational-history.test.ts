@@ -12,8 +12,8 @@ import { outboxInsert } from '../src/execution/outbox'
 import { outboxStatement } from '../src/events'
 import { makeEvent } from '../src/audit-event'
 import { dispatchWebhooks } from '../src/relay'
-import { recordRelayRun } from '../src/ops'
-import { failureHistory, pendingHistory, settlePendingHistory } from '../src/operational-history'
+import { opsStatus, recordRelayRun } from '../src/ops'
+import { failureHistory, MAX_RELAY_HISTORY, pendingHistory, settlePendingHistory } from '../src/operational-history'
 
 const operation = defineAtomicOperation({ name: 'clients/history', permission: { entity: 'clients', operation: 'create' }, input: z.object({}), plan: () => { throw new Error('unused') } })
 const config = { ...sample, commands: [...sample.commands, operation.name] }
@@ -165,6 +165,27 @@ it.each([false, true])('leaves no history entry for a refused or rolled back wri
   await expect(new D1AtomicStore(env.DB).run({ runId: 'refused', rules: [{ name: 'refused', statements: [outboxInsert(event('guarded'), true, { sql: '0' })] }] })).rejects.toThrow()
   expect(await histories()).toEqual(before)
   expect(await env.DB.prepare('SELECT count(*) AS count FROM audit_outbox').first('count')).toBe(1)
+})
+
+it.each([false, true])('records a run and keeps a bounded relay history when the stored value is just below the D1 limit (triggers dropped: %s)', async dropped => {
+  if (dropped) await dropEvidenceTriggers()
+  const metrics = { backlog: 0, oldestAgeSeconds: null, failed: 0, delivered: 0, webhookDelivered: 0, errors: 0 }
+  await recordRelayRun(runtime(), metrics)
+  const old = Array.from({ length: 13_000 }, (_, index) => ({ occurred_at: '2026-11-17T00:00:00.000Z', backlog: index, oldest_age_seconds: null, failed: 0, delivered: 0, webhook_delivered: 0, errors: 0 }))
+  // Fill the oldest entry so that one more entry would pass 2,000,000 bytes. Local D1 does not enforce that limit.
+  const size = JSON.stringify(old).length
+  const stored = JSON.stringify([{ ...old[0], fill: 'x'.repeat(1_999_950 - size) }, ...old.slice(1)])
+  await env.DB.prepare('UPDATE _ops_relay_run SET operational_history=? WHERE id=1').bind(stored).run()
+
+  await recordRelayRun(runtime(), { ...metrics, backlog: 70_001 })
+  await recordRelayRun(runtime(), { ...metrics, backlog: 70_002 })
+  const { lastRun } = await opsStatus(runtime(), config)
+  expect(lastRun).toMatchObject({ backlog: 70_002 })
+  const expected = [...Array.from({ length: MAX_RELAY_HISTORY - 2 }, (_, index) => old.length - (MAX_RELAY_HISTORY - 2) + index), 70_001, 70_002]
+  expect(lastRun!.history.map((entry: { backlog: number }) => entry.backlog)).toEqual(expected)
+  // Entries with the largest numbers still fit into one exported INSERT.
+  const largest = { ...old[0], backlog: Number.MAX_SAFE_INTEGER, oldest_age_seconds: Number.MAX_SAFE_INTEGER, failed: Number.MAX_SAFE_INTEGER, delivered: Number.MAX_SAFE_INTEGER, webhook_delivered: Number.MAX_SAFE_INTEGER, errors: Number.MAX_SAFE_INTEGER }
+  expect(JSON.stringify(Array(MAX_RELAY_HISTORY).fill(largest)).length).toBeLessThan(95_000)
 })
 
 it('adds nothing when an ignored duplicate insert meets a row without entries', async () => {
