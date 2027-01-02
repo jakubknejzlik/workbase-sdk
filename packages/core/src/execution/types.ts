@@ -13,6 +13,8 @@ export interface PolicyWriteGuard {
 export interface GuardedStatement extends SqlStatement {
   /** Outbox event committed by this statement; used only after batch success. */
   outboxEvent?: AuditEvent
+  /** Set by the outbox builder: record the new row's operational history after the plan's writes. */
+  readonly outboxHistory?: boolean
   readonly policyGuard?: PolicyWriteGuard
   expectRows?: 1 | '>=1'
   /** Optional read-only diagnosis after rollback; never decides whether to commit. */

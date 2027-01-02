@@ -3,7 +3,7 @@ import type { AuditOutboxRow, AuditRelayOptions } from '../../../core/src/kernel
 import type { AuditEvent } from '../../../core/src/audit-event'
 import { sendOutboxRows } from '../../../core/src/event-delivery'
 import { KvAuditSink } from './sink'
-import { failureHistory, pendingHistory } from '../../../core/src/operational-history'
+import { failureHistory, settlePendingHistory } from '../../../core/src/operational-history'
 
 export async function deliverAudit(env: RuntimeEnv, message: AuditOutboxRow, options: AuditRelayOptions = {}) {
   if (!message || typeof message.event_id !== 'string' || typeof message.organization_id !== 'string' || typeof message.payload !== 'string') throw new Error('invalid_audit_message')
@@ -25,7 +25,11 @@ export async function deliverAudit(env: RuntimeEnv, message: AuditOutboxRow, opt
     if (options.failAfterSinkInsert) throw new Error('injected_after_sink')
     // The webhook intent and audit acknowledgment commit together; a retry cannot lose the automation.
     const statements: D1PreparedStatement[] = []
-    if (env.WEBHOOK_EVENTS?.split(',').map(name => name.trim()).includes(event.operation)) statements.push(env.DB.prepare(`INSERT OR IGNORE INTO webhook_deliveries (event_id,organization_id,payload,next_attempt_at,created_at,operational_history) VALUES (?,?,?,?,?,${pendingHistory('webhook_deliveries')})`).bind(row.event_id, row.organization_id, row.payload, timestamp, timestamp))
+    if (env.WEBHOOK_EVENTS?.split(',').map(name => name.trim()).includes(event.operation)) {
+      const settle = settlePendingHistory('webhook_deliveries', row.event_id, true)
+      statements.push(env.DB.prepare('INSERT OR IGNORE INTO webhook_deliveries (event_id,organization_id,payload,next_attempt_at,created_at) VALUES (?,?,?,?,?)').bind(row.event_id, row.organization_id, row.payload, timestamp, timestamp),
+        env.DB.prepare(settle.sql).bind(...settle.bindings!))
+    }
     statements.push(env.DB.prepare('UPDATE audit_outbox SET delivered_at=?,next_attempt_at=NULL WHERE event_id=? AND organization_id=? AND delivered_at IS NULL').bind(timestamp, row.event_id, row.organization_id))
     await env.DB.batch(statements)
   } catch {

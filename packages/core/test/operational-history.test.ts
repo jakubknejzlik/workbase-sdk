@@ -13,7 +13,7 @@ import { outboxStatement } from '../src/events'
 import { makeEvent } from '../src/audit-event'
 import { dispatchWebhooks } from '../src/relay'
 import { recordRelayRun } from '../src/ops'
-import { failureHistory, pendingHistory } from '../src/operational-history'
+import { failureHistory, pendingHistory, settlePendingHistory } from '../src/operational-history'
 
 const operation = defineAtomicOperation({ name: 'clients/history', permission: { entity: 'clients', operation: 'create' }, input: z.object({}), plan: () => { throw new Error('unused') } })
 const config = { ...sample, commands: [...sample.commands, operation.name] }
@@ -157,6 +157,7 @@ it.each([false, true])('leaves no history entry for a refused or rolled back wri
   const added = outboxInsert(event('rolled-back'), true)
   await expect(env.DB.batch([
     env.DB.prepare(added.sql).bind(...added.bindings!),
+    env.DB.prepare(settlePendingHistory('audit_outbox', 'rolled-back').sql).bind('rolled-back'),
     env.DB.prepare(`UPDATE webhook_deliveries SET state='failed',last_error='delivery_failed',${failureHistory('webhook_deliveries', 'failed', 'delivery_failed')} WHERE event_id='existing'`),
     env.DB.prepare(`UPDATE audit_outbox SET last_error='audit_delivery_failed',${failureHistory('audit_outbox', 'failed', 'audit_delivery_failed')} WHERE event_id='existing'`),
     fail,
@@ -164,6 +165,18 @@ it.each([false, true])('leaves no history entry for a refused or rolled back wri
   await expect(new D1AtomicStore(env.DB).run({ runId: 'refused', rules: [{ name: 'refused', statements: [outboxInsert(event('guarded'), true, { sql: '0' })] }] })).rejects.toThrow()
   expect(await histories()).toEqual(before)
   expect(await env.DB.prepare('SELECT count(*) AS count FROM audit_outbox').first('count')).toBe(1)
+})
+
+it('adds nothing when an ignored duplicate insert meets a row without entries', async () => {
+  await dropEvidenceTriggers()
+  // A row from before the evidence migration has an empty history.
+  await env.DB.prepare("INSERT INTO webhook_deliveries (event_id,organization_id,payload,next_attempt_at) VALUES ('old','org-a','{}','2000-01-01')").run()
+  const settle = settlePendingHistory('webhook_deliveries', 'old', true)
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO webhook_deliveries (event_id,organization_id,payload,next_attempt_at) VALUES ('old','org-a','{}','2000-01-01')"),
+    env.DB.prepare(settle.sql).bind(...settle.bindings!),
+  ])
+  expect(await env.DB.prepare("SELECT operational_history FROM webhook_deliveries WHERE event_id='old'").first('operational_history')).toBe('[]')
 })
 
 it('stores an unknown error text as the generic code once the triggers are gone', async () => {

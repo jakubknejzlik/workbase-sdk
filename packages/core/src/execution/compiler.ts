@@ -1,5 +1,6 @@
 import { writeGuard, policyCapture, policyAssertion, policyMutation } from './policies'
 import type { AtomicPlan, StorePlan, SqlStatement } from './types'
+import { settlePendingHistory } from '../operational-history'
 import { UnsupportedAtomicOperation } from './errors'
 
 function description(value: unknown): void {
@@ -23,6 +24,7 @@ export function compile(plan: StorePlan): SqlStatement[] {
   description(plan)
   const sql: SqlStatement[] = []
   const postImages: SqlStatement[] = []
+  const histories: SqlStatement[] = []
   let step = 0
   let policyIndex = 0
   if (!plan.rules?.length || !plan.rules.some(rule => rule.statements.length)) throw new UnsupportedAtomicOperation('An atomic plan needs SQL rules')
@@ -43,13 +45,15 @@ export function compile(plan: StorePlan): SqlStatement[] {
         sql: `INSERT INTO atomic_assert (run_id,rule,step,${guard && !statement.diagnose ? 'ok,policy_ok' : 'ok'}) VALUES (?,?,?,${guard && !statement.diagnose ? '1,' : ''}(SELECT changes()) ${statement.expectRows === 1 ? '=' : '>='} 1)`,
         bindings: [plan.runId, rule.name, step++],
       })
+      // Last in the batch, so that no rule's changes() refers to the follow-up.
+      if (statement.outboxHistory && statement.outboxEvent) histories.push(settlePendingHistory('audit_outbox', statement.outboxEvent.event_id))
       if (guard) {
         const assertion = policyAssertion(guard, plan.runId, index)
         postImages.push({ sql: `INSERT INTO atomic_assert (run_id,rule,step,ok,policy_ok) VALUES (?,?,?,1,(${assertion.sql}))`, bindings: [plan.runId, 'policy_violation', step++, ...(assertion.bindings ?? [])] })
       }
     }
   }
-  sql.push(...postImages)
+  sql.push(...postImages, ...histories)
   sql.push({ sql: 'DELETE FROM atomic_assert WHERE run_id=?', bindings: [plan.runId] })
   return sql
 }
