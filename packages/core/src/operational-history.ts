@@ -52,6 +52,16 @@ export const settleRelayHistory = (() => {
   return `UPDATE _ops_relay_run SET operational_history=json_insert(operational_history,'$[#]',${entry}) WHERE id=1 AND CASE WHEN json_extract(operational_history,'$[#-1]') IS ${entry} THEN 0 WHEN operational_history='[]' THEN ${missing('ops_relay_evidence_insert')} ELSE ${missing('ops_relay_evidence_update')} END`
 })()
 
+/** One day of relay runs every 5 minutes, at most about 70 KB. D1 limits a value to 2 MB and a statement,
+ * which is also how an export writes the row, to 100 KB. */
+export const MAX_RELAY_HISTORY = 288
+
+/**
+ * Keeps the newest relay runs. Run it in the same batch before the relay upsert: the value then has
+ * room for the new entry, also when a trigger appends it and when the stored value is already at the limit.
+ */
+export const trimRelayHistory = `UPDATE _ops_relay_run SET operational_history=(SELECT json_group_array(json(value)) FROM (SELECT value FROM json_each(_ops_relay_run.operational_history) WHERE key>json_array_length(_ops_relay_run.operational_history)-${MAX_RELAY_HISTORY} ORDER BY key)) WHERE id=1 AND json_array_length(operational_history)>=${MAX_RELAY_HISTORY}`
+
 /**
  * The audit plugin's migration adds `audit_outbox.operational_history`; without it the column does not exist.
  * Execution snapshots drop `plugins` from their config, so the bound registry is asked first.
