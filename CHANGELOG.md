@@ -2,35 +2,59 @@
 
 ## Unreleased
 
-- V3 console: shows `datetime`, `int`, `float` and `bool` values in the format
-  of the active language, edits `datetime` in the browser's time zone, uses a
-  checkbox for `bool` and a multi-line input for long `text`, and no longer
-  resends an untouched value with surrounding whitespace. Stored values and API
-  contracts are unchanged.
+## 0.7.0 — 2027-01-02
+
+Minor release of `@workbasehq/core`, `@workbasehq/plugins` and
+`@workbasehq/mcp`. It adds features on top of 0.6.2, so it is not a patch.
+
+### Fixed
+
 - V3 console: the list shows the total number of matching records (`includeTotal`),
-  or "At least N" when the server cannot count them within its query limits.
+  or "At least N" when the server cannot count them within its query limits. (PR #487)
 - V3 console: navigation keeps the order of `ui/nav.ts` instead of sorting by path.
-- V3 console: a list page no longer shows **Back** to itself.
+  (PR #487)
+- V3 console: a list page no longer shows **Back** to itself. (PR #487)
 - V3 console: a create or update refused with 403 keeps the draft and says that the
   change is not allowed; capabilities are still reloaded and lost access still
-  closes the page.
-- `ListData` and `useList` gain `total`; `onAuthorizationFailure` receives a second
-  `write` argument for refused record writes.
-- `check:access` and `access:lock` warn, with file and line, about a `create`,
-  `update` or `delete` rule that can never match because a related entity does not
-  allow the same operation for the role. Grants, lock files and exit codes are
-  unchanged.
+  closes the page. (PR #487)
+
+### Added
+
 - V3 console: the `related` layout node lists, on a detail page, the records of
   another entity whose `ref` field points to the current record, with load more
   and a create form that has the reference filled in. The exported `Node` type has
   a new `related` member; code that switches over every node kind must handle it.
+  The exported `Client` type has a new required method
+  `choice(entity, display, id, signal): Promise<RecordData | null>`. Code that only
+  calls `createClient()` needs no change; a hand-written adapter or test double typed
+  as `Client` must add it or delegate to `createClient().choice`. (PR #491)
+- `ListData` and `useList` gain `total`; `onAuthorizationFailure` receives a second
+  `write` argument for refused record writes. (PR #487)
+- The value returned by `useList` also has a required `refused: boolean`, true when the
+  user may not read the list. Code that only reads the result needs no change; a
+  hand-written mock typed as the return value of `useList` must add `total` and
+  `refused`. (PR #487, PR #491)
+- `check:access` and `access:lock` warn, with file and line, about a `create`,
+  `update` or `delete` rule that can never match because a related entity does not
+  allow the same operation for the role. Grants, lock files and exit codes are
+  unchanged. (PR #490)
+- `local:mail` adds an `accept_url` to a pending invitation message, so a second
+  person can be invited and tried locally. An existing Instance gets it by passing
+  its configuration in `scripts/local.ts`: `readLocalMail(env, email, config)`.
+  (PR #492)
+
+### Changed
+
+- V3 console: shows `datetime`, `int`, `float` and `bool` values in the format
+  of the active language, edits `datetime` in the browser's time zone, uses a
+  checkbox for `bool` and a multi-line input for long `text`, and no longer
+  resends an untouched value with surrounding whitespace. Stored values and API
+  contracts are unchanged. (PR #488)
 - A Worker that has been idle answers its first request sooner. Access rules now
   share one filter grammar instead of building it per rule, which dominated startup
   of Instances with many entities, roles and relations. `console-model` and
   `/query` reuse the query grammar between requests. Responses are unchanged.
-- `local:mail` adds an `accept_url` to a pending invitation message, so a second
-  person can be invited and tried locally. An existing Instance gets it by passing
-  its configuration in `scripts/local.ts`: `readLocalMail(env, email, config)`.
+  (PR #494)
 
 ## 0.6.2 — 2027-01-02
 
