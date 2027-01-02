@@ -107,6 +107,38 @@ test('a partly typed datetime is refused instead of being dropped', async () => 
   expect((await screen.findAllByText('Check the form')).length).toBeGreaterThan(0)
   expect(writes(fetch)).toEqual([])
 })
+// Chromium reports '' with badInput while some segments remain, and then no value change for the last one.
+async function emptyBySegments(name: string) {
+  const input = await control(name), validity = { badInput: true }
+  Object.defineProperty(input, 'validity', { configurable: true, value: validity })
+  fireEvent.change(input, { target: { value: '' } })
+  fireEvent.keyUp(input, { key: 'Delete' })
+  validity.badInput = false
+  fireEvent.keyUp(input, { key: 'Delete' })
+}
+test('a datetime emptied segment by segment is cleared, and a required one blocks the save', async () => {
+  const optional = server()
+  render(view('edit', optional))
+  await emptyBySegments('starts')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(writes(optional)).toEqual([{ starts: null }]))
+  cleanup()
+  const required = server()
+  render(view('edit', required, 'en', { ...meta, fields: { ...meta.fields, starts: field('datetime', true) } }))
+  await emptyBySegments('starts')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect((await screen.findAllByText('Required')).length).toBeGreaterThan(0)
+  expect(writes(required)).toEqual([])
+})
+test('a key released on an unedited blank datetime clears nothing', async () => {
+  // A stored value the input cannot show is left alone.
+  const fetch = server({ ...row, starts: 'not a date' })
+  render(view('edit', fetch))
+  fireEvent.keyUp(await control('starts'), { key: 'Tab' })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(writes(fetch)).toEqual([])
+})
 test('create sends ISO instants, and an unchecked required boolean as false', async () => {
   const fetch = server()
   render(view('create', fetch, 'en', { ...meta, fields: { ...meta.fields, paid: field('bool', true) } }))

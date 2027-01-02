@@ -15,11 +15,14 @@ export function DateTimeControl({ name, field, value, saved, required, invalid, 
   const initial = useRef(localInput(value))
   // Clearing replaces the input, which also discards segments the browser holds as unfinished.
   const [cleared, setCleared] = useState(0)
+  const edited = useRef(false)
   useEffect(() => { if (cleared) input.current?.focus() }, [cleared])
   const step = initial.current.length > 19 ? '0.001' : initial.current.length > 16 ? '1' : undefined
   return h('div', { className: 'wb-picker-control' },
     h('input', { key: cleared, className: 'wb-control', ref: input, type: 'datetime-local', step, 'data-field': field, 'aria-label': name, 'aria-invalid': invalid, defaultValue: cleared ? '' : initial.current,
-      onChange: (event: { target: InputNode }) => { if (!event.target.validity.badInput) change(storedInstant(event.target.value, saved)) } }),
+      onChange: (event: { target: InputNode }) => { edited.current = true; if (!event.target.validity.badInput) change(storedInstant(event.target.value, saved)) },
+      // Removing the last segment leaves the value '', so there is no further change event.
+      onKeyUp: (event: { currentTarget: InputNode }) => { if (edited.current && !event.currentTarget.value && !event.currentTarget.validity.badInput) change('') } }),
     !required && !!value && clearButton(name, translate, () => { change(''); setCleared(count => count + 1) }))
 }
 

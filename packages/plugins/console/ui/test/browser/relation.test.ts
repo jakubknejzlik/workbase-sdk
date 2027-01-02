@@ -206,6 +206,36 @@ test('a precise datetime survives other edits, and the list reads in Czech', asy
   finally { await close() }
 }, 60000)
 
+/** Empties each segment of a filled en-US input: month, day, year, hour, minute and day period. */
+async function emptyByKeyboard(page: Page, input: ReturnType<Page['getByLabel']>) {
+  await input.focus()
+  for (let segment = 0; segment < 6; segment++) { await page.keyboard.press('Delete'); await page.keyboard.press('ArrowRight') }
+  expect(await input.evaluate(node => { const { value, validity } = node as unknown as { value: string; validity: { badInput: boolean } }; return [value, validity.badInput] })).toEqual(['', false])
+}
+
+test('390px keyboard only: emptying a datetime segment by segment clears it, and a required one blocks the save', async () => {
+  const { page, close } = await zoned()
+  try {
+    await page.goto('/bookings/booking-plain/edit')
+    const starts = page.getByLabel('Starts', { exact: true })
+    await expect.poll(() => starts.inputValue()).toBe('2026-03-01T09:00')
+    await emptyByKeyboard(page, starts)
+    await page.getByRole('button', { name: 'Save', exact: true }).focus(); await page.keyboard.press('Enter')
+    await page.getByRole('heading', { name: 'Booking detail', exact: true }).waitFor()
+    await expect.poll(() => booking('Plain booking')).toMatchObject({ starts: null })
+
+    await page.goto('/deadlines/deadline-a/edit')
+    const due = page.getByLabel('Due', { exact: true })
+    await expect.poll(() => due.inputValue()).toBe('2026-07-01T12:00')
+    await emptyByKeyboard(page, due)
+    await page.getByRole('button', { name: 'Save', exact: true }).focus(); await page.keyboard.press('Enter')
+    await page.getByRole('alert').filter({ hasText: 'Required' }).first().waitFor()
+    expect(await (await context.request.get('/__test/deadline', { headers: control })).json()).toEqual({ due: '2026-07-01T10:00:00.000Z' })
+    await fits(page)
+  } catch (error) { console.error('Values browser body:', await page.locator('body').innerText()); throw error }
+  finally { await close() }
+}, 60000)
+
 test('a company lists its contacts with one query per page and loads more by keyboard', async () => {
   const page = await open(), queries: { entity: string; where?: unknown }[] = []
   page.on('request', request => { if (new URL(request.url()).pathname === '/query') queries.push(request.postDataJSON()) })

@@ -444,7 +444,7 @@ A `datetime` is entered in the browser's time zone and sent as an ISO instant in
 UTC. A stored value without a zone is read as UTC. The input shows seconds and
 milliseconds only when the saved value has them, and a value nobody edited is not
 sent, so its precision and text stay as they are. A partly typed date blocks the
-save. An optional `datetime` or `bool` has a “Clear value” button that sends
+save; emptying every segment by keyboard clears the value. An optional `datetime` or `bool` has a “Clear value” button that sends
 `null`; an unset optional `bool` shows as indeterminate. An unchecked required
 `bool` on a new record is sent as `false`. Untouched `string` and `text` values
 are not trimmed or resent.

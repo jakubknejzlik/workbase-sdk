@@ -18,6 +18,8 @@ export default { async fetch(request: Request, env: RuntimeEnv, ctx: ExecutionCo
       return Response.json({ link: await env.DB.prepare('SELECT body FROM email_outbox WHERE recipient=? ORDER BY created_at DESC LIMIT 1').bind(url.searchParams.get('email')).first('body') })
     } else if (url.pathname === '/__test/booking') {
       return Response.json(await env.DB.prepare('SELECT title,starts,seats,price,paid,notes FROM booking WHERE title=?').bind(url.searchParams.get('title')).first())
+    } else if (url.pathname === '/__test/deadline') {
+      return Response.json(await env.DB.prepare('SELECT due FROM deadline WHERE id=?').bind('deadline-a').first())
     } else if (url.pathname === '/__test/contact') {
       return Response.json(await env.DB.prepare('SELECT name,company FROM contact WHERE name=?').bind(url.searchParams.get('name')).first())
     }
@@ -47,6 +49,8 @@ async function seed(db: D1Database) {
   for (const [id, name, restricted] of [['company-a', 'Alpha Example', 0], ['company-b', 'Beta Example', 0], ['company-hidden', 'Withheld Example', 1]] as const)
     await db.prepare('INSERT INTO company (id,organization_id,name,restricted,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind(id, 'org-a', name, restricted, now, now).run()
   await db.prepare('INSERT INTO booking (id,organization_id,title,starts,seats,price,paid,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)').bind('booking-precise', 'org-a', 'Precise booking', '2026-07-01T10:00:30.500Z', 12345, 1234.5, 1, 'First line\nSecond line', now, now).run()
+  await db.prepare('INSERT INTO booking (id,organization_id,title,starts,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('booking-plain', 'org-a', 'Plain booking', '2026-03-01T08:00:00.000Z', now, now).run()
+  await db.prepare('INSERT INTO deadline (id,organization_id,title,due,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('deadline-a', 'org-a', 'Required deadline', '2026-07-01T10:00:00.000Z', now, now).run()
   for (let i = 1; i <= 25; i++) {
     const name = 'Contact ' + String(i).padStart(2, '0')
     await db.prepare('INSERT INTO contact (id,organization_id,name,company,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('contact-' + i, 'org-a', name, i === 2 ? 'company-hidden' : 'company-a', now, now).run()
