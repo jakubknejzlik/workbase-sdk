@@ -87,3 +87,7 @@ it.each([false, true])('allow-lists both current and target configuration entiti
   await expect(replayBundle({ config: bundle.config, currentConfig, migrations }, () => {})).rejects.toMatchObject({ code: 'migration_blocked', message: columnsBlock.replace('for records:', 'for old_records:') })
   await expect(replayBundle({ config: bundle.config, migrations }, () => {})).rejects.toMatchObject({ code: 'migration_blocked', message: genericBlock })
 })
+it('names the reason of a NOT NULL guard, only for SDK guard tables', () => {
+  expect(rebuildBlock('D1_ERROR: NOT NULL constraint failed: workbase_rebuild_records_2_guard.rebuild_requires_review_records_indexes: SQLITE_CONSTRAINT', ['records'])).toEqual({ entity: 'records', part: 'indexes' })
+  expect(rebuildBlock('NOT NULL constraint failed: records.rebuild_requires_review_records_indexes', ['records'])).toBeUndefined()
+})

@@ -1,5 +1,7 @@
+import { Q } from '../query/labels'
 import type { InstanceConfig } from '../config'
 import { createEntity, literal, quote } from './schema'
+import { createGuardSQL, createIndexSQL, createTableAsSQL, dropTableSQL, guardSQL } from './ddl'
 
 /** Non-unique, organization-scoped indexes owned by the caller (e.g. configuration MCP). */
 export interface SupplementalIndex { entity: string; name: string; fields: string[] }
@@ -126,7 +128,7 @@ function witness(name: string, expected: string, entity: InstanceConfig['entitie
   const suffixes = ['org_idx', ...Object.entries(entity.fields).filter(([, f]) => f.type === 'ref' && !f.computed).map(([key]) => `${key}_idx`)]
   const names: [string, string][] = [...suffixes.map(suffix => [`${expected}_${suffix}`, `${name}_${suffix}`] as [string, string]), ...indexes.map((index, i) => [`${expected}_supplemental_${i}`, index.name] as [string, string])]
   return { shape: fingerprint(expected, names), sql: createEntity(expected, entity)
-    + '\n' + indexes.map((index, i) => `CREATE INDEX ${quote(`${expected}_supplemental_${i}`)} ON ${quote(expected)} (${['organization_id', ...index.fields].map(quote).join(', ')});`).join('\n')
+    + '\n' + indexes.map((index, i) => createIndexSQL(`${expected}_supplemental_${i}`, expected, ['organization_id', ...index.fields])).join('\n')
   }
 }
 
@@ -138,7 +140,7 @@ export function rebuildWithNullableRefs(name: string, previous: InstanceConfig, 
   const entity = config.entities[name]
   let prefix = `workbase_rebuild_${name}_${config.revision}`
   while (['rows', 'guard', 'previous', 'next'].some(suffix => config.entities[`${prefix}_${suffix}`] || previous.entities[`${prefix}_${suffix}`])) prefix += '_'
-  const rows = quote(`${prefix}_rows`), guard = quote(`${prefix}_guard`), table = quote(name)
+  const rows = `${prefix}_rows`, guard = `${prefix}_guard`, table = quote(name)
   const fields = Object.entries(entity.fields).filter(([, field]) => !field.computed)
   const columns = ['id', 'organization_id', 'created_at', 'updated_at', 'version', ...fields.map(([key]) => key)]
   const supplemental = indexes.filter(index => index.entity === name)
@@ -146,30 +148,31 @@ export function rebuildWithNullableRefs(name: string, previous: InstanceConfig, 
   const previousIndexes = supplemental.map(index => ({ ...index, fields: index.fields.map(key => previous.entities[name].fields[key] ? key : entity.fields[key]?.renameFrom ?? key) }))
   const previousWitness = witness(name, before, previous.entities[name], previousIndexes)
   const nextWitness = witness(name, after, entity, supplemental)
-  const guardSQL = `-- Verify ${name} against fresh generator shapes before any schema changes.
+  const reason = 'rebuild_requires_review'
+  const shapeGuards = differences.map(part => [`${reason}_${name}_${part}`, `json_extract(actual.shape, '$.${part}') IS json_extract(expected.shape, '$.${part}')`] as const)
+  const verify = `-- Verify ${name} against fresh generator shapes before any schema changes.
 ${previousWitness.sql}
 ${nextWitness.sql}
-CREATE TABLE ${guard} (
-  reason TEXT DEFAULT '' ${differences.map(part => `CONSTRAINT ${quote(`rebuild_requires_review_${name}_${part}`)} CHECK (reason <> ${literal(part)})`).join(' ')},
-  ok INTEGER CONSTRAINT rebuild_requires_review CHECK (ok = 1)
-);
+${createGuardSQL(guard, [...shapeGuards.map(([column]) => column), reason])}
 WITH actual(shape) AS (SELECT ${fingerprint(name)}),
 expected(shape) AS (SELECT CASE WHEN EXISTS (SELECT 1 FROM instance_meta WHERE revision = ${config.revision})
   THEN ${nextWitness.shape} ELSE ${previousWitness.shape} END)
-INSERT INTO ${guard} (reason, ok) SELECT
-  CASE ${differences.map(part => `WHEN json_extract(actual.shape, '$.${part}') IS NOT json_extract(expected.shape, '$.${part}') THEN ${literal(part)}`).join('\n    ')} ELSE '' END,
-  actual.shape = expected.shape FROM actual, expected;
-DROP TABLE ${quote(before)};
-DROP TABLE ${quote(after)};`
+${guardSQL(guard, [...shapeGuards, [reason, 'actual.shape = expected.shape']], ' FROM actual, expected')}
+${dropTableSQL(before)}
+${dropTableSQL(after)}`
   // SELECT * comes first deliberately: SQLite keeps its existing column when a
   // fallback alias duplicates it. First apply supplies NULL/default; a replay
   // copies the already-added reference, including links written since apply.
-  const fallbacks = added.map(key => `${literal(entity.fields[key].default ?? null)} AS ${quote(key)}`).join(', ')
-  return { guard: guardSQL, sql: `-- Rebuild ${name} atomically; physical schema differences require a manually reviewed migration.
-CREATE TABLE ${rows} AS SELECT ${columns.map(quote).join(', ')} FROM (SELECT *, ${fallbacks} FROM ${table});
-DROP TABLE ${table};
+  const source = added.reduce((query, key) => {
+    const value = entity.fields[key].default ?? null
+    return query.addField(Q.value(typeof value === 'boolean' ? Number(value) : value), key)
+  }, Q.select().addField(Q.raw('*')).from(name))
+  const saved = columns.reduce((query, column) => query.addField(Q.column(column)), Q.select()).from(source, 'source')
+  return { guard: verify, sql: `-- Rebuild ${name} atomically; physical schema differences require a manually reviewed migration.
+${createTableAsSQL(rows, saved)}
+${dropTableSQL(name)}
 ${createEntity(name, entity)}
-${supplemental.map(index => `CREATE INDEX ${quote(index.name)} ON ${table} (${['organization_id', ...index.fields].map(quote).join(', ')});`).join('\n')}
-INSERT INTO ${table} (${columns.map(quote).join(', ')}) SELECT ${columns.map(quote).join(', ')} FROM ${rows};
-DROP TABLE ${rows};`, check: `INSERT INTO ${guard} (ok) SELECT NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check);`, cleanup: `DROP TABLE ${guard};` }
+${supplemental.map(index => createIndexSQL(index.name, name, ['organization_id', ...index.fields])).join('\n')}
+INSERT INTO ${table} (${columns.map(quote).join(', ')}) SELECT ${columns.map(quote).join(', ')} FROM ${quote(rows)};
+${dropTableSQL(rows)}`, check: guardSQL(guard, [[reason, 'NOT EXISTS (SELECT 1 FROM pragma_foreign_key_check)']]), cleanup: dropTableSQL(guard) }
 }

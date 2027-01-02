@@ -35,7 +35,8 @@ export function sqliteKind(error: unknown): ReplayErrorKind {
   switch (code) {
     case 1: return 'sql'
     case 1555: case 2067: return 'unique'
-    case 1299: return 'notNull'
+    // SDK guard tables abort with NOT NULL; their diagnostic stays a failed check.
+    case 1299: return error instanceof Error && /^NOT NULL constraint failed: workbase_[a-z0-9_]+_guard\./.test(error.message) ? 'check' : 'notNull'
     case 275: return 'check'
     case 787: return 'foreignKey'
     case 1811: return 'trigger'

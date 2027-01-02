@@ -17,6 +17,10 @@ it.each([
   ['rebuild_requires_review_records_columns INJECTED_PRIVATE_TEXT', genericBlock],
   ['CHECK constraint failed: rebuild_requires_review_records_columns INJECTED_PRIVATE_TEXT', genericBlock],
   ['CHECK constraint failed: rebuild_requires_review', genericBlock],
+  ['NOT NULL constraint failed: workbase_rebuild_records_2_guard.rebuild_requires_review_records_columns: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_NOTNULL)', columnsBlock],
+  ['NOT NULL constraint failed: workbase_rebuild_records_2_guard.rebuild_requires_review', genericBlock],
+  ['NOT NULL constraint failed: workbase_model_b_guard.rebuild_requires_review: SQLITE_CONSTRAINT', genericBlock],
+  ['NOT NULL constraint failed: workbase_rebuild_records_2_guard.rebuild_requires_review_records_columns INJECTED_PRIVATE_TEXT', genericBlock],
 ])('Wrangler classifies constraint output safely: %s', async (output, message) => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   processFailure.output = output
